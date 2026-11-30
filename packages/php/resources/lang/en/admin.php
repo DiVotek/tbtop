@@ -176,6 +176,7 @@ return [
         ],
         'submit' => [
             'validationError' => 'Please fix the highlighted fields.',
+            'hiddenFieldErrors' => 'Hidden fields have errors: {fields}',
         ],
         'unsaved' => 'Unsaved changes',
     ],

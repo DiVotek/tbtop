@@ -28,7 +28,7 @@ import { afterPointerRelease, trackPointerPress } from "./pointerSettle";
 import { renderAsyncError } from "./renderAsyncError";
 import { scrollToFirstError } from "./scrollToFirstError";
 import { structureChildren } from "./structureChildren";
-import type { ConditionContext, StructureNode } from "./types";
+import type { ConditionContext, FormSchema, StructureNode } from "./types";
 import { useAsyncQuery } from "./useAsyncQuery";
 import { useDependentResets } from "./useDependentResets";
 import { useUnsavedGuard } from "./useUnsavedGuard";
@@ -37,7 +37,7 @@ type Bag = Record<string, unknown>;
 type ControllerHandle = ReturnType<typeof useFormController>;
 
 interface FormBlockOptions extends Partial<AsyncBlock> {
-	schema?: { parse: (input: unknown) => unknown };
+	schema?: FormSchema;
 	children?: StructureNode[];
 	/** Show a confirm dialog when navigating away with unsaved changes. Defaults to true. */
 	guardUnsaved?: boolean;
@@ -89,7 +89,7 @@ export function FormBlock({ options }: FormRenderProps) {
 
 interface BodyProps {
 	initial: Bag;
-	schema?: { parse: (input: unknown) => unknown };
+	schema?: FormSchema;
 	children: StructureNode[] | undefined;
 	guardUnsaved: boolean;
 }

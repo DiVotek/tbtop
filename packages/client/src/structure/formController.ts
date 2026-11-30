@@ -1,19 +1,19 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useReconciled } from "../lib/useReconciled";
-import type { FormController, FormSubmission } from "./types";
+import type { FormController, FormSchema, FormSubmission } from "./types";
 
 type Bag = Record<string, unknown>;
 
 interface UseFormControllerInput {
 	initial: Bag;
-	schema?: { parse: (input: unknown) => unknown };
+	schema?: FormSchema;
 }
 
 export interface FormControllerInternal extends FormController {
 	syncInitial: (record: Bag) => void;
 	touched: Set<string>;
 	fieldErrors: Record<string, string>;
-	schema: { parse: (input: unknown) => unknown } | undefined;
+	schema: FormSchema | undefined;
 	markTouched: (field: string) => void;
 	setFieldError: (field: string, message: string | null) => void;
 	resetTouched: () => void;
