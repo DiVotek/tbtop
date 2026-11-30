@@ -14,7 +14,8 @@ interface ToastInput {
 /**
  * The toast for a submit blocked by field errors. When some of them sit on
  * fields the form hides (hiddenIf), they are named — the user would see only
- * a tab badge otherwise — else the generic "fix the highlighted fields".
+ * a tab badge otherwise — followed by the generic "fix the highlighted
+ * fields" when visible fields failed too; else the generic line alone.
  */
 export function validationToastMessage({ schema, data, fields, t }: ToastInput): string {
 	const hidden = innermost(schema?.hiddenErrors?.(data, fields) ?? []);
@@ -23,7 +24,20 @@ export function validationToastMessage({ schema, data, fields, t }: ToastInput):
 	}
 	const listed = hidden.slice(0, LISTED).map((e) => `${e.label}: ${e.message}`);
 	const more = hidden.length > LISTED ? ` (+${hidden.length - LISTED})` : "";
-	return t("form.submit.hiddenFieldErrors").replace("{fields}", `${listed.join("; ")}${more}`);
+	const named = t("form.submit.hiddenFieldErrors").replace(
+		"{fields}",
+		`${listed.join("; ")}${more}`,
+	);
+	return hasVisibleErrors(fields, hidden)
+		? `${named} ${t("form.submit.validationError")}`
+		: named;
+}
+
+/** An error key no hidden field accounts for — itself, or a root lifted from one. */
+function hasVisibleErrors(fields: Record<string, string>, hidden: HiddenFieldError[]): boolean {
+	return Object.keys(fields).some(
+		(key) => !hidden.some((e) => e.name === key || e.name.startsWith(`${key}.`)),
+	);
 }
 
 /** A repeater's own entry only repeats a row error lifted onto it; keep the row's. */

@@ -272,3 +272,44 @@ describe("Form error toast — blocked submit", () => {
 		);
 	});
 });
+
+describe("Form error toast — hidden and visible errors together", () => {
+	test("names the hidden field and still asks to fix the highlighted ones", async () => {
+		const schema = {
+			parse: (input: unknown) => input,
+			hiddenErrors: (_input: unknown, errors: Record<string, string>) =>
+				errors.field_b__solution
+					? [
+							{
+								name: "field_b__solution",
+								label: "Solution",
+								message: errors.field_b__solution,
+							},
+						]
+					: [],
+		};
+		const node = s.form({ query: async () => ({ title: "x" }), schema }, [
+			s.text({ name: "title" }),
+			s.action({
+				name: "save",
+				handler: async () => {
+					const err = new Error("validation") as Error & {
+						fields: Record<string, string>;
+					};
+					err.fields = { field_b__solution: "Too long", title: "Too short" };
+					throw err;
+				},
+			}),
+		]);
+		const Wrap = wrap(() => new Response("{}"));
+		const { findByTestId } = render(<Wrap>{renderNode(node)}</Wrap>);
+		const btn = await findByTestId("action-save");
+		await act(async () => {
+			fireEvent.click(btn);
+		});
+		await waitFor(() => expect(toastErrorSpy.mock.calls.length).toBe(1));
+		expect(toastErrorSpy.mock.calls[0]?.[0]).toBe(
+			"Hidden fields have errors: Solution: Too long Please fix the highlighted fields.",
+		);
+	});
+});
