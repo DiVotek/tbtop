@@ -1,0 +1,1143 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use serde_json::{Map, Value, json};
+
+use crate::dsl::{ActionCtx, AuthUser, FormSubmitCtx, RenderContext, S};
+use crate::validation::validate;
+
+use super::driver::{Clause, InMemoryDriver, QueryDriver, TableQuery, compute_aggregate};
+use super::panel::{
+    AbilityConfigurer, Disk, InMemoryDisk, InMemoryNotificationStore, NavItem, NotificationStore,
+    Page, PanelConfig, UserResolver,
+};
+
+/// Framework-agnostic HTTP request envelope handled by [`TabletopAdmin`].
+#[derive(Debug, Clone)]
+pub struct AdminRequest {
+    pub method: String,
+    pub path: String,
+    pub query: HashMap<String, String>,
+    pub headers: HashMap<String, String>,
+    pub body: Option<Value>,
+    pub user: Option<AuthUser>,
+}
+
+impl AdminRequest {
+    pub fn get(path: impl Into<String>) -> Self {
+        Self {
+            method: "GET".into(),
+            path: path.into(),
+            query: HashMap::new(),
+            headers: HashMap::new(),
+            body: None,
+            user: None,
+        }
+    }
+
+    pub fn post(path: impl Into<String>, body: Value) -> Self {
+        Self {
+            method: "POST".into(),
+            path: path.into(),
+            query: HashMap::new(),
+            headers: HashMap::new(),
+            body: Some(body),
+            user: None,
+        }
+    }
+
+    pub fn patch(path: impl Into<String>, body: Value) -> Self {
+        Self {
+            method: "PATCH".into(),
+            path: path.into(),
+            query: HashMap::new(),
+            headers: HashMap::new(),
+            body: Some(body),
+            user: None,
+        }
+    }
+
+    pub fn with_header(mut self, k: impl Into<String>, v: impl Into<String>) -> Self {
+        self.headers.insert(k.into().to_lowercase(), v.into());
+        self
+    }
+
+    pub fn with_query(mut self, k: impl Into<String>, v: impl Into<String>) -> Self {
+        self.query.insert(k.into(), v.into());
+        self
+    }
+
+    pub fn with_user(mut self, user: AuthUser) -> Self {
+        self.user = Some(user);
+        self
+    }
+
+    pub fn is_inertia(&self) -> bool {
+        self.headers
+            .get("x-inertia")
+            .map(|v| v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false)
+    }
+}
+
+/// Framework-agnostic HTTP response emitted by [`TabletopAdmin`].
+#[derive(Debug, Clone)]
+pub struct AdminResponse {
+    pub status: u16,
+    pub headers: HashMap<String, String>,
+    pub body: AdminBody,
+}
+
+#[derive(Debug, Clone)]
+pub enum AdminBody {
+    Json(Value),
+    Text(String),
+}
+
+impl AdminResponse {
+    pub fn json(status: u16, value: Value) -> Self {
+        let mut headers = HashMap::new();
+        headers.insert("content-type".into(), "application/json".into());
+        Self {
+            status,
+            headers,
+            body: AdminBody::Json(value),
+        }
+    }
+
+    pub fn inertia(page_object: Value) -> Self {
+        let mut headers = HashMap::new();
+        headers.insert("content-type".into(), "application/json".into());
+        headers.insert("x-inertia".into(), "true".into());
+        headers.insert("vary".into(), "X-Inertia".into());
+        Self {
+            status: 200,
+            headers,
+            body: AdminBody::Json(page_object),
+        }
+    }
+
+    pub fn html(html: String) -> Self {
+        let mut headers = HashMap::new();
+        headers.insert("content-type".into(), "text/html; charset=utf-8".into());
+        Self {
+            status: 200,
+            headers,
+            body: AdminBody::Text(html),
+        }
+    }
+
+    pub fn csv(filename: &str, csv: String) -> Self {
+        let mut headers = HashMap::new();
+        headers.insert("content-type".into(), "text/csv; charset=utf-8".into());
+        headers.insert(
+            "content-disposition".into(),
+            format!("attachment; filename=\"{filename}.csv\""),
+        );
+        Self {
+            status: 200,
+            headers,
+            body: AdminBody::Text(csv),
+        }
+    }
+
+    pub fn redirect(location: impl Into<String>) -> Self {
+        let mut headers = HashMap::new();
+        headers.insert("location".into(), location.into());
+        Self {
+            status: 302,
+            headers,
+            body: AdminBody::Text(String::new()),
+        }
+    }
+
+    pub fn as_json(&self) -> Option<&Value> {
+        match &self.body {
+            AdminBody::Json(v) => Some(v),
+            AdminBody::Text(_) => None,
+        }
+    }
+
+    pub fn as_text(&self) -> Option<&str> {
+        match &self.body {
+            AdminBody::Text(s) => Some(s),
+            AdminBody::Json(_) => None,
+        }
+    }
+}
+
+/// Core Tabletop admin panel runtime, shared as a singleton in the Laravel for Rust container.
+#[derive(Clone)]
+pub struct TabletopAdmin {
+    pub config: PanelConfig,
+    pages: Vec<Arc<dyn Page>>,
+    driver: Arc<dyn QueryDriver>,
+    notifications: Arc<dyn NotificationStore>,
+    disk: Arc<dyn Disk>,
+    user_resolver: Option<UserResolver>,
+    ability_configurer: Option<AbilityConfigurer>,
+}
+
+impl TabletopAdmin {
+    pub fn new(config: PanelConfig) -> Self {
+        Self {
+            config,
+            pages: Vec::new(),
+            driver: Arc::new(InMemoryDriver::new()),
+            notifications: Arc::new(InMemoryNotificationStore::new()),
+            disk: Arc::new(InMemoryDisk::new()),
+            user_resolver: None,
+            ability_configurer: None,
+        }
+    }
+
+    pub fn page(mut self, page: impl Page + 'static) -> Self {
+        self.pages.push(Arc::new(page));
+        self
+    }
+
+    pub fn pages(mut self, pages: Vec<Arc<dyn Page>>) -> Self {
+        self.pages.extend(pages);
+        self
+    }
+
+    pub fn driver(mut self, driver: Arc<dyn QueryDriver>) -> Self {
+        self.driver = driver;
+        self
+    }
+
+    pub fn notifications(mut self, store: Arc<dyn NotificationStore>) -> Self {
+        self.notifications = store;
+        self
+    }
+
+    pub fn disk(mut self, disk: Arc<dyn Disk>) -> Self {
+        self.disk = disk;
+        self
+    }
+
+    pub fn resolve_user(
+        mut self,
+        f: impl Fn(&HashMap<String, String>) -> Option<AuthUser> + Send + Sync + 'static,
+    ) -> Self {
+        self.user_resolver = Some(Arc::new(f));
+        self
+    }
+
+    pub fn configure_abilities(
+        mut self,
+        f: impl Fn(&RenderContext) + Send + Sync + 'static,
+    ) -> Self {
+        self.ability_configurer = Some(Arc::new(f));
+        self
+    }
+
+    pub fn prefix(&self) -> &str {
+        &self.config.prefix
+    }
+
+    /// Dispatches an incoming HTTP request to the matching panel or page-scoped endpoint.
+    pub async fn handle(&self, req: AdminRequest) -> AdminResponse {
+        let user = req.user.clone().or_else(|| {
+            self.user_resolver
+                .as_ref()
+                .and_then(|resolver| resolver(&req.headers))
+        });
+
+        let prefix = self.config.prefix.trim_end_matches('/');
+        let rel = req
+            .path
+            .strip_prefix(prefix)
+            .unwrap_or(&req.path)
+            .trim_start_matches('/');
+
+        // Panel-owned endpoints (`/_tbtop/...`)
+        if let Some(panel_sub) = rel.strip_prefix("_tbtop/") {
+            return self.handle_panel_endpoint(panel_sub, &req, user).await;
+        }
+
+        // Auth guard check (host owns login; panel redirects or returns 401)
+        if self.config.require_auth && user.is_none() {
+            if let Some(ref login) = self.config.login_url {
+                return AdminResponse::redirect(login.clone());
+            }
+            return AdminResponse::json(401, json!({ "message": "Unauthenticated." }));
+        }
+
+        let ctx = self.build_context(user, &req);
+
+        // Match page + optional sub-endpoint
+        let (page, sub_segments) = match self.match_page(rel) {
+            Some(found) => found,
+            None => {
+                return AdminResponse::json(404, json!({ "message": "Admin page not found." }));
+            }
+        };
+
+        if !page.can_view(&ctx) {
+            return AdminResponse::json(403, json!({ "message": "Forbidden." }));
+        }
+
+        let s = S::with_context(ctx.clone());
+        let structure = page.structure(&s);
+
+        if sub_segments.is_empty() && req.method.eq_ignore_ascii_case("GET") {
+            return self.render_page(page.as_ref(), structure.to_value(), &ctx, &req);
+        }
+
+        self.handle_page_endpoint(&s, &sub_segments, &req, &ctx)
+            .await
+    }
+
+    fn build_context(&self, user: Option<AuthUser>, req: &AdminRequest) -> RenderContext {
+        let locale = req
+            .query
+            .get("locale")
+            .cloned()
+            .unwrap_or_else(|| self.config.default_locale.clone());
+        let mut ctx = RenderContext::default();
+        ctx.user = user;
+        ctx.locale = locale;
+        ctx.content_locales = self.config.content_locales.clone();
+        if let Some(ref cfg) = self.ability_configurer {
+            cfg(&ctx);
+        }
+        ctx
+    }
+
+    fn match_page(&self, rel: &str) -> Option<(Arc<dyn Page>, Vec<String>)> {
+        let rel = rel.trim_matches('/');
+        // Longest page path prefix wins; empty path matches root or `_index/...`
+        let mut best: Option<(usize, Arc<dyn Page>, Vec<String>)> = None;
+
+        for page in &self.pages {
+            let p = page.path().trim_matches('/');
+            if p.is_empty() {
+                if rel.is_empty() {
+                    return Some((Arc::clone(page), Vec::new()));
+                }
+                if let Some(rest) = rel.strip_prefix("_index/") {
+                    let segs = rest.split('/').map(String::from).collect();
+                    best = Some((0, Arc::clone(page), segs));
+                } else if best.is_none() {
+                    let segs: Vec<String> = rel.split('/').map(String::from).collect();
+                    if is_endpoint_root(segs.first().map(String::as_str).unwrap_or("")) {
+                        best = Some((0, Arc::clone(page), segs));
+                    }
+                }
+            } else if rel == p {
+                return Some((Arc::clone(page), Vec::new()));
+            } else if let Some(rest) = rel.strip_prefix(p).and_then(|r| r.strip_prefix('/')) {
+                let segs: Vec<String> = rest.split('/').map(String::from).collect();
+                if best
+                    .as_ref()
+                    .map(|(len, _, _)| p.len() > *len)
+                    .unwrap_or(true)
+                {
+                    best = Some((p.len(), Arc::clone(page), segs));
+                }
+            }
+        }
+
+        best.map(|(_, page, segs)| (page, segs))
+    }
+
+    fn navigation(&self, ctx: &RenderContext) -> Vec<NavItem> {
+        let mut pages: Vec<&Arc<dyn Page>> =
+            self.pages.iter().filter(|p| p.can_view(ctx)).collect();
+        pages.sort_by_key(|p| p.nav_sort());
+
+        let prefix = self.config.prefix.trim_end_matches('/');
+        let mut items: Vec<NavItem> = pages
+            .into_iter()
+            .map(|p| {
+                let slug = p.path().trim_matches('/');
+                let href = if slug.is_empty() {
+                    if prefix.is_empty() {
+                        "/".into()
+                    } else {
+                        prefix.to_string()
+                    }
+                } else {
+                    format!("{prefix}/{slug}")
+                };
+                NavItem {
+                    label: p.title().to_string(),
+                    href,
+                    icon: p.icon().map(String::from),
+                    group: p.nav_group().map(String::from),
+                    badge: None,
+                }
+            })
+            .collect();
+        items.extend(self.config.extra_nav.clone());
+        items
+    }
+
+    fn render_page(
+        &self,
+        page: &dyn Page,
+        structure: Value,
+        ctx: &RenderContext,
+        req: &AdminRequest,
+    ) -> AdminResponse {
+        let nav = self.navigation(ctx);
+        let page_object = json!({
+            "component": self.config.inertia_component,
+            "url": req.path,
+            "version": self.config.inertia_version,
+            "props": {
+                "structure": structure,
+                "page": {
+                    "title": page.title(),
+                    "path": page.path(),
+                },
+                "panel": self.config.to_prop_value(),
+                "navigation": nav,
+                "auth": {
+                    "user": ctx.user.as_ref().map(AuthUser::to_value),
+                },
+                "locale": ctx.locale,
+                "errors": {},
+                "flash": {},
+            }
+        });
+
+        if req.is_inertia() {
+            return AdminResponse::inertia(page_object);
+        }
+
+        let escaped = serde_json::to_string(&page_object)
+            .unwrap_or_else(|_| "{}".into())
+            .replace('&', "&amp;")
+            .replace('"', "&quot;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+
+        let html = format!(
+            "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"/><title>{} — {}</title></head><body><div id=\"app\" data-page=\"{escaped}\"></div></body></html>",
+            ctx.locale,
+            page.title(),
+            self.config.brand.name
+        );
+        AdminResponse::html(html)
+    }
+
+    async fn handle_panel_endpoint(
+        &self,
+        sub: &str,
+        req: &AdminRequest,
+        user: Option<AuthUser>,
+    ) -> AdminResponse {
+        match (req.method.as_str(), sub) {
+            ("GET", "notifications") => {
+                let items = self.notifications.list(user.as_ref()).await;
+                let unread = items.iter().filter(|n| !n.read).count();
+                AdminResponse::json(200, json!({ "notifications": items, "unread": unread }))
+            }
+            ("POST", "notifications/read") => {
+                let id = req
+                    .body
+                    .as_ref()
+                    .and_then(|b| b.get("id"))
+                    .and_then(Value::as_str);
+                self.notifications.mark_read(user.as_ref(), id).await;
+                AdminResponse::json(200, json!({ "ok": true }))
+            }
+            ("POST", "locale") => {
+                let locale = req
+                    .body
+                    .as_ref()
+                    .and_then(|b| b.get("locale"))
+                    .and_then(Value::as_str)
+                    .unwrap_or(&self.config.default_locale);
+                if !self.config.locales.iter().any(|l| l == locale) {
+                    return AdminResponse::json(
+                        422,
+                        json!({ "errors": { "locale": ["Unsupported locale."] } }),
+                    );
+                }
+                AdminResponse::json(200, json!({ "locale": locale }))
+            }
+            _ => AdminResponse::json(404, json!({ "message": "Panel endpoint not found." })),
+        }
+    }
+
+    async fn handle_page_endpoint(
+        &self,
+        s: &S,
+        segs: &[String],
+        req: &AdminRequest,
+        ctx: &RenderContext,
+    ) -> AdminResponse {
+        let method = req.method.as_str();
+        let body_map = req
+            .body
+            .as_ref()
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+
+        match (
+            method,
+            segs.iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .as_slice(),
+        ) {
+            // POST .../form/<name>
+            ("POST", ["form", form_name]) => {
+                let form = {
+                    let guard = s.registry.forms.read().expect("forms lock");
+                    guard.get(*form_name).cloned()
+                };
+                let Some(form) = form else {
+                    return AdminResponse::json(404, json!({ "message": "Form not found." }));
+                };
+                let rules = form.field_rule_entries();
+                if let Err(errors) = validate(&body_map, &rules) {
+                    return AdminResponse::json(
+                        422,
+                        json!({ "message": "The given data was invalid.", "errors": errors }),
+                    );
+                }
+                let Some(handler) = form.submit_handler else {
+                    return AdminResponse::json(200, json!({ "effects": [] }));
+                };
+                let submit_ctx = FormSubmitCtx {
+                    data: body_map,
+                    user: ctx.user.clone(),
+                };
+                match handler(submit_ctx).await {
+                    Ok(effects) => {
+                        AdminResponse::json(200, json!({ "effects": effects.to_value() }))
+                    }
+                    Err(err) => AdminResponse::json(500, json!({ "message": err })),
+                }
+            }
+
+            // POST .../action/<name>
+            ("POST", ["action", action_name]) => {
+                let action = {
+                    let guard = s.registry.actions.read().expect("actions lock");
+                    guard.get(*action_name).cloned()
+                };
+                let Some(action) = action else {
+                    return AdminResponse::json(404, json!({ "message": "Action not found." }));
+                };
+                if let Some((ref ability, ref args)) = action.ability
+                    && !ctx.allows(ability, args)
+                {
+                    return AdminResponse::json(403, json!({ "message": "Forbidden." }));
+                }
+                let form_data = body_map
+                    .get("form")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                let row = body_map.get("row").and_then(Value::as_object).cloned();
+                let selection = body_map
+                    .get("selection")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+
+                // Validate form if action carries form data and wasn't marked without_validation
+                if !action.skip_validation
+                    && let Some(form_name) = body_map.get("formName").and_then(Value::as_str)
+                {
+                    let form = s
+                        .registry
+                        .forms
+                        .read()
+                        .expect("forms lock")
+                        .get(form_name)
+                        .cloned();
+                    if let Some(form) = form
+                        && let Err(errors) = validate(&form_data, &form.field_rule_entries())
+                    {
+                        return AdminResponse::json(
+                            422,
+                            json!({ "message": "The given data was invalid.", "errors": errors }),
+                        );
+                    }
+                }
+
+                let Some(handler) = action.handler else {
+                    return AdminResponse::json(200, json!({ "effects": [] }));
+                };
+                let act_ctx = ActionCtx {
+                    form: form_data,
+                    row,
+                    selection,
+                    user: ctx.user.clone(),
+                };
+                match handler(act_ctx).await {
+                    Ok(effects) => {
+                        AdminResponse::json(200, json!({ "effects": effects.to_value() }))
+                    }
+                    Err(err) => AdminResponse::json(500, json!({ "message": err })),
+                }
+            }
+
+            // POST .../modal/<name>/query
+            ("POST", ["modal", action_name, "query"]) => {
+                let action = {
+                    let guard = s.registry.actions.read().expect("actions lock");
+                    guard.get(*action_name).cloned()
+                };
+                let Some(action) = action else {
+                    return AdminResponse::json(
+                        404,
+                        json!({ "message": "Modal action not found." }),
+                    );
+                };
+                let Some(q) = action.modal_query else {
+                    return AdminResponse::json(200, json!({ "data": {} }));
+                };
+                let act_ctx = ActionCtx {
+                    form: body_map
+                        .get("form")
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_default(),
+                    row: body_map.get("row").and_then(Value::as_object).cloned(),
+                    selection: body_map
+                        .get("selection")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default(),
+                    user: ctx.user.clone(),
+                };
+                match q(act_ctx).await {
+                    Ok(data) => AdminResponse::json(200, json!({ "data": data })),
+                    Err(err) => AdminResponse::json(500, json!({ "message": err })),
+                }
+            }
+
+            // GET .../table/<name>
+            ("GET", ["table", table_name]) => self.handle_table_query(s, table_name, req).await,
+
+            // PATCH .../table/<name>/inline
+            ("PATCH", ["table", table_name, "inline"]) => {
+                self.handle_table_inline(s, table_name, &body_map).await
+            }
+
+            // POST .../table/<name>/reorder
+            ("POST", ["table", table_name, "reorder"]) => {
+                let table = s
+                    .registry
+                    .tables
+                    .read()
+                    .expect("tables lock")
+                    .get(*table_name)
+                    .cloned();
+                let Some(table) = table else {
+                    return AdminResponse::json(404, json!({ "message": "Table not found." }));
+                };
+                let Some(col) = table.reorder_column else {
+                    return AdminResponse::json(
+                        400,
+                        json!({ "message": "Table is not reorderable." }),
+                    );
+                };
+                let ids = body_map
+                    .get("ids")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let source = table.table_source.as_deref().unwrap_or(&table.name);
+                match self.driver.reorder(source, &col, &ids).await {
+                    Ok(()) => AdminResponse::json(200, json!({ "ok": true })),
+                    Err(err) => AdminResponse::json(500, json!({ "message": err })),
+                }
+            }
+
+            // GET .../table/<name>/export
+            ("GET", ["table", table_name, "export"]) => {
+                self.handle_table_export(s, table_name, req).await
+            }
+
+            // GET .../field/<name>/options
+            ("GET", ["field", field_name, "options"]) => {
+                let field = s
+                    .registry
+                    .fields
+                    .read()
+                    .expect("fields lock")
+                    .get(*field_name)
+                    .cloned();
+                let Some(field) = field else {
+                    return AdminResponse::json(404, json!({ "message": "Field not found." }));
+                };
+                let search = req.query.get("search").map(String::as_str).unwrap_or("");
+                let mut deps = Map::new();
+                for (k, v) in &req.query {
+                    if let Some(dep) = k.strip_prefix("deps.") {
+                        deps.insert(dep.to_string(), Value::String(v.clone()));
+                    }
+                }
+                let options: Vec<Value> = field
+                    .options_query
+                    .map(|q| q(search, &deps).into_iter().map(|o| o.to_value()).collect())
+                    .unwrap_or_default();
+                AdminResponse::json(200, json!({ "options": options }))
+            }
+
+            // POST .../field/<name>/create
+            ("POST", ["field", field_name, "create"]) => {
+                let field = s
+                    .registry
+                    .fields
+                    .read()
+                    .expect("fields lock")
+                    .get(*field_name)
+                    .cloned();
+                let Some(field) = field else {
+                    return AdminResponse::json(404, json!({ "message": "Field not found." }));
+                };
+                let rules: Vec<(String, Vec<String>)> = field
+                    .create_fields
+                    .iter()
+                    .filter(|f| !f.field_rules().is_empty())
+                    .map(|f| (f.name.clone(), f.field_rules().to_vec()))
+                    .collect();
+                if let Err(errors) = validate(&body_map, &rules) {
+                    return AdminResponse::json(
+                        422,
+                        json!({ "message": "The given data was invalid.", "errors": errors }),
+                    );
+                }
+                let Some(handler) = field.create_handler else {
+                    return AdminResponse::json(
+                        400,
+                        json!({ "message": "Field is not creatable." }),
+                    );
+                };
+                let option = handler(&body_map);
+                AdminResponse::json(200, json!({ "option": option }))
+            }
+
+            // POST .../field/<name>/disabled-ranges
+            ("POST", ["field", field_name, "disabled-ranges"]) => {
+                let field = s
+                    .registry
+                    .fields
+                    .read()
+                    .expect("fields lock")
+                    .get(*field_name)
+                    .cloned();
+                let Some(field) = field else {
+                    return AdminResponse::json(404, json!({ "message": "Field not found." }));
+                };
+                let ranges: Vec<Value> = field
+                    .disabled_ranges_fn
+                    .map(|f| f(&body_map).into_iter().map(|r| r.to_value()).collect())
+                    .unwrap_or_default();
+                AdminResponse::json(200, json!({ "ranges": ranges }))
+            }
+
+            // POST .../live-region/<name>
+            ("POST", ["live-region", region_name]) => {
+                let region = s
+                    .registry
+                    .live_regions
+                    .read()
+                    .expect("live_regions lock")
+                    .get(*region_name)
+                    .cloned();
+                let Some(region) = region else {
+                    return AdminResponse::json(
+                        404,
+                        json!({ "message": "Live region not found." }),
+                    );
+                };
+                let nodes = region.render_nodes(&body_map);
+                AdminResponse::json(200, json!({ "nodes": nodes }))
+            }
+
+            // GET .../stat/<label>
+            ("GET", ["stat", label]) => {
+                let stat = s
+                    .registry
+                    .stats
+                    .read()
+                    .expect("stats lock")
+                    .get(*label)
+                    .cloned();
+                let Some(stat) = stat else {
+                    return AdminResponse::json(404, json!({ "message": "Stat not found." }));
+                };
+                let params = query_to_map(&req.query);
+                let value = stat.value_fn.map(|f| f(&params)).unwrap_or(Value::Null);
+                AdminResponse::json(200, json!({ "value": value }))
+            }
+
+            // GET .../chart/<name>
+            ("GET", ["chart", name]) => {
+                let chart = s
+                    .registry
+                    .charts
+                    .read()
+                    .expect("charts lock")
+                    .get(*name)
+                    .cloned();
+                let Some(chart) = chart else {
+                    return AdminResponse::json(404, json!({ "message": "Chart not found." }));
+                };
+                let params = query_to_map(&req.query);
+                let data = chart
+                    .query_fn
+                    .map(|f| f(&params))
+                    .unwrap_or(Value::Array(Vec::new()));
+                AdminResponse::json(200, json!({ "data": data }))
+            }
+
+            // POST .../upload/<field>
+            ("POST", ["upload", field_name]) => {
+                let filename = body_map
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("upload.bin");
+                let content = body_map
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                match self
+                    .disk
+                    .put(field_name, filename, content.as_bytes().to_vec())
+                    .await
+                {
+                    Ok(stored) => AdminResponse::json(200, json!(stored)),
+                    Err(err) => AdminResponse::json(500, json!({ "message": err })),
+                }
+            }
+
+            _ => AdminResponse::json(404, json!({ "message": "Endpoint not found." })),
+        }
+    }
+
+    async fn handle_table_query(
+        &self,
+        s: &S,
+        table_name: &str,
+        req: &AdminRequest,
+    ) -> AdminResponse {
+        let table = s
+            .registry
+            .tables
+            .read()
+            .expect("tables lock")
+            .get(table_name)
+            .cloned();
+        let Some(table) = table else {
+            return AdminResponse::json(404, json!({ "message": "Table not found." }));
+        };
+
+        let source = table.table_source.as_deref().unwrap_or(&table.name);
+        let mut tq = build_table_query(&table, &req.query);
+
+        // Apply active tab filter
+        if let Some(active_tab) = req.query.get("tab")
+            && let Some(tab) = table.tabs.iter().find(|t| &t.name == active_tab)
+            && let Some((ref field, ref val)) = tab.filter_field
+        {
+            tq.clauses.push(Clause::Eq {
+                field: field.clone(),
+                value: val.clone(),
+            });
+        }
+
+        let res = match self.driver.query(source, &tq).await {
+            Ok(r) => r,
+            Err(err) => return AdminResponse::json(500, json!({ "message": err })),
+        };
+
+        // Enrich rows with recordUrl and column link hrefs
+        let mut rows = res.rows;
+        for row in &mut rows {
+            if let Some(ref url_fn) = table.record_url_fn {
+                row.insert("_recordUrl".into(), url_fn(row));
+            }
+            for col in &table.columns {
+                if let Some(ref link_fn) = col.link_fn {
+                    row.insert(format!("_link_{}", col.name), link_fn(row));
+                }
+            }
+        }
+
+        // Compute summaries
+        let mut summaries = Map::new();
+        for col in &table.columns {
+            if col.summaries.is_empty() {
+                continue;
+            }
+            let mut col_sums = Vec::new();
+            for sum in &col.summaries {
+                let val = if let Some(ref custom) = sum.custom_fn {
+                    custom(&rows)
+                } else {
+                    self.driver
+                        .aggregate(source, &tq, &sum.kind, &col.name)
+                        .await
+                        .unwrap_or_else(|_| compute_aggregate(&rows, &sum.kind, &col.name))
+                };
+                col_sums.push(json!({
+                    "type": sum.kind,
+                    "label": sum.label,
+                    "value": val,
+                }));
+            }
+            summaries.insert(col.name.clone(), Value::Array(col_sums));
+        }
+
+        // Compute tab counts
+        let mut tab_counts = Map::new();
+        for tab in &table.tabs {
+            if tab.show_count {
+                let mut tab_q = TableQuery::new();
+                if let Some((ref field, ref val)) = tab.filter_field {
+                    tab_q.clauses.push(Clause::Eq {
+                        field: field.clone(),
+                        value: val.clone(),
+                    });
+                }
+                let cnt = self.driver.count(source, &tab_q).await.unwrap_or(0);
+                tab_counts.insert(tab.name.clone(), Value::Number((cnt as u64).into()));
+            }
+        }
+
+        AdminResponse::json(
+            200,
+            json!({
+                "rows": rows,
+                "total": res.total,
+                "page": tq.page,
+                "perPage": tq.per_page,
+                "summaries": summaries,
+                "tabCounts": tab_counts,
+            }),
+        )
+    }
+
+    async fn handle_table_inline(
+        &self,
+        s: &S,
+        table_name: &str,
+        body: &Map<String, Value>,
+    ) -> AdminResponse {
+        let table = s
+            .registry
+            .tables
+            .read()
+            .expect("tables lock")
+            .get(table_name)
+            .cloned();
+        let Some(table) = table else {
+            return AdminResponse::json(404, json!({ "message": "Table not found." }));
+        };
+
+        let Some(id) = body.get("id") else {
+            return AdminResponse::json(422, json!({ "message": "Missing row id." }));
+        };
+        let Some(col_name) = body.get("column").and_then(Value::as_str) else {
+            return AdminResponse::json(422, json!({ "message": "Missing column name." }));
+        };
+        let value = body.get("value").cloned().unwrap_or(Value::Null);
+
+        let Some(col) = table.columns.iter().find(|c| c.name == col_name) else {
+            return AdminResponse::json(404, json!({ "message": "Column not found." }));
+        };
+        if col.editable_as.is_none() {
+            return AdminResponse::json(403, json!({ "message": "Column is not editable." }));
+        }
+
+        if !col.editable_rules.is_empty() {
+            let mut data = Map::new();
+            data.insert(col_name.to_string(), value.clone());
+            if let Err(errors) =
+                validate(&data, &[(col_name.to_string(), col.editable_rules.clone())])
+            {
+                return AdminResponse::json(
+                    422,
+                    json!({ "message": "The given data was invalid.", "errors": errors }),
+                );
+            }
+        }
+
+        let source = table.table_source.as_deref().unwrap_or(&table.name);
+        let mut patch = Map::new();
+        patch.insert(col_name.to_string(), value.clone());
+        if let Err(err) = self.driver.update_row(source, id, &patch).await {
+            return AdminResponse::json(500, json!({ "message": err }));
+        }
+
+        let effects = if let Some(ref on_save) = col.on_save_fn {
+            match on_save(id.clone(), value).await {
+                Ok(Some(e)) => e.to_value(),
+                Ok(None) => Value::Array(Vec::new()),
+                Err(err) => return AdminResponse::json(500, json!({ "message": err })),
+            }
+        } else {
+            Value::Array(Vec::new())
+        };
+
+        AdminResponse::json(200, json!({ "ok": true, "effects": effects }))
+    }
+
+    async fn handle_table_export(
+        &self,
+        s: &S,
+        table_name: &str,
+        req: &AdminRequest,
+    ) -> AdminResponse {
+        let table = s
+            .registry
+            .tables
+            .read()
+            .expect("tables lock")
+            .get(table_name)
+            .cloned();
+        let Some(table) = table else {
+            return AdminResponse::json(404, json!({ "message": "Table not found." }));
+        };
+
+        let source = table.table_source.as_deref().unwrap_or(&table.name);
+        let mut tq = build_table_query(&table, &req.query);
+        tq.page = 1;
+        tq.per_page = 50_000;
+
+        let res = match self.driver.query(source, &tq).await {
+            Ok(r) => r,
+            Err(err) => return AdminResponse::json(500, json!({ "message": err })),
+        };
+
+        let export_cols: Vec<(&str, String)> = table
+            .columns
+            .iter()
+            .filter(|c| {
+                c.export_opts
+                    .as_ref()
+                    .and_then(|e| e.get("on"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true)
+            })
+            .map(|c| {
+                let header = c
+                    .export_opts
+                    .as_ref()
+                    .and_then(|e| e.get("label"))
+                    .and_then(Value::as_str)
+                    .or(c.label.as_deref())
+                    .unwrap_or(&c.name)
+                    .to_string();
+                (c.name.as_str(), header)
+            })
+            .collect();
+
+        let mut csv = String::new();
+        let headers: Vec<String> = export_cols.iter().map(|(_, h)| csv_escape(h)).collect();
+        csv.push_str(&headers.join(","));
+        csv.push('\n');
+
+        for row in &res.rows {
+            let line: Vec<String> = export_cols
+                .iter()
+                .map(|(col, _)| {
+                    let s = match row.get(*col) {
+                        None | Some(Value::Null) => String::new(),
+                        Some(Value::String(s)) => s.clone(),
+                        Some(other) => other.to_string(),
+                    };
+                    csv_escape(&s)
+                })
+                .collect();
+            csv.push_str(&line.join(","));
+            csv.push('\n');
+        }
+
+        let filename = req
+            .query
+            .get("filename")
+            .map(String::as_str)
+            .unwrap_or(table_name);
+        AdminResponse::csv(filename, csv)
+    }
+}
+
+fn is_endpoint_root(seg: &str) -> bool {
+    matches!(
+        seg,
+        "form"
+            | "action"
+            | "modal"
+            | "table"
+            | "field"
+            | "live-region"
+            | "stat"
+            | "chart"
+            | "upload"
+    )
+}
+
+fn build_table_query(
+    table: &crate::dsl::TableBuilder,
+    query: &HashMap<String, String>,
+) -> TableQuery {
+    let mut tq = TableQuery::new();
+    tq.search_fields = table.searchable_fields.clone();
+    tq.search_text = query.get("search").cloned();
+    tq.page = query.get("page").and_then(|p| p.parse().ok()).unwrap_or(1);
+    tq.per_page = query
+        .get("perPage")
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(table.default_per_page() as usize);
+
+    if let Some(sort) = query.get("sort") {
+        tq.sort_field = Some(sort.clone());
+        tq.sort_dir = query.get("dir").cloned().unwrap_or_else(|| "asc".into());
+    } else if let Some((field, dir)) = table.default_sort_spec() {
+        tq.sort_field = Some(field);
+        tq.sort_dir = dir;
+    }
+
+    for (k, v) in query {
+        if let Some(col) = k.strip_prefix("col.") {
+            if !v.trim().is_empty() {
+                tq.clauses.push(Clause::Contains {
+                    field: col.to_string(),
+                    text: v.clone(),
+                });
+            }
+        } else if let Some(filter) = k.strip_prefix("filter.")
+            && !v.trim().is_empty()
+        {
+            let vals: Vec<Value> = v
+                .split(',')
+                .map(|s| Value::String(s.trim().to_string()))
+                .collect();
+            tq.clauses.push(Clause::In {
+                field: filter.to_string(),
+                values: vals,
+            });
+        }
+    }
+
+    tq
+}
+
+fn query_to_map(query: &HashMap<String, String>) -> Map<String, Value> {
+    let mut m = Map::new();
+    for (k, v) in query {
+        m.insert(k.clone(), Value::String(v.clone()));
+    }
+    m
+}
+
+fn csv_escape(s: &str) -> String {
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}

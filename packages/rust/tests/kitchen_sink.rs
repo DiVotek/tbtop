@@ -1,0 +1,798 @@
+use std::path::PathBuf;
+
+use serde_json::{Map, Value, json};
+use tbtop_admin::{
+    BadgeSpec, Breakpoints, Column, Cond, DisabledRange, Effects, Embed, FieldOption, FlexOpts,
+    FormChild, IconMapSpec, IntoNode, LayoutOpts, ListItem, Node, RenderContext, Rule, S,
+    SectionOpts, Summary, Tab, TabSpec,
+};
+
+fn contracts_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("packages dir")
+        .join("contracts")
+}
+
+fn build_kitchen_sink() -> Node {
+    let ctx = RenderContext::default();
+    ctx.define_ability("kitchen-sink-edit", |_, _| true);
+    let s = S::with_context(ctx);
+
+    let mut kv = Map::new();
+    kv.insert("SKU".into(), json!("A-1"));
+    kv.insert("Weight".into(), json!("2kg"));
+
+    let mut by_month_opts = Map::new();
+    by_month_opts.insert("data".into(), json!([{ "month": "Jan", "count": 3 }]));
+    by_month_opts.insert(
+        "series".into(),
+        json!([{ "dataKey": "count", "label": "Posts" }]),
+    );
+    by_month_opts.insert("xKey".into(), json!("month"));
+
+    let mut by_status_opts = Map::new();
+    by_status_opts.insert("nameKey".into(), json!("status"));
+
+    let mut by_interval_opts = Map::new();
+    by_interval_opts.insert("xKey".into(), json!("period"));
+
+    s.stack([
+        s.display_text("Kitchen sink")
+            .variant("heading")
+            .into_node(),
+        s.display_text("Every node kind the PHP DSL can emit.")
+            .variant("muted")
+            .into_node(),
+        s.display_divider(),
+        s.section(
+            SectionOpts::new()
+                .title("Display primitives")
+                .description("Read-only render blocks for detail/show pages.")
+                .icon("monitor")
+                .collapsible(true)
+                .columns(2u32),
+            [
+                s.display_value("active")
+                    .badge([("active".into(), BadgeSpec::new("Active", "success"))])
+                    .into_node(),
+                s.display_value(true)
+                    .boolean(Some("success"), None)
+                    .into_node(),
+                s.display_value("shipped")
+                    .icon([("shipped".into(), IconMapSpec::new("truck", Some("success")))])
+                    .into_node(),
+                s.display_value(12345).money("USD").into_node(),
+                s.display_value("2024-03-15 10:30:00")
+                    .date("Y-m-d")
+                    .into_node(),
+                s.display_value(1234.5).number(2).into_node(),
+                s.display_value(Value::Null).field("title").into_node(),
+                s.display_image("/img/cover.png")
+                    .alt("Cover")
+                    .caption("Figure 1")
+                    .into_node(),
+                s.display_image("/img/avatar.png").circular().into_node(),
+                s.display_image("/img/thumb.png").square().into_node(),
+                s.display_image("/files/report.pdf").as_link().into_node(),
+                s.display_richtext(json!({
+                    "root": {
+                        "children": [
+                            {
+                                "children": [
+                                    {
+                                        "detail": 0,
+                                        "format": 0,
+                                        "mode": "normal",
+                                        "style": "",
+                                        "text": "Hello",
+                                        "type": "text",
+                                        "version": 1
+                                    }
+                                ],
+                                "direction": "ltr",
+                                "format": "",
+                                "indent": 0,
+                                "type": "paragraph",
+                                "version": 1
+                            }
+                        ],
+                        "direction": "ltr",
+                        "format": "",
+                        "indent": 0,
+                        "type": "root",
+                        "version": 1
+                    }
+                }))
+                .into_node(),
+                s.display_key_value(kv).into_node(),
+            ],
+        ),
+        s.grid(
+            Breakpoints::new().sm(1).md(2).lg(4),
+            [
+                s.stat("Revenue")
+                    .value(42)
+                    .delta("+8%", "up")
+                    .icon("dollar-sign")
+                    .tooltip("Monthly revenue")
+                    .url("/admin/orders")
+                    .hidden_if(Cond::eq("period", "all"))
+                    .into_node(),
+                s.stat("Signups")
+                    .value_fn(|_| json!(7))
+                    .params([s
+                        .select("range")
+                        .options([
+                            FieldOption::new("7d", "7 days"),
+                            FieldOption::new("30d", "30 days"),
+                        ])
+                        .default_value("7d")])
+                    .into_node(),
+                s.chart("byMonth", "line", by_month_opts).into_node(),
+                s.chart("byStatus", "donut", by_status_opts)
+                    .query(|_| json!([]))
+                    .hidden_if(Cond::neq("view", "status"))
+                    .into_node(),
+                s.chart("byInterval", "bar", by_interval_opts)
+                    .query(|_| json!([]))
+                    .params([
+                        s.select("interval")
+                            .options([
+                                FieldOption::new("day", "Day"),
+                                FieldOption::new("week", "Week"),
+                                FieldOption::new("month", "Month"),
+                            ])
+                            .default_value("day"),
+                        s.date("from"),
+                    ])
+                    .into_node(),
+            ],
+        ),
+        s.section(
+            SectionOpts::new()
+                .title("Recently updated")
+                .url("https://example.com/changelog")
+                .open_url_in_new_tab(true)
+                .actions([s
+                    .action("openRecent")
+                    .label("Open pages")
+                    .url("/admin/pages")
+                    .link()]),
+            [s.list("recent")
+                .items([
+                    ListItem::new("Home")
+                        .meta("2h")
+                        .url("/admin/pages/1")
+                        .open_url_in_new_tab(),
+                    s.list_item("About").color("success").url("/admin/pages/2"),
+                ])
+                .into_node()],
+        ),
+        s.section(
+            SectionOpts::new()
+                .title("Form")
+                .icon_pos("file-text", "right")
+                .aside(
+                    s.display_text("Fill every field to see full validation coverage.")
+                        .variant("muted"),
+                ),
+            [post_form(&s)],
+        ),
+        s.tabs(
+            [
+                TabSpec::new("main", "Main")
+                    .body(s.display_text("Tab body").variant("subheading"))
+                    .icon("star")
+                    .badge("3")
+                    .active(true),
+                TabSpec::new("more", "More").body(s.display_text("Second tab").variant("muted")),
+                TabSpec::new("grid", "Grid")
+                    .children([
+                        s.display_text("Left").variant("body"),
+                        s.display_text("Right").variant("body"),
+                    ])
+                    .columns(2u32),
+            ],
+            Some("content"),
+        ),
+        posts_table(&s),
+        s.actions_row(modal_actions(&s)),
+        s.collapsible(
+            "Advanced options",
+            false,
+            [s.text("meta_title").label("Meta title")],
+        ),
+        s.aside([s.text("sidebar_note").label("Note")]),
+        s.action_group(
+            "Publish actions",
+            [
+                s.action("publish")
+                    .label("Publish")
+                    .url("/admin/posts/publish"),
+                s.action("preview")
+                    .label("Preview")
+                    .url("/admin/posts/preview")
+                    .open_url_in_new_tab(),
+                s.action("archive")
+                    .label("Archive")
+                    .handle(|_| Effects::make(), ["row"]),
+            ],
+        ),
+        s.flex(
+            [s.text("flex_a"), s.text("flex_b")],
+            FlexOpts::new()
+                .direction("row")
+                .justify("between")
+                .align("center")
+                .gap(4)
+                .wrap(true),
+        ),
+        s.row_with(
+            [
+                s.logo(),
+                s.nav_menu(),
+                s.spacer(),
+                s.locale_switcher(None),
+                s.notifications(),
+                s.user_menu(None),
+            ],
+            LayoutOpts::new().gap(2).class("items-center"),
+        ),
+        s.flex(
+            [
+                s.unsaved_indicator(None),
+                s.unsaved_indicator(Some("Custom label")),
+            ],
+            FlexOpts::new(),
+        ),
+    ])
+}
+
+fn post_form(s: &S) -> Node {
+    let form = s
+        .form(
+            "post",
+            vec![
+                FormChild::Field(
+                    s.text("title")
+                        .label("Title")
+                        .prefix("Post")
+                        .suffix("title")
+                        .required()
+                        .rule(Rule::Max(200.0))
+                        .column_span(Breakpoints::new().sm(1).md(2)),
+                ),
+                FormChild::Field(
+                    s.otp("auth_code")
+                        .label("Code")
+                        .length(6)
+                        .rule(Rule::Digits(6)),
+                ),
+                FormChild::Field(
+                    s.textarea("body")
+                        .label("Body")
+                        .helper_text("Supports Markdown.")
+                        .tooltip("Write the post body here."),
+                ),
+                FormChild::Field(
+                    s.number("rating")
+                        .suffix("stars")
+                        .step(0.01)
+                        .rules([Rule::Integer, Rule::Min(0.0), Rule::Max(5.0)])
+                        .column_start(2u32),
+                ),
+                FormChild::Field(s.boolean("published")),
+                FormChild::Field(
+                    s.radio("priority").label("Priority").inline().options([
+                        FieldOption::new("low", "Low").description("No rush"),
+                        FieldOption::new("high", "High")
+                            .description("Time sensitive")
+                            .disabled(true),
+                    ]),
+                ),
+                FormChild::Field(s.radio("archived").label("Archived").boolean_options()),
+                FormChild::Field(
+                    s.date("publishedAt")
+                        .hidden_if(Cond::eq("published", false)),
+                ),
+                FormChild::Field(
+                    s.daterange("promo_window")
+                        .label("Promo window")
+                        .depends_on(["title"])
+                        .disabled_ranges(|deps| {
+                            let is_hello =
+                                deps.get("title").and_then(Value::as_str) == Some("Hello");
+                            vec![
+                                DisabledRange::new(None, Some("2026-01-31")),
+                                DisabledRange::new(Some("2026-06-10"), Some("2026-06-20")),
+                                DisabledRange::new(
+                                    Some(if is_hello { "2026-12-01" } else { "2026-11-01" }),
+                                    None,
+                                ),
+                            ]
+                        }),
+                ),
+                FormChild::Field(s.time("opensAt").label("Opening time").minute_step(15)),
+                FormChild::Field(
+                    s.time("closesAt")
+                        .label("Closing time")
+                        .seconds()
+                        .second_step(5),
+                ),
+                FormChild::Field(
+                    s.text("video_url")
+                        .input_mode("url")
+                        .hidden_if(Cond::neq("type", "video")),
+                ),
+                FormChild::Field(
+                    s.text("company_name")
+                        .label("Company name")
+                        .required_if(Cond::eq("type", "company")),
+                ),
+                FormChild::Field(s.text("caption").disabled_if(Cond::all([
+                    Cond::eq("status", "archived"),
+                    Cond::empty("published_at"),
+                ]))),
+                FormChild::Field(
+                    s.select("role")
+                        .prefix("Role")
+                        .options([FieldOption::new("admin", "Admin")])
+                        .rule(Rule::In(vec!["admin".into(), "editor".into()])),
+                ),
+                FormChild::Field(
+                    s.select("permissions")
+                        .options([
+                            FieldOption::new("read", "Read"),
+                            FieldOption::new("write", "Write"),
+                            FieldOption::new("delete", "Delete"),
+                        ])
+                        .multiple()
+                        .rule(Rule::In(vec![
+                            "read".into(),
+                            "write".into(),
+                            "delete".into(),
+                        ]))
+                        .creatable([s.text("name").label("Permission name").required()], |v| {
+                            let name = v.get("name").cloned().unwrap_or(Value::Null);
+                            json!({ "value": name, "label": name })
+                        }),
+                ),
+                FormChild::Field(s.select("car_id").searchable().options([
+                    FieldOption::new(12, "Toyota Camry").display_image(
+                        "https://cdn.example.com/cars/12.jpg",
+                        Some("Sedan · AA1234BB · black"),
+                    ),
+                    FieldOption::new(13, "No car"),
+                ])),
+                FormChild::Field(
+                    s.select("plan")
+                        .options([FieldOption::new("pro", "Pro — $49/mo")
+                            .display_html("<b>Pro</b> <s>$99</s> $49/mo")]),
+                ),
+                FormChild::Field(s.text("intro").translatable()),
+                FormChild::Field(
+                    s.slug("slug")
+                        .from_field("title")
+                        .rule(Rule::Regex("/^[a-z0-9-]+$/".into())),
+                ),
+                FormChild::Field(
+                    s.richtext("content")
+                        .placeholder("Start typing…")
+                        .embeds([Embed::make("callout")
+                            .label("Callout")
+                            .icon("info")
+                            .summary("title")
+                            .fields([s.text("title").required(), s.textarea("text")])]),
+                ),
+                FormChild::Field(
+                    s.upload("attachment")
+                        .label("Attachment")
+                        .disk("public")
+                        .directory("docs")
+                        .visibility("public")
+                        .accept("image/*")
+                        .max_size(5 * 1024 * 1024)
+                        .convert_to("webp")
+                        .quality(80)
+                        .crop_aspects(["16:9", "free"])
+                        .crop_circle(),
+                ),
+                FormChild::Field(
+                    s.upload("gallery")
+                        .label("Gallery")
+                        .disk("public")
+                        .directory("gallery")
+                        .accept("image/*")
+                        .max_size(5 * 1024 * 1024)
+                        .multiple()
+                        .max_files(5)
+                        .reorderable(),
+                ),
+                FormChild::Field(
+                    s.relation("category_id")
+                        .label_key("name")
+                        .searchable()
+                        .query(|_, _| Vec::new())
+                        .creatable([s.text("name").label("Name").required()], |v| {
+                            let mut out = v.clone();
+                            out.insert("id".into(), json!(1));
+                            Value::Object(out)
+                        }),
+                ),
+                FormChild::Field(
+                    s.repeater("sections")
+                        .rules([Rule::Array, Rule::Max(10.0)])
+                        .min_items(1)
+                        .default_items(2)
+                        .fields([s.text("heading").required(), s.textarea("text")]),
+                ),
+                FormChild::Field(
+                    s.repeater("menu").collapsible().summary("label").fields([
+                        s.text("label").required(),
+                        s.repeater("children")
+                            .collapsible()
+                            .summary("label")
+                            .fields([s.text("label").required()]),
+                    ]),
+                ),
+                FormChild::Field(
+                    s.checkboxlist("tags")
+                        .options([
+                            FieldOption::new("news", "News"),
+                            FieldOption::new("guide", "Guide"),
+                        ])
+                        .rule(Rule::Array),
+                ),
+                FormChild::Field(
+                    s.togglebuttons("visibility")
+                        .options([
+                            FieldOption::new("public", "Public"),
+                            FieldOption::new("private", "Private"),
+                        ])
+                        .rule(Rule::In(vec!["public".into(), "private".into()])),
+                ),
+                FormChild::Field(
+                    s.togglebuttons("channels")
+                        .options([
+                            FieldOption::new("email", "Email"),
+                            FieldOption::new("sms", "SMS"),
+                        ])
+                        .multiple()
+                        .rule(Rule::Array),
+                ),
+                FormChild::Field(
+                    s.slider("score")
+                        .min(0)
+                        .max(10)
+                        .step(1)
+                        .rules([Rule::Min(0.0), Rule::Max(10.0)]),
+                ),
+                FormChild::LiveRegion(s.live_region("titlePreview").depends_on(["title"]).render(
+                    |deps| {
+                        let txt = deps
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .unwrap_or("No title yet");
+                        vec![S::new().display_text(txt).variant("muted").into_node()]
+                    },
+                )),
+                FormChild::Node(
+                    s.actions_row([
+                        s.action("save")
+                            .label("Save")
+                            .color("primary")
+                            .keybinding("mod+s")
+                            .submit(),
+                        s.action("cancel").label("Cancel").url("/admin/posts"),
+                    ]),
+                ),
+            ],
+        )
+        .record_json(json!({ "title": "Hello" }))
+        .on_submit(|_| Effects::make());
+
+    s.register_form(form).into_node()
+}
+
+fn posts_table(s: &S) -> Node {
+    let table = s
+        .table("posts")
+        .columns([
+            Column::make("title")
+                .label("Title")
+                .kind("text")
+                .sticky()
+                .individually_searchable()
+                .no_wrap()
+                .description("Headline"),
+            Column::text("views", "Views"),
+            Column::make("published_at")
+                .time("H:i")
+                .label("Published time"),
+            Column::make("cover").image().circular().alt("Avatar"),
+            Column::make("brand_color").color().rounded().label("Color"),
+            Column::make("excerpt")
+                .label("Excerpt")
+                .line_clamp(2)
+                .export(Some("Summary"), false),
+            Column::make("amount").money("USD").summarize([
+                Summary::sum(Some("Total".into())),
+                Summary::count(None),
+                Summary::using(|_| json!("n/a"), Some("Note".into())),
+            ]),
+            Column::make("status").badge([(
+                "in_progress".into(),
+                BadgeSpec::new("In progress", "warning"),
+            )]),
+            Column::make("published")
+                .label("Published")
+                .toggle()
+                .on_save(|_, _| Some(Effects::make().refresh_table(Some("posts".into())))),
+            Column::make("title_edit")
+                .label("Title (editable)")
+                .text_input()
+                .rules([Rule::Required, Rule::Max(200.0)])
+                .on_save(|_, _| None),
+            Column::make("status_edit")
+                .label("Status (editable)")
+                .select_column()
+                .options([
+                    FieldOption::new("draft", "Draft"),
+                    FieldOption::new("published", "Published"),
+                ])
+                .rules([
+                    Rule::Required,
+                    Rule::In(vec!["draft".into(), "published".into()]),
+                ])
+                .on_save(|_, _| None),
+            Column::make("price")
+                .label("Price (editable)")
+                .number_input()
+                .step(0.01)
+                .suffix("USD")
+                .rules([Rule::Required, Rule::Numeric, Rule::Min(0.0)])
+                .on_save(|_, _| None),
+            Column::make("rank").number().prefix("#").label("Rank"),
+            Column::make("view").label("View").link(
+                |row| {
+                    json!(format!(
+                        "/admin/posts/{}",
+                        row.get("id").unwrap_or(&json!(1))
+                    ))
+                },
+                true,
+                Some("external-link"),
+            ),
+            Column::make("car").label("Авто").group([
+                Column::make("car_name").emphasized(),
+                Column::make("car_plate").muted(),
+            ]),
+        ])
+        .searchable(["title"])
+        .filters([s.in_filter("status").options([
+            FieldOption::new("draft", "Draft"),
+            FieldOption::new("published", "Published"),
+        ])])
+        .defer_filters()
+        .poll(30)
+        .filters_in("inline")
+        .filters_form_columns(2)
+        .search_placeholder("Search posts…")
+        .column_toggle(false)
+        .empty_state(
+            "No posts yet",
+            Some("Create your first post to get started."),
+            Some("file-text"),
+        )
+        .header_actions([
+            s.action("createPost")
+                .label("New post")
+                .icon("pencil")
+                .url("/admin/posts/create"),
+            s.export_action("posts"),
+        ])
+        .record_url(|_| json!("/admin/posts/1"))
+        .open_record_url_in_new_tab()
+        .default_sort("views", "desc")
+        .reorderable("sort_order")
+        .groups("views", true, true)
+        .tabs([
+            Tab::make("all"),
+            Tab::make("published")
+                .label("Published")
+                .icon("check")
+                .tooltip("Published posts")
+                .description("Live posts visible to readers")
+                .where_eq("published", true)
+                .count(),
+        ])
+        .row_actions([
+            s.action("edit")
+                .label("Edit")
+                .icon("pencil")
+                .tooltip("Edit this record")
+                .hidden_if(Cond::eq("published", true))
+                .authorize("kitchen-sink-edit")
+                .handle(|_| Effects::make(), ["row"]),
+            s.action("delete")
+                .label("Delete")
+                .color("danger")
+                .icon("trash")
+                .disabled_if(Cond::truthy("locked"))
+                .confirm("Delete?", Some("No undo."))
+                .handle(|_| Effects::make(), ["row"]),
+        ])
+        .bulk_actions([s
+            .action("bulk-delete")
+            .label("Delete selected")
+            .hidden_if(Cond::eq("role", "manager"))
+            .handle(|_| Effects::make(), ["selection"])])
+        .simple_pagination();
+
+    s.register_table(table).into_node()
+}
+
+fn modal_actions(s: &S) -> Vec<tbtop_admin::ActionBuilder> {
+    let mut copy_params = Map::new();
+    copy_params.insert("text".into(), json!("hi"));
+
+    vec![
+        s.action("info")
+            .label("About")
+            .modal(
+                "About",
+                Some(s.display_text("Modal body").variant("muted").into_node()),
+                None,
+            )
+            .size("sm")
+            .outlined(),
+        s.action("details")
+            .label("Details")
+            .modal("Details", None, Some("More info"))
+            .modal_width("4xl")
+            .slide_over(),
+        s.action("copy")
+            .label("Copy")
+            .custom("clipboard", copy_params)
+            .link(),
+        s.edit_action(
+            s.form(
+                "editPost",
+                vec![
+                    FormChild::Field(
+                        s.text("title")
+                            .label("Title")
+                            .required()
+                            .rule(Rule::Max(200.0)),
+                    ),
+                    FormChild::Field(s.boolean("published").label("Published")),
+                ],
+            ),
+            "Edit post",
+            |_| json!({ "title": "Hello", "published": true }),
+            |_| Effects::make(),
+        ),
+        s.action("validate").label("Validate").modal(
+            "Validate",
+            Some(
+                s.stack([s
+                    .action("runValidation")
+                    .label("Check")
+                    .color("primary")
+                    .handle(
+                        |_| Effects::make().halt_modal("Title is required."),
+                        ["form"],
+                    )]),
+            ),
+            None,
+        ),
+        s.create_action(
+            s.form(
+                "createPost",
+                vec![FormChild::Field(s.text("title").label("Title").required())],
+            ),
+            |_| Effects::make(),
+        ),
+        s.view_action(
+            s.display_value(Value::Null).field("title").into_node(),
+            |_| json!({ "title": "Hello" }),
+        ),
+    ]
+}
+
+#[test]
+fn kitchen_sink_validates_against_structure_schema() {
+    let schema_path = contracts_dir().join("structure.schema.json");
+    let schema_str = std::fs::read_to_string(&schema_path).expect("read structure.schema.json");
+    let schema: Value = serde_json::from_str(&schema_str).expect("parse schema");
+
+    let validator = jsonschema::validator_for(&schema).expect("compile schema");
+    let tree = build_kitchen_sink().to_value();
+
+    let errors: Vec<String> = validator
+        .iter_errors(&tree)
+        .map(|e| format!("{} -> {}", e.instance_path, e))
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "Schema validation errors:\n{}",
+        errors.join("\n")
+    );
+}
+
+#[test]
+fn kitchen_sink_matches_php_snapshot() {
+    let fixture_path = contracts_dir().join("fixtures/kitchen-sink.json");
+    let fixture_str = std::fs::read_to_string(&fixture_path).expect("read kitchen-sink.json");
+    let expected: Value = serde_json::from_str(&fixture_str).expect("parse fixture");
+    let actual = build_kitchen_sink().to_value();
+
+    if actual != expected {
+        let mut diffs = Vec::new();
+        diff_values("", &expected, &actual, &mut diffs);
+        panic!(
+            "Rust kitchen-sink diverged from packages/contracts/fixtures/kitchen-sink.json ({} diffs):\n{}",
+            diffs.len(),
+            diffs
+                .iter()
+                .take(40)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+
+    // Also verify exact key order parity (like packages/node/test/kitchenSink.test.ts).
+    let expected_pretty = serde_json::to_string_pretty(&expected).unwrap();
+    let actual_pretty = serde_json::to_string_pretty(&actual).unwrap();
+    if actual_pretty != expected_pretty {
+        let exp_lines: Vec<&str> = expected_pretty.lines().collect();
+        let act_lines: Vec<&str> = actual_pretty.lines().collect();
+        for (i, (e, a)) in exp_lines.iter().zip(act_lines.iter()).enumerate() {
+            if e != a {
+                panic!(
+                    "Key-order diff at line {}:\n  expected: {}\n  actual:   {}",
+                    i + 1,
+                    e,
+                    a
+                );
+            }
+        }
+    }
+}
+
+fn diff_values(path: &str, expected: &Value, actual: &Value, out: &mut Vec<String>) {
+    if expected == actual {
+        return;
+    }
+    match (expected, actual) {
+        (Value::Object(e), Value::Object(a)) => {
+            for (k, ev) in e {
+                let p = format!("{path}.{k}");
+                match a.get(k) {
+                    Some(av) => diff_values(&p, ev, av, out),
+                    None => out.push(format!("MISSING {p}: expected {ev}")),
+                }
+            }
+            for (k, av) in a {
+                if !e.contains_key(k) {
+                    out.push(format!("EXTRA {path}.{k}: actual {av}"));
+                }
+            }
+        }
+        (Value::Array(e), Value::Array(a)) => {
+            if e.len() != a.len() {
+                out.push(format!(
+                    "LEN {path}: expected {} items, got {}",
+                    e.len(),
+                    a.len()
+                ));
+            }
+            for (i, (ev, av)) in e.iter().zip(a.iter()).enumerate() {
+                diff_values(&format!("{path}[{i}]"), ev, av, out);
+            }
+        }
+        _ => out.push(format!("DIFF {path}: expected {expected}, got {actual}")),
+    }
+}

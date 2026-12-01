@@ -1,0 +1,44 @@
+[package]
+name = "tbtop-admin"
+version = "0.9.1"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+description = "Tabletop admin panel for Laravel for Rust: contract-first Rust DSL rendered by @tbtop/inertia-admin over Inertia."
+repository = "https://github.com/DiVotek/tbtop"
+
+[lib]
+name = "tbtop_admin"
+path = "src/lib.rs"
+
+[features]
+default = ["inertia"]
+inertia = ["laravel/inertia"]
+database = ["laravel/database", "dep:sqlx"]
+database-sqlite = ["database", "laravel/database-sqlite", "sqlx/sqlite"]
+database-postgres = ["database", "laravel/database-postgres", "sqlx/postgres"]
+database-mysql = ["database", "laravel/database-mysql", "sqlx/mysql"]
+
+[dependencies]
+laravel = { package = "laravel-rust", version = "0.1", default-features = false, features = ["inertia"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+indexmap = { version = "2", features = ["serde"] }
+thiserror = "2"
+regex = "1"
+chrono = { version = "0.4", features = ["serde"] }
+ammonia = "4"
+pulldown-cmark = "0.13"
+base64 = "0.22"
+hmac = "0.12"
+sha2 = "0.10"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+async-trait = "0.1"
+futures = "0.3"
+sqlx = { version = "0.8", optional = true, default-features = false, features = ["runtime-tokio", "json"] }
+
+[dev-dependencies]
+jsonschema = "0.29"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+laravel = { package = "laravel-rust", version = "0.1", default-features = false, features = ["inertia", "database-sqlite"] }
