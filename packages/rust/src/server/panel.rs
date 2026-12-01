@@ -40,6 +40,16 @@ pub trait Page: Send + Sync {
         None
     }
 
+    /// Shell layout name sent to `@tbtop/inertia-admin` (`"admin"` or `"auth"`).
+    fn layout(&self) -> &str {
+        "admin"
+    }
+
+    /// Whether unauthenticated visitors may access this page even when `PanelConfig::require_auth` is enabled.
+    fn is_public(&self) -> bool {
+        false
+    }
+
     /// Whether the current user may access this page (defaults to `true`).
     fn can_view(&self, _ctx: &RenderContext) -> bool {
         true
@@ -165,8 +175,69 @@ pub struct NavItem {
     pub badge: Option<String>,
 }
 
+/// Custom profile-dropdown entry rendered alongside built-in theme/locale/logout controls.
+/// Link-only because chrome trees are page-independent.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserMenuItem {
+    pub label: String,
+    pub href: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(rename = "newTab", skip_serializing_if = "std::ops::Not::not")]
+    pub new_tab: bool,
+}
+
+impl UserMenuItem {
+    pub fn new(label: impl Into<String>, href: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            href: href.into(),
+            icon: None,
+            new_tab: false,
+        }
+    }
+
+    pub fn icon(mut self, icon: impl Into<String>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    pub fn new_tab(mut self) -> Self {
+        self.new_tab = true;
+        self
+    }
+}
+
+/// Per-panel shell chrome authored in the structure DSL (mirrors PHP `Chrome`).
+///
+/// Override `header`, `sidebar`, or `footer` to customize or replace shell areas.
+/// Chrome trees are page-independent: server-closure actions (`Action::handle`) are rejected
+/// at serialization time — use `url()` or `custom()` actions instead.
+pub trait Chrome: Send + Sync {
+    fn header(&self, s: &S) -> Option<Node> {
+        Some(s.flex(
+            [s.user_menu(None)],
+            crate::dsl::FlexOpts::new().align("center"),
+        ))
+    }
+
+    fn sidebar(&self, s: &S) -> Option<Node> {
+        Some(s.stack((s.logo(), s.nav_menu())))
+    }
+
+    fn footer(&self, _s: &S) -> Option<Node> {
+        None
+    }
+}
+
+/// Stock admin shell chrome matching PHP's default `Chrome`.
+#[derive(Debug, Default, Clone)]
+pub struct DefaultChrome;
+
+impl Chrome for DefaultChrome {}
+
 /// Configuration for a Tabletop admin panel.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct PanelConfig {
     pub id: String,
     pub prefix: String,
@@ -182,6 +253,21 @@ pub struct PanelConfig {
     pub inertia_version: String,
     pub head_html: Option<String>,
     pub extra_nav: Vec<NavItem>,
+    pub user_menu_items: Vec<UserMenuItem>,
+    pub chrome: Option<Arc<dyn Chrome>>,
+}
+
+impl std::fmt::Debug for PanelConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PanelConfig")
+            .field("id", &self.id)
+            .field("prefix", &self.prefix)
+            .field("brand", &self.brand)
+            .field("appearance", &self.appearance)
+            .field("environment", &self.environment)
+            .field("has_custom_chrome", &self.chrome.is_some())
+            .finish()
+    }
 }
 
 impl Default for PanelConfig {
@@ -201,6 +287,8 @@ impl Default for PanelConfig {
             inertia_version: "1".into(),
             head_html: None,
             extra_nav: Vec::new(),
+            user_menu_items: Vec::new(),
+            chrome: None,
         }
     }
 }
@@ -238,6 +326,18 @@ impl PanelConfig {
 
     pub fn head_html(mut self, html: impl Into<String>) -> Self {
         self.head_html = Some(html.into());
+        self
+    }
+
+    /// Sets custom shell chrome (header/sidebar/footer authored in the DSL).
+    pub fn chrome(mut self, chrome: impl Chrome + 'static) -> Self {
+        self.chrome = Some(Arc::new(chrome));
+        self
+    }
+
+    /// Sets custom link-only entries in the profile dropdown.
+    pub fn user_menu_items(mut self, items: impl IntoIterator<Item = UserMenuItem>) -> Self {
+        self.user_menu_items = items.into_iter().collect();
         self
     }
 

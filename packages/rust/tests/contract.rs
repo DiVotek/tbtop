@@ -3,9 +3,11 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 use tbtop_admin::{
-    AdminRequest, AuthUser, Column, DisabledRange, Effects, FIELD_KINDS, FieldBuilder, FieldOption,
-    InMemoryDriver, InMemoryNotificationStore, IntoNode, Node, Notification, Page, PanelConfig,
-    Rule, S, Summary, Tab, TabletopAdmin,
+    AdminRequest, AuthUser, Chrome, Column, DisabledRange, Effects, EmailVerificationPage,
+    FIELD_KINDS, FieldBuilder, FieldOption, ForgotPasswordPage, InMemoryDriver,
+    InMemoryNotificationStore, IntoNode, LoginPage, Node, Notification, Page, PanelConfig,
+    PanelRegistry, ProfilePage, ResetPasswordPage, Rule, S, Summary, Tab, TabletopAdmin,
+    TwoFactorChallengePage, UserMenuItem,
 };
 
 fn contracts_dir() -> PathBuf {
@@ -548,4 +550,260 @@ async fn end_to_end_admin_contract_endpoints() {
         .await;
     assert_eq!(locale_ok.status, 200);
     assert_eq!(locale_ok.as_json().unwrap()["locale"], "uk");
+}
+
+struct CustomChrome;
+impl Chrome for CustomChrome {
+    fn footer(&self, s: &S) -> Option<Node> {
+        Some(
+            s.display_text("Powered by Tabletop Rust")
+                .variant("muted")
+                .into_node(),
+        )
+    }
+}
+
+struct BadChrome;
+impl Chrome for BadChrome {
+    fn header(&self, s: &S) -> Option<Node> {
+        Some(
+            s.action("boom")
+                .handle(|_| Effects::make(), Vec::<String>::new())
+                .into_node(),
+        )
+    }
+}
+
+#[tokio::test]
+async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
+    let schema = load_validator();
+    let s = S::new();
+
+    // 1. Column::width, Column::copyable, TableBuilder::row_click, DisplayValueBlock::copyable
+    let table_node = s
+        .table("items")
+        .columns([
+            Column::make("code")
+                .label("Code")
+                .width("120px")
+                .copyable(Some("Code copied".into())),
+            Column::make("title").label("Title"),
+        ])
+        .row_click("edit")
+        .into_node()
+        .to_value();
+    assert_eq!(table_node["options"]["rowClick"], "edit");
+    assert_eq!(table_node["options"]["columns"][0]["width"], "120px");
+    assert_eq!(
+        table_node["options"]["columns"][0]["copyable"]["message"],
+        "Code copied"
+    );
+    assert_eq!(
+        table_node["options"]["columns"][0]["copyable"]["duration"],
+        2000
+    );
+    assert!(
+        schema.validate(&table_node).is_ok(),
+        "table with rowClick/width/copyable must pass schema"
+    );
+
+    let dv = s
+        .display_value("abc-123")
+        .label("API Key")
+        .copyable(Some("Key copied"))
+        .into_node()
+        .to_value();
+    assert_eq!(dv["options"]["copyable"]["message"], "Key copied");
+    assert_eq!(dv["options"]["copyable"]["duration"], 2000);
+    assert!(schema.validate(&dv).is_ok());
+
+    // 2. Custom field registration & custom block
+    S::register_field("rating", |name| {
+        FieldBuilder::new("rating", name).label("Star Rating")
+    });
+    let rating = s.custom_field("rating", "score").into_node().to_value();
+    assert_eq!(rating["kind"], "rating");
+    assert_eq!(rating["options"]["label"], "Star Rating");
+
+    let mut custom_opts = Map::new();
+    custom_opts.insert("level".into(), json!(5));
+    let custom_blk = s.custom_block("sparkline", custom_opts).to_value();
+    assert_eq!(custom_blk["kind"], "sparkline");
+    assert_eq!(custom_blk["options"]["level"], 5);
+
+    // 3. Chrome-as-DSL + userMenuItems + Auth base pages + XLSX + MediaLibrary
+    let (base_admin, driver) = make_admin();
+    let _ = base_admin;
+
+    let admin = TabletopAdmin::new(
+        PanelConfig::new("admin", "/admin")
+            .brand_name("Contract Panel")
+            .require_auth("/admin/login")
+            .chrome(CustomChrome)
+            .user_menu_items([UserMenuItem {
+                label: "Profile".into(),
+                href: "/admin/profile".into(),
+                icon: Some("user".into()),
+                new_tab: false,
+            }]),
+    )
+    .driver(driver.clone())
+    .page(TestPostsPage {
+        driver: driver.clone(),
+    })
+    .page(
+        LoginPage::new(|_| Effects::make().redirect("/admin/posts"))
+            .forgot_password_url("/admin/forgot-password"),
+    )
+    .page(ForgotPasswordPage::new(|_| Effects::make().notify("Sent")).login_url("/admin/login"))
+    .page(ResetPasswordPage::new(|_| {
+        Effects::make().redirect("/admin/login")
+    }))
+    .page(EmailVerificationPage::new(|_| {
+        Effects::make().notify("Resent")
+    }))
+    .page(TwoFactorChallengePage::new(|_| {
+        Effects::make().redirect("/admin/posts")
+    }))
+    .page(
+        ProfilePage::new(|_| Effects::make().notify("Saved"))
+            .on_update_password(|_| Effects::make().notify("Password updated")),
+    );
+
+    // Guest can reach public LoginPage even with require_auth enabled; layout == "auth"
+    let login_res = admin
+        .handle(AdminRequest::get("/admin/login").with_header("X-Inertia", "true"))
+        .await;
+    assert_eq!(login_res.status, 200);
+    let login_json = login_res.as_json().unwrap();
+    assert_eq!(login_json["props"]["layout"], "auth");
+    assert!(schema.validate(&login_json["props"]["structure"]).is_ok());
+    assert_eq!(
+        login_json["props"]["tbtop"]["userMenuItems"][0]["label"],
+        "Profile"
+    );
+    assert_eq!(
+        login_json["props"]["tbtop"]["chrome"]["footer"]["options"]["content"],
+        "Powered by Tabletop Rust"
+    );
+
+    // Login form validation fails on invalid email
+    let bad_login = admin
+        .handle(AdminRequest::post(
+            "/admin/login/forms/login",
+            json!({ "email": "not-an-email", "password": "secret" }),
+        ))
+        .await;
+    assert_eq!(bad_login.status, 422);
+
+    // Profile page requires auth & uses admin layout
+    let admin_user = AuthUser::new("1", "Admin", "admin@example.com");
+    let profile_res = admin
+        .handle(
+            AdminRequest::get("/admin/profile")
+                .with_header("X-Inertia", "true")
+                .with_user(admin_user.clone()),
+        )
+        .await;
+    assert_eq!(profile_res.status, 200);
+    assert_eq!(profile_res.as_json().unwrap()["props"]["layout"], "admin");
+    assert!(
+        schema
+            .validate(&profile_res.as_json().unwrap()["props"]["structure"])
+            .is_ok()
+    );
+
+    // 4. XLSX export returns valid OOXML ZIP
+    let xlsx_res = admin
+        .handle(
+            AdminRequest::get("/admin/posts/tables/posts/export/export")
+                .with_query("format", "xlsx")
+                .with_user(admin_user.clone()),
+        )
+        .await;
+    assert_eq!(xlsx_res.status, 200);
+    assert_eq!(
+        xlsx_res.headers.get("content-type").map(String::as_str),
+        Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    );
+    let bytes = xlsx_res.as_bytes().expect("xlsx bytes");
+    assert!(
+        bytes.starts_with(b"PK\x03\x04"),
+        "must be a valid ZIP header"
+    );
+    let as_lossy = String::from_utf8_lossy(bytes);
+    assert!(as_lossy.contains("xl/worksheets/sheet1.xml"));
+    assert!(as_lossy.contains("Alpha post"));
+
+    // 5. MediaLibrary CRUD endpoints
+    let folder_res = admin
+        .handle(
+            AdminRequest::post("/admin/api/media/folders", json!({ "name": "Banners" }))
+                .with_user(admin_user.clone()),
+        )
+        .await;
+    assert_eq!(folder_res.status, 201);
+    let folder_id = folder_res.as_json().unwrap()["id"].as_i64().unwrap();
+
+    let upload_res = admin
+        .handle(
+            AdminRequest::post(
+                "/admin/api/media/upload",
+                json!({ "name": "hero.png", "mime": "image/png", "size": 4096, "folderId": folder_id }),
+            )
+            .with_user(admin_user.clone()),
+        )
+        .await;
+    assert_eq!(upload_res.status, 201);
+    let media_id = upload_res.as_json().unwrap()["id"].as_i64().unwrap();
+
+    let list_res = admin
+        .handle(
+            AdminRequest::get("/admin/api/media")
+                .with_query("folder", folder_id.to_string())
+                .with_user(admin_user.clone()),
+        )
+        .await;
+    assert_eq!(list_res.status, 200);
+    assert_eq!(list_res.as_json().unwrap()["total"], 1);
+    assert_eq!(list_res.as_json().unwrap()["data"][0]["name"], "hero.png");
+
+    let patch_res = admin
+        .handle(
+            AdminRequest::patch(
+                format!("/admin/api/media/{media_id}"),
+                json!({ "alt": "Hero banner", "tags": ["home"] }),
+            )
+            .with_user(admin_user.clone()),
+        )
+        .await;
+    assert_eq!(patch_res.status, 200);
+    assert_eq!(patch_res.as_json().unwrap()["alt"], "Hero banner");
+
+    // 6. Multi-panel registry longest-prefix dispatch
+    let app_panel = TabletopAdmin::new(PanelConfig::new("app", "/app"));
+    let billing_panel = TabletopAdmin::new(PanelConfig::new("billing", "/app/billing"));
+    let registry = PanelRegistry::new(vec![app_panel, billing_panel]);
+    assert_eq!(
+        registry
+            .match_panel("/app/billing/invoices")
+            .unwrap()
+            .config
+            .id,
+        "billing"
+    );
+    assert_eq!(
+        registry.match_panel("/app/dashboard").unwrap().config.id,
+        "app"
+    );
+}
+
+#[tokio::test]
+#[should_panic(expected = "Chrome trees are page-independent")]
+async fn chrome_rejects_server_actions() {
+    let admin = TabletopAdmin::new(PanelConfig::new("admin", "/admin").chrome(BadChrome))
+        .page(LoginPage::new(|_| Effects::make()));
+    let _ = admin
+        .handle(AdminRequest::get("/admin/login").with_header("X-Inertia", "true"))
+        .await;
 }

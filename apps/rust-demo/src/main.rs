@@ -9,8 +9,9 @@ use laravel::http::header::HeaderName;
 use laravel::http::{HeaderMap, HeaderValue, Request, Response, StatusCode};
 use laravel::prelude::*;
 use tbtop_admin::{
-    AuthUser, InMemoryNotificationStore, Notification, PanelConfig, TabletopAdmin,
-    TabletopServiceProvider, vite_dev_tags, vite_manifest_tags,
+    AuthUser, Effects, InMemoryNotificationStore, LoginPage, Notification, PanelConfig,
+    ProfilePage, TabletopAdmin, TabletopServiceProvider, UserMenuItem, vite_dev_tags,
+    vite_manifest_tags,
 };
 
 use crate::db::BlogStore;
@@ -99,6 +100,12 @@ fn build_admin() -> TabletopAdmin {
         .style_preset("vega")
         .max_content_width("7xl")
         .environment_indicator("Rust Demo", "success")
+        .user_menu_items([UserMenuItem {
+            label: "Profile".into(),
+            href: "/admin/profile".into(),
+            icon: Some("user".into()),
+            new_tab: false,
+        }])
         .locales(["en", "uk"])
         .content_locales(["en", "uk"])
         .head_html(resolve_vite_head());
@@ -126,6 +133,13 @@ fn build_admin() -> TabletopAdmin {
             store: store.clone(),
         })
         .page(PostDetailPage { store })
+        .page(
+            ProfilePage::new(|_| Effects::make().notify("Profile updated."))
+                .on_update_password(|_| Effects::make().notify("Password updated.")),
+        )
+        .page(LoginPage::new(|_| {
+            Effects::make().notify("Signed in.").redirect("/admin")
+        }))
 }
 
 fn main() -> ExitCode {

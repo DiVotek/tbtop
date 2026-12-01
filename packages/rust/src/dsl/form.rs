@@ -254,6 +254,11 @@ impl FormBuilder {
         self
     }
 
+    pub fn guard_unsaved(mut self, enabled: bool) -> Self {
+        self.unsaved_guard = Some(enabled);
+        self
+    }
+
     /// Collects all validation rules across fields in this form (including nested repeaters).
     pub fn collect_rules(&self) -> Map<String, Value> {
         let mut rules = Map::new();

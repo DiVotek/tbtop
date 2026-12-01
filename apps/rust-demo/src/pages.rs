@@ -283,6 +283,8 @@ impl Page for PostsIndexPage {
                 Column::make("slug")
                     .label("Slug")
                     .kind("text")
+                    .width("200px")
+                    .copyable(Some("Slug copied".into()))
                     .individually_searchable(),
                 Column::make("status").label("Status").badge([
                     ("published".into(), BadgeSpec::new("Published", "success")),

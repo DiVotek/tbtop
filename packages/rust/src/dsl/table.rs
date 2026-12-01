@@ -113,6 +113,8 @@ pub struct Column {
     pub shape: Option<String>,
     pub alt: Option<String>,
     pub line_clamp: Option<u32>,
+    pub width: Option<String>,
+    pub copyable: Option<(String, u64)>,
     pub currency: Option<String>,
     pub export_opts: Option<Map<String, Value>>,
     pub summaries: Vec<Summary>,
@@ -155,6 +157,8 @@ impl Column {
             shape: None,
             alt: None,
             line_clamp: None,
+            width: None,
+            copyable: None,
             currency: None,
             export_opts: None,
             summaries: Vec::new(),
@@ -383,6 +387,24 @@ impl Column {
         self
     }
 
+    /// Column width as a CSS length (e.g. `"120px"`, `"10%"`).
+    pub fn width(mut self, width: impl Into<String>) -> Self {
+        self.width = Some(width.into());
+        self
+    }
+
+    /// Renders a copy-to-clipboard button next to the cell value.
+    pub fn copyable(mut self, message: Option<String>) -> Self {
+        self.copyable = Some((message.unwrap_or_else(|| "Copied".into()), 2000));
+        self
+    }
+
+    /// Renders a copy-to-clipboard button with custom toast message and duration (ms).
+    pub fn copyable_with(mut self, message: impl Into<String>, duration_ms: u64) -> Self {
+        self.copyable = Some((message.into(), duration_ms));
+        self
+    }
+
     pub fn link(
         mut self,
         f: impl Fn(&Map<String, Value>) -> Value + Send + Sync + 'static,
@@ -449,6 +471,15 @@ impl Column {
         }
         if let Some(lc) = self.line_clamp {
             m.insert("lineClamp".into(), Value::Number(lc.into()));
+        }
+        if let Some(ref w) = self.width {
+            m.insert("width".into(), Value::String(w.clone()));
+        }
+        if let Some((ref msg, dur)) = self.copyable {
+            let mut cp = Map::new();
+            cp.insert("message".into(), Value::String(msg.clone()));
+            cp.insert("duration".into(), Value::Number(dur.into()));
+            m.insert("copyable".into(), Value::Object(cp));
         }
         if let Some(ref exp) = self.export_opts {
             m.insert("export".into(), Value::Object(exp.clone()));
@@ -768,6 +799,13 @@ impl TableBuilder {
 
     pub fn tabs(mut self, tabs: impl IntoIterator<Item = Tab>) -> Self {
         self.tabs = tabs.into_iter().collect();
+        self
+    }
+
+    /// Set the row-click action name (must match an entry in `row_actions`).
+    pub fn row_click(mut self, action_name: impl Into<String>) -> Self {
+        self.opts
+            .insert("rowClick".into(), Value::String(action_name.into()));
         self
     }
 

@@ -7,10 +7,12 @@ use crate::dsl::{ActionCtx, AuthUser, FormSubmitCtx, RenderContext, S};
 use crate::validation::validate;
 
 use super::driver::{Clause, InMemoryDriver, QueryDriver, TableQuery, compute_aggregate};
+use super::media::{InMemoryMediaLibrary, MediaLibrary, MediaListQuery};
 use super::panel::{
     AbilityConfigurer, Disk, InMemoryDisk, InMemoryNotificationStore, NavItem, NotificationStore,
     Page, PanelConfig, UserResolver,
 };
+use super::xlsx::encode_xlsx;
 
 /// Framework-agnostic HTTP request envelope handled by [`TabletopAdmin`].
 #[derive(Debug, Clone)]
@@ -92,6 +94,7 @@ pub struct AdminResponse {
 pub enum AdminBody {
     Json(Value),
     Text(String),
+    Bytes(Vec<u8>),
 }
 
 impl AdminResponse {
@@ -141,6 +144,23 @@ impl AdminResponse {
         }
     }
 
+    pub fn xlsx(filename: &str, bytes: Vec<u8>) -> Self {
+        let mut headers = HashMap::new();
+        headers.insert(
+            "content-type".into(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".into(),
+        );
+        headers.insert(
+            "content-disposition".into(),
+            format!("attachment; filename=\"{filename}.xlsx\""),
+        );
+        Self {
+            status: 200,
+            headers,
+            body: AdminBody::Bytes(bytes),
+        }
+    }
+
     pub fn redirect(location: impl Into<String>) -> Self {
         let mut headers = HashMap::new();
         headers.insert("location".into(), location.into());
@@ -164,14 +184,21 @@ impl AdminResponse {
     pub fn as_json(&self) -> Option<&Value> {
         match &self.body {
             AdminBody::Json(v) => Some(v),
-            AdminBody::Text(_) => None,
+            AdminBody::Text(_) | AdminBody::Bytes(_) => None,
         }
     }
 
     pub fn as_text(&self) -> Option<&str> {
         match &self.body {
             AdminBody::Text(s) => Some(s),
-            AdminBody::Json(_) => None,
+            AdminBody::Json(_) | AdminBody::Bytes(_) => None,
+        }
+    }
+
+    pub fn as_bytes(&self) -> Option<&[u8]> {
+        match &self.body {
+            AdminBody::Bytes(b) => Some(b),
+            AdminBody::Json(_) | AdminBody::Text(_) => None,
         }
     }
 }
@@ -184,6 +211,7 @@ pub struct TabletopAdmin {
     driver: Arc<dyn QueryDriver>,
     notifications: Arc<dyn NotificationStore>,
     disk: Arc<dyn Disk>,
+    media: Arc<dyn MediaLibrary>,
     user_resolver: Option<UserResolver>,
     ability_configurer: Option<AbilityConfigurer>,
 }
@@ -196,6 +224,7 @@ impl TabletopAdmin {
             driver: Arc::new(InMemoryDriver::new()),
             notifications: Arc::new(InMemoryNotificationStore::new()),
             disk: Arc::new(InMemoryDisk::new()),
+            media: Arc::new(InMemoryMediaLibrary::new()),
             user_resolver: None,
             ability_configurer: None,
         }
@@ -223,6 +252,11 @@ impl TabletopAdmin {
 
     pub fn disk(mut self, disk: Arc<dyn Disk>) -> Self {
         self.disk = disk;
+        self
+    }
+
+    pub fn media(mut self, media: Arc<dyn MediaLibrary>) -> Self {
+        self.media = media;
         self
     }
 
@@ -269,12 +303,33 @@ impl TabletopAdmin {
             let sub = rel.strip_prefix("api/").unwrap_or(rel);
             return self.handle_panel_endpoint(sub, &req, user).await;
         }
+        if rel == "api/media" || rel.starts_with("api/media/") {
+            let sub = rel
+                .strip_prefix("api/media")
+                .unwrap_or("")
+                .trim_matches('/');
+            return self.handle_media_endpoint(sub, &req).await;
+        }
         if req.method.eq_ignore_ascii_case("POST") && (rel == "locale" || rel == "logout") {
             return self.handle_panel_endpoint(rel, &req, user).await;
         }
 
-        // Auth guard check (host owns login; panel redirects or returns 401)
-        if self.config.require_auth && user.is_none() {
+        // Match page + route params + optional sub-endpoint
+        let (page, params, matched_slug, sub_segments) = match self.match_page(rel) {
+            Some(found) => found,
+            None => {
+                if self.config.require_auth && user.is_none() {
+                    if let Some(ref login) = self.config.login_url {
+                        return AdminResponse::redirect(login.clone());
+                    }
+                    return AdminResponse::json(401, json!({ "message": "Unauthenticated." }));
+                }
+                return AdminResponse::json(404, json!({ "message": "Admin page not found." }));
+            }
+        };
+
+        // Auth guard check (host owns login; public auth pages bypass require_auth)
+        if self.config.require_auth && !page.is_public() && user.is_none() {
             if let Some(ref login) = self.config.login_url {
                 return AdminResponse::redirect(login.clone());
             }
@@ -282,14 +337,6 @@ impl TabletopAdmin {
         }
 
         let mut ctx = self.build_context(user, &req);
-
-        // Match page + route params + optional sub-endpoint
-        let (page, params, matched_slug, sub_segments) = match self.match_page(rel) {
-            Some(found) => found,
-            None => {
-                return AdminResponse::json(404, json!({ "message": "Admin page not found." }));
-            }
-        };
         ctx.params = params;
 
         if !page.can_view(&ctx) {
@@ -499,6 +546,42 @@ impl TabletopAdmin {
             .collect()
     }
 
+    fn serialize_chrome(&self) -> Value {
+        let Some(ref chrome) = self.config.chrome else {
+            return Value::Null;
+        };
+        let s = S::new();
+        let header = chrome
+            .header(&s)
+            .map(|n| {
+                let v = n.to_value();
+                assert_no_server_actions_in_chrome(&v, "header");
+                v
+            })
+            .unwrap_or(Value::Null);
+        let sidebar = chrome
+            .sidebar(&s)
+            .map(|n| {
+                let v = n.to_value();
+                assert_no_server_actions_in_chrome(&v, "sidebar");
+                v
+            })
+            .unwrap_or(Value::Null);
+        let footer = chrome
+            .footer(&s)
+            .map(|n| {
+                let v = n.to_value();
+                assert_no_server_actions_in_chrome(&v, "footer");
+                v
+            })
+            .unwrap_or(Value::Null);
+        json!({
+            "header": header,
+            "sidebar": sidebar,
+            "footer": footer,
+        })
+    }
+
     fn render_page(
         &self,
         page: &dyn Page,
@@ -525,12 +608,14 @@ impl TabletopAdmin {
             .map(|e| json!({ "label": e.label, "color": e.color }))
             .unwrap_or(Value::Null);
 
+        let chrome_wire = self.serialize_chrome();
+
         let tbtop = json!({
             "panel": self.config.id,
             "user": ctx.user.as_ref().map(AuthUser::to_value),
             "nav": nav_groups,
-            "userMenuItems": [],
-            "chrome": Value::Null,
+            "userMenuItems": self.config.user_menu_items,
+            "chrome": chrome_wire,
             "brand": self.config.brand.name,
             "brandLogo": self.config.brand.logo,
             "favicon": self.config.brand.favicon,
@@ -561,7 +646,7 @@ impl TabletopAdmin {
             "props": {
                 "slug": matched_slug,
                 "title": page.title(),
-                "layout": "admin",
+                "layout": page.layout(),
                 "structure": structure,
                 "data": form_data,
                 "params": Value::Object(params_map),
@@ -627,6 +712,160 @@ impl TabletopAdmin {
             ctx.locale.replace('_', "-")
         );
         AdminResponse::html(html)
+    }
+
+    async fn handle_media_endpoint(&self, sub: &str, req: &AdminRequest) -> AdminResponse {
+        let segs: Vec<&str> = if sub.is_empty() {
+            Vec::new()
+        } else {
+            sub.split('/').collect()
+        };
+        let body_map = req
+            .body
+            .as_ref()
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+
+        match (req.method.as_str(), segs.as_slice()) {
+            ("GET", []) => {
+                let query = MediaListQuery {
+                    folder_id: req
+                        .query
+                        .get("folder")
+                        .filter(|s| !s.is_empty())
+                        .and_then(|s| s.parse::<i64>().ok()),
+                    search: req.query.get("search").cloned(),
+                    sort: req
+                        .query
+                        .get("sort")
+                        .cloned()
+                        .unwrap_or_else(|| "created_at".into()),
+                    dir: req
+                        .query
+                        .get("dir")
+                        .cloned()
+                        .unwrap_or_else(|| "desc".into()),
+                    page: req
+                        .query
+                        .get("page")
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(1),
+                    per_page: req
+                        .query
+                        .get("perPage")
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(24),
+                };
+                let res = self.media.list(&query).await;
+                AdminResponse::json(200, serde_json::to_value(res).unwrap_or(Value::Null))
+            }
+            ("POST", ["upload"]) | ("POST", ["import-url"]) => {
+                let name = body_map
+                    .get("name")
+                    .or_else(|| body_map.get("filename"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("file.bin")
+                    .to_string();
+                let mime = body_map
+                    .get("mime")
+                    .and_then(Value::as_str)
+                    .unwrap_or("application/octet-stream")
+                    .to_string();
+                let size = body_map.get("size").and_then(Value::as_u64).unwrap_or(0);
+                let url = body_map
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .map(String::from)
+                    .unwrap_or_else(|| format!("/storage/media/{name}"));
+                let folder_id = body_map
+                    .get("folderId")
+                    .or_else(|| body_map.get("folder_id"))
+                    .and_then(Value::as_i64);
+                let item = self
+                    .media
+                    .create_item(name, mime, size, url, folder_id)
+                    .await;
+                AdminResponse::json(201, serde_json::to_value(item).unwrap_or(Value::Null))
+            }
+            ("GET", ["folders"]) => {
+                let parent = req.query.get("parent").and_then(|s| s.parse::<i64>().ok());
+                let folders = self.media.list_folders(parent).await;
+                AdminResponse::json(200, json!({ "data": folders }))
+            }
+            ("POST", ["folders"]) => {
+                let name = body_map
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Untitled")
+                    .to_string();
+                let parent_id = body_map
+                    .get("parentId")
+                    .or_else(|| body_map.get("parent_id"))
+                    .and_then(Value::as_i64);
+                let folder = self.media.create_folder(name, parent_id).await;
+                AdminResponse::json(201, serde_json::to_value(folder).unwrap_or(Value::Null))
+            }
+            ("PATCH", ["folders", id_str]) => {
+                let Ok(id) = id_str.parse::<i64>() else {
+                    return AdminResponse::json(400, json!({ "message": "Invalid folder id." }));
+                };
+                let name = body_map
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Untitled")
+                    .to_string();
+                match self.media.update_folder(id, name).await {
+                    Some(f) => {
+                        AdminResponse::json(200, serde_json::to_value(f).unwrap_or(Value::Null))
+                    }
+                    None => AdminResponse::json(404, json!({ "message": "Folder not found." })),
+                }
+            }
+            ("DELETE", ["folders", id_str]) => {
+                let Ok(id) = id_str.parse::<i64>() else {
+                    return AdminResponse::json(400, json!({ "message": "Invalid folder id." }));
+                };
+                if self.media.delete_folder(id).await {
+                    AdminResponse::json(200, json!({ "ok": true }))
+                } else {
+                    AdminResponse::json(404, json!({ "message": "Folder not found." }))
+                }
+            }
+            ("GET", [id_str]) => {
+                let Ok(id) = id_str.parse::<i64>() else {
+                    return AdminResponse::json(404, json!({ "message": "Media not found." }));
+                };
+                match self.media.get(id).await {
+                    Some(item) => {
+                        AdminResponse::json(200, serde_json::to_value(item).unwrap_or(Value::Null))
+                    }
+                    None => AdminResponse::json(404, json!({ "message": "Media not found." })),
+                }
+            }
+            ("PATCH", [id_str]) => {
+                let Ok(id) = id_str.parse::<i64>() else {
+                    return AdminResponse::json(404, json!({ "message": "Media not found." }));
+                };
+                match self.media.update_item(id, &body_map).await {
+                    Some(item) => {
+                        AdminResponse::json(200, serde_json::to_value(item).unwrap_or(Value::Null))
+                    }
+                    None => AdminResponse::json(404, json!({ "message": "Media not found." })),
+                }
+            }
+            ("DELETE", [id_str]) => {
+                let Ok(id) = id_str.parse::<i64>() else {
+                    return AdminResponse::json(404, json!({ "message": "Media not found." }));
+                };
+                if self.media.delete_item(id).await {
+                    AdminResponse::json(200, json!({ "ok": true }))
+                } else {
+                    AdminResponse::json(404, json!({ "message": "Media not found." }))
+                }
+            }
+            _ => AdminResponse::json(404, json!({ "message": "Media endpoint not found." })),
+        }
     }
 
     async fn handle_panel_endpoint(
@@ -1340,6 +1579,27 @@ impl TabletopAdmin {
             })
             .collect();
 
+        let format = req
+            .query
+            .get("format")
+            .map(|s| s.to_lowercase())
+            .unwrap_or_else(|| "csv".into());
+        if format == "xlsx" {
+            let headers: Vec<String> = export_cols.iter().map(|(_, h)| h.clone()).collect();
+            let rows: Vec<Vec<Value>> = res
+                .rows
+                .iter()
+                .map(|row| {
+                    export_cols
+                        .iter()
+                        .map(|(k, _)| row.get(*k).cloned().unwrap_or(Value::Null))
+                        .collect()
+                })
+                .collect();
+            let bytes = encode_xlsx(&headers, &rows);
+            return AdminResponse::xlsx(&table.name, bytes);
+        }
+
         let mut csv = String::new();
         let headers: Vec<String> = export_cols.iter().map(|(_, h)| csv_escape(h)).collect();
         csv.push_str(&headers.join(","));
@@ -1455,5 +1715,34 @@ fn csv_escape(s: &str) -> String {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
         s.to_string()
+    }
+}
+
+fn assert_no_server_actions_in_chrome(value: &Value, area: &str) {
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                assert_no_server_actions_in_chrome(item, area);
+            }
+        }
+        Value::Object(map) => {
+            if map.get("kind").and_then(Value::as_str) == Some("action")
+                && map
+                    .get("options")
+                    .and_then(|o| o.get("spec"))
+                    .and_then(|sp| sp.get("type"))
+                    .and_then(Value::as_str)
+                    == Some("server")
+            {
+                let name = map.get("name").and_then(Value::as_str).unwrap_or("unnamed");
+                panic!(
+                    "Chrome trees are page-independent: server action \"{name}\" in chrome::{area}() cannot resolve outside a page. Use url() or custom() instead of handle()."
+                );
+            }
+            for v in map.values() {
+                assert_no_server_actions_in_chrome(v, area);
+            }
+        }
+        _ => {}
     }
 }

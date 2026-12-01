@@ -242,8 +242,29 @@ impl DisplayValueBlock {
         }
     }
 
+    /// Renders a copy-to-clipboard button next to the displayed value.
+    pub fn copyable(mut self, message: Option<&str>) -> Self {
+        let mut cp = Map::new();
+        cp.insert(
+            "message".into(),
+            Value::String(message.unwrap_or("Copied").into()),
+        );
+        cp.insert("duration".into(), Value::Number(2000_u64.into()));
+        self.extra.insert("copyable".into(), Value::Object(cp));
+        self
+    }
+
+    /// Renders a copy-to-clipboard button with custom toast message and duration (ms).
+    pub fn copyable_with(mut self, message: impl Into<String>, duration_ms: u64) -> Self {
+        let mut cp = Map::new();
+        cp.insert("message".into(), Value::String(message.into()));
+        cp.insert("duration".into(), Value::Number(duration_ms.into()));
+        self.extra.insert("copyable".into(), Value::Object(cp));
+        self
+    }
+
     pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.extra
+        self.meta
             .insert("label".into(), Value::String(label.into()));
         self
     }

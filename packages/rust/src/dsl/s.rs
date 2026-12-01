@@ -531,4 +531,45 @@ impl S {
     pub fn in_filter(&self, name: impl Into<String>) -> FieldBuilder {
         FieldBuilder::new("in", name)
     }
+
+    /// Registers a custom field factory globally (mirror of PHP `S::register()`),
+    /// paired with `defineFieldClient` / `registerBlock` on the React client.
+    pub fn register_field(
+        kind: impl Into<String>,
+        factory: impl Fn(&str) -> FieldBuilder + Send + Sync + 'static,
+    ) {
+        custom_field_registry()
+            .write()
+            .expect("custom field registry lock")
+            .insert(kind.into(), Arc::new(factory));
+    }
+
+    /// Instantiates a custom field registered via [`S::register_field`], or falls back to
+    /// a generic [`FieldBuilder`] of the given wire `kind`.
+    pub fn custom_field(&self, kind: impl Into<String>, name: impl Into<String>) -> FieldBuilder {
+        let kind_str = kind.into();
+        let name_str = name.into();
+        if let Some(factory) = custom_field_registry()
+            .read()
+            .expect("custom field registry lock")
+            .get(&kind_str)
+            .cloned()
+        {
+            return factory(&name_str);
+        }
+        FieldBuilder::new(kind_str, name_str)
+    }
+
+    /// Emits a custom block node for consumer-registered client blocks (`registerBlock`).
+    pub fn custom_block(&self, kind: impl Into<String>, options: Map<String, Value>) -> Node {
+        Node::new(kind).with_options(options)
+    }
+}
+
+type CustomFieldFactory = Arc<dyn Fn(&str) -> FieldBuilder + Send + Sync>;
+
+fn custom_field_registry() -> &'static RwLock<HashMap<String, CustomFieldFactory>> {
+    static REGISTRY: std::sync::OnceLock<RwLock<HashMap<String, CustomFieldFactory>>> =
+        std::sync::OnceLock::new();
+    REGISTRY.get_or_init(|| RwLock::new(HashMap::new()))
 }
