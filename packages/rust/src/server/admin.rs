@@ -151,6 +151,16 @@ impl AdminResponse {
         }
     }
 
+    pub fn see_other(location: impl Into<String>) -> Self {
+        let mut headers = HashMap::new();
+        headers.insert("location".into(), location.into());
+        Self {
+            status: 303,
+            headers,
+            body: AdminBody::Text(String::new()),
+        }
+    }
+
     pub fn as_json(&self) -> Option<&Value> {
         match &self.body {
             AdminBody::Json(v) => Some(v),
@@ -271,15 +281,16 @@ impl TabletopAdmin {
             return AdminResponse::json(401, json!({ "message": "Unauthenticated." }));
         }
 
-        let ctx = self.build_context(user, &req);
+        let mut ctx = self.build_context(user, &req);
 
-        // Match page + optional sub-endpoint
-        let (page, sub_segments) = match self.match_page(rel) {
+        // Match page + route params + optional sub-endpoint
+        let (page, params, matched_slug, sub_segments) = match self.match_page(rel) {
             Some(found) => found,
             None => {
                 return AdminResponse::json(404, json!({ "message": "Admin page not found." }));
             }
         };
+        ctx.params = params;
 
         if !page.can_view(&ctx) {
             return AdminResponse::json(403, json!({ "message": "Forbidden." }));
@@ -291,7 +302,14 @@ impl TabletopAdmin {
         if sub_segments.is_empty()
             && (req.method.eq_ignore_ascii_case("GET") || req.method.eq_ignore_ascii_case("HEAD"))
         {
-            return self.render_page(page.as_ref(), &s, structure.to_value(), &ctx, &req);
+            return self.render_page(
+                page.as_ref(),
+                &matched_slug,
+                &s,
+                structure.to_value(),
+                &ctx,
+                &req,
+            );
         }
 
         self.handle_page_endpoint(&s, &sub_segments, &req, &ctx)
@@ -314,46 +332,100 @@ impl TabletopAdmin {
         ctx
     }
 
-    fn match_page(&self, rel: &str) -> Option<(Arc<dyn Page>, Vec<String>)> {
+    fn match_page(
+        &self,
+        rel: &str,
+    ) -> Option<(Arc<dyn Page>, HashMap<String, String>, String, Vec<String>)> {
         let rel = rel.trim_matches('/');
-        // Longest page path prefix wins; empty path matches root or `_index/...`
-        let mut best: Option<(usize, Arc<dyn Page>, Vec<String>)> = None;
+        let rel_segs: Vec<&str> = if rel.is_empty() {
+            Vec::new()
+        } else {
+            rel.split('/').collect()
+        };
+
+        // Best match scored by (matched_seg_count, static_seg_count), highest wins.
+        let mut best: Option<(
+            (usize, usize),
+            Arc<dyn Page>,
+            HashMap<String, String>,
+            String,
+            Vec<String>,
+        )> = None;
 
         for page in &self.pages {
             let p = page.path().trim_matches('/');
             if p.is_empty() {
-                if rel.is_empty() {
-                    return Some((Arc::clone(page), Vec::new()));
+                if rel_segs.is_empty() {
+                    return Some((Arc::clone(page), HashMap::new(), String::new(), Vec::new()));
                 }
                 if let Some(rest) = rel.strip_prefix("_index/") {
                     let segs = rest.split('/').map(String::from).collect();
-                    best = Some((0, Arc::clone(page), segs));
-                } else if best.is_none() {
-                    let segs: Vec<String> = rel.split('/').map(String::from).collect();
-                    if is_endpoint_root(segs.first().map(String::as_str).unwrap_or("")) {
-                        best = Some((0, Arc::clone(page), segs));
-                    }
+                    best = Some((
+                        (0, 1),
+                        Arc::clone(page),
+                        HashMap::new(),
+                        String::new(),
+                        segs,
+                    ));
+                } else if best.is_none() && is_endpoint_root(rel_segs[0]) {
+                    let segs = rel_segs.iter().map(|s| (*s).to_string()).collect();
+                    best = Some((
+                        (0, 0),
+                        Arc::clone(page),
+                        HashMap::new(),
+                        String::new(),
+                        segs,
+                    ));
                 }
-            } else if rel == p {
-                return Some((Arc::clone(page), Vec::new()));
-            } else if let Some(rest) = rel.strip_prefix(p).and_then(|r| r.strip_prefix('/')) {
-                let segs: Vec<String> = rest.split('/').map(String::from).collect();
-                if best
-                    .as_ref()
-                    .map(|(len, _, _)| p.len() > *len)
-                    .unwrap_or(true)
-                {
-                    best = Some((p.len(), Arc::clone(page), segs));
+                continue;
+            }
+
+            let pat_segs: Vec<&str> = p.split('/').collect();
+            if rel_segs.len() < pat_segs.len() {
+                continue;
+            }
+
+            let mut params = HashMap::new();
+            let mut static_count = 0usize;
+            let mut matched = true;
+            for (pat, actual) in pat_segs.iter().zip(rel_segs.iter()) {
+                if let Some(name) = pat.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+                    params.insert(name.to_string(), (*actual).to_string());
+                } else if pat == actual {
+                    static_count += 1;
+                } else {
+                    matched = false;
+                    break;
                 }
+            }
+            if !matched {
+                continue;
+            }
+
+            let rest: Vec<String> = rel_segs[pat_segs.len()..]
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect();
+            if !rest.is_empty() && !is_endpoint_root(&rest[0]) {
+                continue;
+            }
+
+            let score = (pat_segs.len(), static_count);
+            let matched_slug = rel_segs[..pat_segs.len()].join("/");
+            if best.as_ref().map(|(s, ..)| score > *s).unwrap_or(true) {
+                best = Some((score, Arc::clone(page), params, matched_slug, rest));
             }
         }
 
-        best.map(|(_, page, segs)| (page, segs))
+        best.map(|(_, page, params, slug, segs)| (page, params, slug, segs))
     }
 
     fn navigation(&self, ctx: &RenderContext) -> Vec<NavItem> {
-        let mut pages: Vec<&Arc<dyn Page>> =
-            self.pages.iter().filter(|p| p.can_view(ctx)).collect();
+        let mut pages: Vec<&Arc<dyn Page>> = self
+            .pages
+            .iter()
+            .filter(|p| p.in_nav() && p.can_view(ctx))
+            .collect();
         pages.sort_by_key(|p| p.nav_sort());
 
         let prefix = self.config.prefix.trim_end_matches('/');
@@ -375,7 +447,7 @@ impl TabletopAdmin {
                     href,
                     icon: p.icon().map(String::from),
                     group: p.nav_group().map(String::from),
-                    badge: None,
+                    badge: p.nav_badge(),
                 }
             })
             .collect();
@@ -430,6 +502,7 @@ impl TabletopAdmin {
     fn render_page(
         &self,
         page: &dyn Page,
+        matched_slug: &str,
         s: &S,
         structure: Value,
         ctx: &RenderContext,
@@ -445,6 +518,13 @@ impl TabletopAdmin {
             }
         }
 
+        let env_wire = self
+            .config
+            .environment
+            .as_ref()
+            .map(|e| json!({ "label": e.label, "color": e.color }))
+            .unwrap_or(Value::Null);
+
         let tbtop = json!({
             "panel": self.config.id,
             "user": ctx.user.as_ref().map(AuthUser::to_value),
@@ -455,8 +535,8 @@ impl TabletopAdmin {
             "brandLogo": self.config.brand.logo,
             "favicon": self.config.brand.favicon,
             "navigation": self.config.appearance.layout,
-            "appearance": Value::Null,
-            "environment": Value::Null,
+            "appearance": self.config.appearance.to_wire_value(),
+            "environment": env_wire,
             "prefix": self.config.prefix,
             "apiBase": format!("{}/api", self.config.prefix.trim_end_matches('/')),
             "locale": ctx.locale,
@@ -468,21 +548,27 @@ impl TabletopAdmin {
             "palette": { "hotkey": "mod+k" },
         });
 
+        let params_map: Map<String, Value> = ctx
+            .params
+            .iter()
+            .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+            .collect();
+
         let page_object = json!({
             "component": self.config.inertia_component,
             "url": req.path,
             "version": self.config.inertia_version,
             "props": {
-                "slug": page.path(),
+                "slug": matched_slug,
                 "title": page.title(),
                 "layout": "admin",
                 "structure": structure,
                 "data": form_data,
-                "params": {},
+                "params": Value::Object(params_map),
                 "tbtop": tbtop,
                 "page": {
                     "title": page.title(),
-                    "path": page.path(),
+                    "path": matched_slug,
                 },
                 "panel": self.config.to_prop_value(),
                 "navigation": nav,
@@ -515,15 +601,23 @@ impl TabletopAdmin {
             .replace('<', "&lt;")
             .replace('>', "&gt;");
         let head_extra = self.config.head_html.as_deref().unwrap_or("");
-        let theme_script = "<script>(function(){\
-            var m=document.cookie.match(/(?:^|;\\s*)tbtop_theme=([^;]*)/);\
-            var t=m?m[1]:\"system\";\
-            var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);\
-            document.documentElement.classList.toggle('dark',d);\
-            })();</script>";
+        let style_class = self.config.appearance.style_preset_class();
+        let default_theme = &self.config.appearance.default_theme;
+        let theme_script = if self.config.appearance.dark_mode {
+            format!(
+                "<script>(function(){{\
+                var m=document.cookie.match(/(?:^|;\\s*)tbtop_theme=([^;]*)/);\
+                var t=m?m[1]:\"{default_theme}\";\
+                var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);\
+                document.documentElement.classList.toggle('dark',d);\
+                }})();</script>"
+            )
+        } else {
+            String::new()
+        };
 
         let html = format!(
-            "<!DOCTYPE html><html lang=\"{}\" class=\"style-preset-vega\">\
+            "<!DOCTYPE html><html lang=\"{}\" class=\"{style_class}\">\
              <head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
              {theme_script}<title>{title} — {brand}</title>{head_extra}</head>\
              <body class=\"font-sans antialiased\">\
@@ -633,7 +727,28 @@ impl TabletopAdmin {
                 };
                 match handler(submit_ctx).await {
                     Ok(effects) => {
-                        AdminResponse::json(200, json!({ "effects": effects.to_value() }))
+                        let effects_val = effects.to_value();
+                        if req.is_inertia() {
+                            let target = effects_val
+                                .as_array()
+                                .and_then(|arr| {
+                                    arr.iter().find_map(|e| {
+                                        (e.get("kind").and_then(Value::as_str) == Some("redirect"))
+                                            .then(|| e.get("href").and_then(Value::as_str))
+                                            .flatten()
+                                            .map(String::from)
+                                    })
+                                })
+                                .or_else(|| {
+                                    req.headers
+                                        .iter()
+                                        .find(|(k, _)| k.eq_ignore_ascii_case("referer"))
+                                        .map(|(_, v)| v.clone())
+                                })
+                                .unwrap_or_else(|| self.config.prefix.clone());
+                            return AdminResponse::see_other(target);
+                        }
+                        AdminResponse::json(200, json!({ "effects": effects_val }))
                     }
                     Err(err) => AdminResponse::json(500, json!({ "message": err })),
                 }

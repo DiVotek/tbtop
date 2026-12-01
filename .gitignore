@@ -9,3 +9,5 @@ dist/
 .vscode/
 *.log
 .wrangler/
+apps/rust-demo/database/*.sqlite*
+apps/rust-demo/public/build/

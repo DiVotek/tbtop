@@ -16,17 +16,20 @@ APP_URL="http://127.0.0.1:8000" \
 cargo run -- serve --host 127.0.0.1 --port 8000
 ```
 
-Then open `http://127.0.0.1:8000/admin` (Dashboard) or `http://127.0.0.1:8000/admin/posts` (Posts) in your browser, or inspect the Inertia / JSON endpoints directly:
+Then open `http://127.0.0.1:8000/admin` in your browser. On first boot the app automatically migrates and seeds an SQLite database at `database/demo.sqlite` (override with `TBTOP_DEMO_DB=/path/to/demo.sqlite`).
 
-```bash
-curl -H 'X-Inertia: true' http://127.0.0.1:8000/admin/posts
-curl http://127.0.0.1:8000/admin/posts/tables/posts
-```
+### Routes
+
+- `/admin` — Dashboard (KPI stats, views chart, recent posts)
+- `/admin/posts` — Posts index table (tabs, filters, per-column search, summaries, inline toggle, drag-reorder, quick create slide-over, row & bulk actions, CSV export)
+- `/admin/posts/new` — Full create post form (Lexical rich text with Callout embed, creatable Author select, repeatable sections, live preview)
+- `/admin/posts/{post}/edit` — Edit post page with Unpublish & Delete actions
+- `/admin/posts/{post}` — Read-only article detail page
 
 ## What it demonstrates
 
 - Explicit registration via `Application::configure().with_providers(|p| p.add(TabletopServiceProvider::new(admin)))`
 - Real `@tbtop/inertia-admin` React + Inertia v3 frontend compiled with Vite (`vite_manifest_tags` / `vite_dev_tags`)
+- Panel appearance presets (`vega`, `max_content_width("7xl")`) and environment indicator (`Rust Demo`)
 - Rust-idiomatic per-field validation (`Rule::Required`, `Rule::Min`, `Rule::Max`, `Rule::In`, `Rule::Regex`, `Rule::Integer`)
-- Dynamic tables backed by `QueryDriver` (`InMemoryDriver`) with search, filters, tabs, summaries, inline edits, drag-reorder, bulk actions, and CSV export
-- Dashboard KPI stats, Recharts charts, live regions, and notifications
+- SQLite-backed `QueryDriver` (`BlogStore` via `rusqlite`) with full blog CRUD, search, filters, tabs, summaries, inline edits, drag-reorder, bulk actions, and CSV export

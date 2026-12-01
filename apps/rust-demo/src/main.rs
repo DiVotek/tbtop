@@ -1,3 +1,4 @@
+mod db;
 mod pages;
 
 use std::path::{Component, Path, PathBuf};
@@ -12,7 +13,8 @@ use tbtop_admin::{
     TabletopServiceProvider, vite_dev_tags, vite_manifest_tags,
 };
 
-use crate::pages::{DashboardPage, PostsPage, seed_driver};
+use crate::db::BlogStore;
+use crate::pages::{DashboardPage, PostCreatePage, PostDetailPage, PostEditPage, PostsIndexPage};
 
 fn resolve_vite_head() -> String {
     if let Ok(dev_server) = std::env::var("VITE_DEV_SERVER")
@@ -81,12 +83,12 @@ async fn serve_build_asset(request: Request) -> Response {
 }
 
 fn build_admin() -> TabletopAdmin {
-    let driver = seed_driver();
+    let store = Arc::new(BlogStore::open(BlogStore::default_path()));
     let notifications = Arc::new(InMemoryNotificationStore::new());
     notifications.push(Notification {
         id: "welcome-1".into(),
         title: "Tabletop on Laravel for Rust".into(),
-        body: Some("Panel booted with explicit provider registration.".into()),
+        body: Some("SQLite-backed blog demo booted with explicit provider registration.".into()),
         level: "info".into(),
         read: false,
         created_at: "2026-12-01T20:00:00Z".into(),
@@ -94,12 +96,15 @@ fn build_admin() -> TabletopAdmin {
 
     let config = PanelConfig::new("admin", "/admin")
         .brand_name("tbtop · rust")
+        .style_preset("vega")
+        .max_content_width("7xl")
+        .environment_indicator("Rust Demo", "success")
         .locales(["en", "uk"])
         .content_locales(["en", "uk"])
         .head_html(resolve_vite_head());
 
     TabletopAdmin::new(config)
-        .driver(driver.clone())
+        .driver(store.clone())
         .notifications(notifications)
         .resolve_user(|headers| {
             let name = headers
@@ -109,9 +114,18 @@ fn build_admin() -> TabletopAdmin {
             Some(AuthUser::new("1", name, "admin@admin.com"))
         })
         .page(DashboardPage {
-            driver: driver.clone(),
+            store: store.clone(),
         })
-        .page(PostsPage { driver })
+        .page(PostsIndexPage {
+            store: store.clone(),
+        })
+        .page(PostCreatePage {
+            store: store.clone(),
+        })
+        .page(PostEditPage {
+            store: store.clone(),
+        })
+        .page(PostDetailPage { store })
 }
 
 fn main() -> ExitCode {

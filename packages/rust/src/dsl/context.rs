@@ -40,6 +40,7 @@ pub struct RenderContext {
     pub locale: String,
     pub content_locales: Vec<String>,
     pub unsaved_guard: bool,
+    pub params: HashMap<String, String>,
     abilities: Arc<RwLock<HashMap<String, AbilityFn>>>,
 }
 
@@ -50,6 +51,7 @@ impl Default for RenderContext {
             locale: "en".into(),
             content_locales: vec![],
             unsaved_guard: true,
+            params: HashMap::new(),
             abilities: Arc::new(RwLock::new(HashMap::new())),
         }
     }
@@ -62,11 +64,16 @@ impl std::fmt::Debug for RenderContext {
             .field("locale", &self.locale)
             .field("content_locales", &self.content_locales)
             .field("unsaved_guard", &self.unsaved_guard)
+            .field("params", &self.params)
             .finish()
     }
 }
 
 impl RenderContext {
+    pub fn param(&self, name: &str) -> Option<&str> {
+        self.params.get(name).map(String::as_str)
+    }
+
     pub fn define_ability(
         &self,
         name: impl Into<String>,

@@ -30,6 +30,16 @@ pub trait Page: Send + Sync {
         0
     }
 
+    /// Whether this page appears in navigation (defaults to `true` for static paths, `false` for parameterized paths like `posts/{post}/edit`).
+    fn in_nav(&self) -> bool {
+        !self.path().contains('{')
+    }
+
+    /// Optional badge text rendered beside the navigation item (e.g. row count).
+    fn nav_badge(&self) -> Option<String> {
+        None
+    }
+
     /// Whether the current user may access this page (defaults to `true`).
     fn can_view(&self, _ctx: &RenderContext) -> bool {
         true
@@ -59,25 +69,87 @@ impl Default for Brand {
     }
 }
 
-/// Panel appearance configuration.
+/// Panel appearance configuration (mirrors PHP `ConfiguresAppearance`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Appearance {
+    /// Navigation shell layout: `sidebar`, `topbar`, `topbar-sidebar`, `rail-sidebar`.
     pub layout: String,
-    pub theme: String,
+    /// Allow or disable the dark-mode toggle (default: `true`).
+    #[serde(rename = "darkMode")]
+    pub dark_mode: bool,
+    /// Initial theme when visitor has no saved preference: `light`, `dark`, `system`.
+    #[serde(rename = "defaultTheme")]
+    pub default_theme: String,
+    /// Shell density: `default` or `compact`.
     pub density: String,
-    #[serde(rename = "maxWidth")]
-    pub max_width: String,
+    /// Optional centered content max-width token (`sm`..`7xl`, `full`, `prose`).
+    #[serde(rename = "maxWidth", skip_serializing_if = "Option::is_none")]
+    pub max_width: Option<String>,
+    /// Shadcn style preset: `vega`, `nova`, `maia`, `lyra`, `mira`, `luma`, `sera`, `rhea`.
+    #[serde(rename = "stylePreset")]
+    pub style_preset: String,
 }
 
 impl Default for Appearance {
     fn default() -> Self {
         Self {
             layout: "sidebar".into(),
-            theme: "system".into(),
-            density: "comfortable".into(),
-            max_width: "7xl".into(),
+            dark_mode: true,
+            default_theme: "system".into(),
+            density: "default".into(),
+            max_width: None,
+            style_preset: "vega".into(),
         }
     }
+}
+
+impl Appearance {
+    pub const STYLE_PRESETS: &'static [&'static str] = &[
+        "vega", "nova", "maia", "lyra", "mira", "luma", "sera", "rhea",
+    ];
+
+    /// The CSS scope class placed on `<html>`, e.g. `style-preset-vega`.
+    pub fn style_preset_class(&self) -> String {
+        format!("style-preset-{}", self.style_preset)
+    }
+
+    /// Sparse `tbtop.appearance` wire payload; returns `null` when all values are defaults.
+    pub fn to_wire_value(&self) -> Value {
+        let mut map = Map::new();
+        if !self.dark_mode {
+            map.insert("darkMode".into(), Value::Bool(false));
+        }
+        if self.default_theme != "system" {
+            map.insert(
+                "defaultTheme".into(),
+                Value::String(self.default_theme.clone()),
+            );
+        }
+        if let Some(ref w) = self.max_width {
+            map.insert("maxWidth".into(), Value::String(w.clone()));
+        }
+        if self.density != "default" {
+            map.insert("density".into(), Value::String(self.density.clone()));
+        }
+        if self.style_preset != "vega" {
+            map.insert(
+                "stylePreset".into(),
+                Value::String(self.style_preset.clone()),
+            );
+        }
+        if map.is_empty() {
+            Value::Null
+        } else {
+            Value::Object(map)
+        }
+    }
+}
+
+/// Environment badge shown in the shell header (`tbtop.environment`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnvironmentIndicator {
+    pub label: String,
+    pub color: String,
 }
 
 /// Navigation item rendered in the panel sidebar/topbar.
@@ -100,6 +172,7 @@ pub struct PanelConfig {
     pub prefix: String,
     pub brand: Brand,
     pub appearance: Appearance,
+    pub environment: Option<EnvironmentIndicator>,
     pub default_locale: String,
     pub locales: Vec<String>,
     pub content_locales: Vec<String>,
@@ -118,6 +191,7 @@ impl Default for PanelConfig {
             prefix: "/admin".into(),
             brand: Brand::default(),
             appearance: Appearance::default(),
+            environment: None,
             default_locale: "en".into(),
             locales: vec!["en".into()],
             content_locales: vec!["en".into()],
@@ -152,6 +226,16 @@ impl PanelConfig {
         self
     }
 
+    pub fn brand_logo(mut self, url: impl Into<String>) -> Self {
+        self.brand.logo = Some(url.into());
+        self
+    }
+
+    pub fn favicon(mut self, url: impl Into<String>) -> Self {
+        self.brand.favicon = Some(url.into());
+        self
+    }
+
     pub fn head_html(mut self, html: impl Into<String>) -> Self {
         self.head_html = Some(html.into());
         self
@@ -159,6 +243,49 @@ impl PanelConfig {
 
     pub fn layout(mut self, layout: impl Into<String>) -> Self {
         self.appearance.layout = layout.into();
+        self
+    }
+
+    pub fn dark_mode(mut self, enabled: bool) -> Self {
+        self.appearance.dark_mode = enabled;
+        self
+    }
+
+    pub fn default_theme_mode(mut self, mode: impl Into<String>) -> Self {
+        self.appearance.default_theme = mode.into();
+        self
+    }
+
+    pub fn max_content_width(mut self, width: impl Into<String>) -> Self {
+        self.appearance.max_width = Some(width.into());
+        self
+    }
+
+    pub fn density(mut self, mode: impl Into<String>) -> Self {
+        self.appearance.density = mode.into();
+        self
+    }
+
+    pub fn style_preset(mut self, style: impl Into<String>) -> Self {
+        let style = style.into();
+        assert!(
+            Appearance::STYLE_PRESETS.contains(&style.as_str()),
+            "Unknown style preset \"{style}\". Expected one of: {}",
+            Appearance::STYLE_PRESETS.join(", ")
+        );
+        self.appearance.style_preset = style;
+        self
+    }
+
+    pub fn environment_indicator(
+        mut self,
+        label: impl Into<String>,
+        color: impl Into<String>,
+    ) -> Self {
+        self.environment = Some(EnvironmentIndicator {
+            label: label.into(),
+            color: color.into(),
+        });
         self
     }
 
