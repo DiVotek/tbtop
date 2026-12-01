@@ -280,10 +280,22 @@ pub fn stack(children: impl IntoNodes) -> Node {
 }
 
 pub fn stack_with(children: impl IntoNodes, layout: LayoutOpts) -> Node {
+    let nodes = children.into_nodes();
     let mut opts = Map::new();
     apply_layout_opts(&mut opts, layout);
-    opts.insert("children".into(), Value::Array(collect_children(children)));
-    Node::with_parts("stack", opts, None, Map::new())
+    opts.insert(
+        "children".into(),
+        Value::Array(
+            nodes
+                .iter()
+                .filter(|n| n.is_included())
+                .map(Node::to_value)
+                .collect(),
+        ),
+    );
+    let mut node = Node::with_parts("stack", opts, None, Map::new());
+    node.absorb_attachments(&nodes);
+    node
 }
 
 pub fn row(children: impl IntoNodes) -> Node {
@@ -291,19 +303,41 @@ pub fn row(children: impl IntoNodes) -> Node {
 }
 
 pub fn row_with(children: impl IntoNodes, layout: LayoutOpts) -> Node {
+    let nodes = children.into_nodes();
     let mut opts = Map::new();
     apply_layout_opts(&mut opts, layout);
-    opts.insert("children".into(), Value::Array(collect_children(children)));
-    Node::with_parts("row", opts, None, Map::new())
+    opts.insert(
+        "children".into(),
+        Value::Array(
+            nodes
+                .iter()
+                .filter(|n| n.is_included())
+                .map(Node::to_value)
+                .collect(),
+        ),
+    );
+    let mut node = Node::with_parts("row", opts, None, Map::new());
+    node.absorb_attachments(&nodes);
+    node
 }
 
 pub fn flex(children: impl IntoNodes, flex_opts: FlexOpts) -> Node {
+    let nodes = children.into_nodes();
     let mut opts = Map::new();
     opts.insert(
         "direction".into(),
         Value::String(flex_opts.direction.unwrap_or_else(|| "row".into())),
     );
-    opts.insert("children".into(), Value::Array(collect_children(children)));
+    opts.insert(
+        "children".into(),
+        Value::Array(
+            nodes
+                .iter()
+                .filter(|n| n.is_included())
+                .map(Node::to_value)
+                .collect(),
+        ),
+    );
     if let Some(justify) = flex_opts.justify {
         opts.insert("justify".into(), Value::String(justify));
     }
@@ -325,7 +359,9 @@ pub fn flex(children: impl IntoNodes, flex_opts: FlexOpts) -> Node {
     if let Some(start) = flex_opts.col_start {
         opts.insert("colStart".into(), start.to_value());
     }
-    Node::with_parts("flex", opts, None, Map::new())
+    let mut node = Node::with_parts("flex", opts, None, Map::new());
+    node.absorb_attachments(&nodes);
+    node
 }
 
 pub fn grid(cols: impl Into<ColumnsSpec>, children: impl IntoNodes) -> Node {
@@ -337,11 +373,23 @@ pub fn grid_with(
     layout: LayoutOpts,
     children: impl IntoNodes,
 ) -> Node {
+    let nodes = children.into_nodes();
     let mut opts = Map::new();
     opts.insert("cols".into(), cols.into().to_value());
     apply_layout_opts(&mut opts, layout);
-    opts.insert("children".into(), Value::Array(collect_children(children)));
-    Node::with_parts("grid", opts, None, Map::new())
+    opts.insert(
+        "children".into(),
+        Value::Array(
+            nodes
+                .iter()
+                .filter(|n| n.is_included())
+                .map(Node::to_value)
+                .collect(),
+        ),
+    );
+    let mut node = Node::with_parts("grid", opts, None, Map::new());
+    node.absorb_attachments(&nodes);
+    node
 }
 
 pub fn section(section_opts: SectionOpts, children: impl IntoNodes) -> Node {
@@ -393,31 +441,83 @@ pub fn section(section_opts: SectionOpts, children: impl IntoNodes) -> Node {
     if let Some(start) = section_opts.col_start {
         opts.insert("colStart".into(), start.to_value());
     }
-    opts.insert("children".into(), Value::Array(collect_children(children)));
-    Node::with_parts("section", opts, None, Map::new())
+    let nodes = children.into_nodes();
+    opts.insert(
+        "children".into(),
+        Value::Array(
+            nodes
+                .iter()
+                .filter(|n| n.is_included())
+                .map(Node::to_value)
+                .collect(),
+        ),
+    );
+    let mut node = Node::with_parts("section", opts, None, Map::new());
+    node.absorb_attachments(&nodes);
+    node
 }
 
 pub fn collapsible(label: impl Into<String>, collapsed: bool, children: impl IntoNodes) -> Node {
+    let nodes = children.into_nodes();
     let mut opts = Map::new();
     opts.insert("collapsed".into(), Value::Bool(collapsed));
     opts.insert("label".into(), Value::String(label.into()));
-    opts.insert("children".into(), Value::Array(collect_children(children)));
-    Node::with_parts("collapsible", opts, None, Map::new())
+    opts.insert(
+        "children".into(),
+        Value::Array(
+            nodes
+                .iter()
+                .filter(|n| n.is_included())
+                .map(Node::to_value)
+                .collect(),
+        ),
+    );
+    let mut node = Node::with_parts("collapsible", opts, None, Map::new());
+    node.absorb_attachments(&nodes);
+    node
 }
 
 pub fn aside(children: impl IntoNodes) -> Node {
+    let nodes = children.into_nodes();
     let mut opts = Map::new();
-    opts.insert("children".into(), Value::Array(collect_children(children)));
-    Node::with_parts("aside", opts, None, Map::new())
+    opts.insert(
+        "children".into(),
+        Value::Array(
+            nodes
+                .iter()
+                .filter(|n| n.is_included())
+                .map(Node::to_value)
+                .collect(),
+        ),
+    );
+    let mut node = Node::with_parts("aside", opts, None, Map::new());
+    node.absorb_attachments(&nodes);
+    node
 }
 
 pub fn tabs(tabs_list: impl IntoIterator<Item = TabSpec>, name: Option<&str>) -> Node {
+    let specs: Vec<TabSpec> = tabs_list.into_iter().collect();
+    let mut carried_fields = Vec::new();
+    let mut carried_live = Vec::new();
+    for spec in &specs {
+        if let Some(ref b) = spec.body {
+            carried_fields.extend(b.attached_fields.iter().cloned());
+            carried_live.extend(b.attached_live_regions.iter().cloned());
+        }
+        for c in &spec.children {
+            carried_fields.extend(c.attached_fields.iter().cloned());
+            carried_live.extend(c.attached_live_regions.iter().cloned());
+        }
+    }
     let mut opts = Map::new();
     opts.insert(
         "tabs".into(),
-        Value::Array(tabs_list.into_iter().map(TabSpec::to_value).collect()),
+        Value::Array(specs.into_iter().map(TabSpec::to_value).collect()),
     );
-    Node::with_parts("tabs", opts, name.map(String::from), Map::new())
+    let mut node = Node::with_parts("tabs", opts, name.map(String::from), Map::new());
+    node.attached_fields = carried_fields;
+    node.attached_live_regions = carried_live;
+    node
 }
 
 pub fn action_group(

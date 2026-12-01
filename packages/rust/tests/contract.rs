@@ -1,13 +1,16 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tbtop_admin::{
-    AdminRequest, AuthUser, Chrome, Column, DisabledRange, Effects, EmailVerificationPage,
-    FIELD_KINDS, FieldBuilder, FieldOption, ForgotPasswordPage, InMemoryDriver,
-    InMemoryNotificationStore, IntoNode, LoginPage, Node, Notification, Page, PanelConfig,
-    PanelRegistry, ProfilePage, ResetPasswordPage, Rule, S, Summary, Tab, TabletopAdmin,
-    TwoFactorChallengePage, UserMenuItem,
+    AdminError, AdminRequest, AuthUser, Chrome, Color, Column, DisabledRange, Effects,
+    EmailVerificationPage, FIELD_KINDS, FieldBuilder, FieldOption, ForgotPasswordPage,
+    InMemoryDriver, InMemoryNotificationStore, IntoNode, LoginPage, MaxWidth, ModalSize, Node,
+    Notification, Page, PanelConfig, PanelRegistry, ProfilePage, ResetPasswordPage, Rule, S,
+    SectionOpts, SortDir, StylePreset, Summary, Tab, TabletopAdmin, TwoFactorChallengePage,
+    UserMenuItem, async_trait, fields, validate, validate_with_driver,
 };
 
 fn contracts_dir() -> PathBuf {
@@ -29,7 +32,7 @@ fn all_26_field_kinds_validate_against_structure_schema() {
     let validator = load_validator();
     let s = S::new();
 
-    let all_fields: Vec<FieldBuilder> = vec![
+    let all_fields: Vec<FieldBuilder> = fields![
         s.text("f_text")
             .label("Text")
             .required()
@@ -88,6 +91,7 @@ struct TestPostsPage {
     driver: Arc<InMemoryDriver>,
 }
 
+#[async_trait]
 impl Page for TestPostsPage {
     fn path(&self) -> &str {
         "posts"
@@ -97,7 +101,7 @@ impl Page for TestPostsPage {
         "Posts"
     }
 
-    fn structure(&self, s: &S) -> Node {
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let driver_create = Arc::clone(&self.driver);
         let driver_delete = Arc::clone(&self.driver);
 
@@ -153,9 +157,7 @@ impl Page for TestPostsPage {
                 let mut row = ctx.data.clone();
                 row.insert("id".into(), json!(99));
                 driver_create.insert_row("posts", row);
-                Effects::make()
-                    .notify("Saved")
-                    .refresh_table(Some("posts".into()))
+                Effects::make().notify("Saved").refresh_table("posts")
             });
         let form = s.register_form(form);
 
@@ -199,7 +201,7 @@ impl Page for TestPostsPage {
                     .label("Views")
                     .number()
                     .sortable()
-                    .summarize([Summary::sum(Some("Total".into())), Summary::count(None)]),
+                    .summarize([Summary::sum().label("Total"), Summary::count()]),
             ])
             .searchable(["title"])
             .filters([s.in_filter("status").options([
@@ -224,7 +226,7 @@ impl Page for TestPostsPage {
                             if let Some(id) = ctx.row.as_ref().and_then(|r| r.get("id")).cloned() {
                                 driver_delete.delete_ids("posts", &[id]);
                             }
-                            Effects::make().refresh_table(Some("posts".into()))
+                            Effects::make().refresh_table("posts")
                         },
                         ["row"],
                     ),
@@ -235,7 +237,7 @@ impl Page for TestPostsPage {
             ]);
         let table = s.register_table(table);
 
-        s.stack((stat, chart, table, form))
+        Ok(s.stack((stat, chart, table, form)))
     }
 }
 
@@ -256,14 +258,7 @@ fn make_admin() -> (TabletopAdmin, Arc<InMemoryDriver>) {
     ];
     let driver = Arc::new(InMemoryDriver::new().with_table("posts", rows));
     let notifications = Arc::new(InMemoryNotificationStore::new());
-    notifications.push(Notification {
-        id: "n1".into(),
-        title: "Hello".into(),
-        body: None,
-        level: "info".into(),
-        read: false,
-        created_at: "2026-12-01T00:00:00Z".into(),
-    });
+    notifications.push(Notification::new("n1", "Hello").color("info"));
 
     let config = PanelConfig::new("admin", "/admin")
         .brand_name("Test Admin")
@@ -806,4 +801,490 @@ async fn chrome_rejects_server_actions() {
     let _ = admin
         .handle(AdminRequest::get("/admin/login").with_header("X-Inertia", "true"))
         .await;
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+struct TypedPostPayload {
+    title: String,
+    publish_date: Option<String>,
+}
+
+struct ErgonomicsAndAuditPage {
+    driver: Arc<InMemoryDriver>,
+}
+
+#[async_trait]
+impl Page for ErgonomicsAndAuditPage {
+    fn path(&self) -> &str {
+        "audit"
+    }
+
+    fn title(&self) -> &str {
+        "Audit"
+    }
+
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
+        let _ = &self.driver;
+
+        // #1 Auto-registration + nested s.section inside s.form (NO s.register_* calls!)
+        let form = s
+            .form(
+                "nestedForm",
+                (
+                    s.section(
+                        SectionOpts::new().title("Nested section"),
+                        (
+                            s.text("title")
+                                .label("Title")
+                                .required()
+                                .rules([Rule::min(3), Rule::regex(r"^[A-Za-z0-9 ]+$")]),
+                            s.select("author")
+                                .label("Author")
+                                .searchable()
+                                .query_async(|search, _deps| async move {
+                                    let all = vec![
+                                        FieldOption::new("1", "Alice"),
+                                        FieldOption::new("2", "Bob"),
+                                    ];
+                                    all.into_iter()
+                                        .filter(|o| {
+                                            o.label.to_lowercase().contains(&search.to_lowercase())
+                                        })
+                                        .collect()
+                                })
+                                .on_load(|vals, _| {
+                                    vals.iter()
+                                        .filter_map(|v| v.as_str())
+                                        .map(|id| match id {
+                                            "1" => FieldOption::new("1", "Alice"),
+                                            "2" => FieldOption::new("2", "Bob"),
+                                            other => FieldOption::new(other, other),
+                                        })
+                                        .collect()
+                                }),
+                            s.live_region("viewsPreview")
+                                .depends_on(["views"])
+                                .render(|deps| {
+                                    S::new().display_text(format!(
+                                        "Views: {}",
+                                        deps.get("views").unwrap_or(&Value::Null)
+                                    ))
+                                }),
+                        ),
+                    ),
+                    s.actions_row([
+                        s.action("save")
+                            .label("Save")
+                            .color(Color::Primary)
+                            .submit(),
+                        s.action("skipVal")
+                            .label("Draft")
+                            .without_validation()
+                            .on_form(|_| Effects::make().notify("Saved draft")),
+                    ]),
+                ),
+            )
+            .record(json!({ "title": "Init", "views": 42 }))
+            .on_submit_async(|ctx| async move {
+                let typed: TypedPostPayload = ctx.data_as()?;
+                Ok(Effects::make()
+                    .notify(format!("Saved {}", typed.title))
+                    .redirect("/admin/audit"))
+            });
+
+        let table = s
+            .table("posts")
+            .columns([
+                Column::make("title")
+                    .label("Title")
+                    .export(Some("Title"), true)
+                    .text_input()
+                    .on_save(|_, _| Some(Effects::make().refresh_table("posts"))),
+                Column::make("status").label("Status"),
+                Column::make("views").label("Views").number(),
+            ])
+            .default_sort("views", SortDir::Desc)
+            .filters([s.select("status").query(|search, _| {
+                vec![
+                    FieldOption::new("published", "Published"),
+                    FieldOption::new("draft", "Draft"),
+                ]
+                .into_iter()
+                .filter(|o| o.label.to_lowercase().contains(&search.to_lowercase()))
+                .collect()
+            })])
+            .row_actions([
+                s.action("touchRow").label("Touch").on_row(|ctx| {
+                    let id = ctx
+                        .row
+                        .as_ref()
+                        .and_then(|r| r.get("id"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    Effects::make().notify(format!("Touched {id}"))
+                }),
+                s.action("previewModal")
+                    .label("Preview")
+                    .modal("Preview", None, None)
+                    .modal_width(ModalSize::Lg),
+                s.action("secretDelete")
+                    .label("Secret Delete")
+                    .authorize("posts.delete")
+                    .on_row(|_| Effects::make()),
+            ]);
+
+        let chart = s
+            .line_chart("viewsByMonth")
+            .x_key("month")
+            .series("views", "Views")
+            .query_async(|_| async move { json!([{ "month": "Jan", "views": 100 }]) });
+
+        Ok(s.stack((s.heading("Audit"), form, table, chart)))
+    }
+}
+
+#[tokio::test]
+async fn p0_p1_and_rust_ergonomics_contract_tests() {
+    let schema = load_validator();
+    let (_, driver) = make_admin();
+    let logged_out = Arc::new(AtomicBool::new(false));
+    let logged_out_flag = Arc::clone(&logged_out);
+    let notifications = Arc::new(InMemoryNotificationStore::new());
+    notifications.push(
+        Notification::new("n1", "Alert")
+            .body("Details")
+            .color("info"),
+    );
+
+    let admin = TabletopAdmin::new(
+        PanelConfig::new("admin", "/admin")
+            .brand_name("Audit")
+            .style_preset(StylePreset::Vega)
+            .max_content_width(MaxWidth::Xl7),
+    )
+    .driver(driver.clone())
+    .notifications(notifications)
+    .configure_abilities(|ctx| {
+        ctx.define_ability("posts.delete", |user, _| {
+            user.map(|u| u.email == "admin@example.com")
+                .unwrap_or(false)
+        });
+    })
+    .on_logout(move |_| {
+        logged_out_flag.store(true, Ordering::SeqCst);
+    })
+    .page(ErgonomicsAndAuditPage {
+        driver: driver.clone(),
+    })
+    .page(ResetPasswordPage::new(|_| Effects::make().notify("Reset")));
+
+    let viewer = AuthUser::new("2", "Viewer", "viewer@example.com");
+
+    // 1. Page renders cleanly, passes structure.schema.json (P1 #1 export on:true omitted, P1 #2 validate:false, P1 #3 stringified initialDeps, P1 #6 unauthorized table row_action filtered out!)
+    let page_res = admin
+        .handle(
+            AdminRequest::get("/admin/audit")
+                .with_header("X-Inertia", "true")
+                .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(page_res.status, 200);
+    let structure = &page_res.as_json().unwrap()["props"]["structure"];
+    let errs: Vec<String> = schema
+        .iter_errors(structure)
+        .map(|e| format!("{} -> {}", e.instance_path, e))
+        .collect();
+    assert!(errs.is_empty(), "Schema errors:\n{}", errs.join("\n"));
+
+    let structure_str = serde_json::to_string(structure).unwrap();
+    assert!(
+        !structure_str.contains("secretDelete"),
+        "P1 #6: unauthorized table row action must be filtered out"
+    );
+    assert!(
+        structure_str.contains("\"validate\":false"),
+        "P1 #2: without_validation() must emit validate:false"
+    );
+
+    // 2. Auto-registration + nested form validation works (P1 #5 Inertia 303 + flashed errors & effects)
+    let bad_nested = admin
+        .handle(
+            AdminRequest::post(
+                "/admin/audit/forms/nestedForm",
+                json!({ "title": "  ab  " }),
+            )
+            .with_header("X-Inertia", "true")
+            .with_header("Referer", "/admin/audit")
+            .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(bad_nested.status, 303);
+    assert!(bad_nested.headers.contains_key("set-cookie"));
+
+    let ok_nested = admin
+        .handle(
+            AdminRequest::post(
+                "/admin/audit/forms/nestedForm",
+                json!({ "title": "  Valid Title  " }),
+            )
+            .with_header("X-Inertia", "true")
+            .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(ok_nested.status, 303);
+    let flash_cookie = ok_nested.headers.get("set-cookie").cloned().unwrap();
+    assert!(flash_cookie.contains("tbtop_flash="));
+
+    // Next Inertia load receives flashed notify effect!
+    let next_load = admin
+        .handle(
+            AdminRequest::get("/admin/audit")
+                .with_header("X-Inertia", "true")
+                .with_header("Cookie", flash_cookie)
+                .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(
+        next_load.as_json().unwrap()["props"]["flash"]["effects"][0]["kind"],
+        "notify"
+    );
+
+    // 3. P0 #1: `{ payload: ... }` unwrap on actions & inline cell edits
+    let act_res = admin
+        .handle(
+            AdminRequest::post(
+                "/admin/audit/actions/touchRow",
+                json!({ "payload": { "row": { "id": 99 } } }),
+            )
+            .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(act_res.status, 200);
+    assert_eq!(
+        act_res.as_json().unwrap()["effects"][0]["message"],
+        "Touched 99"
+    );
+
+    let cell_res = admin
+        .handle(
+            AdminRequest::post(
+                "/admin/audit/cells/posts/title",
+                json!({ "payload": { "id": 1, "value": "Updated Alpha" } }),
+            )
+            .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(cell_res.status, 200);
+
+    // 4. P0 #2: `filters[status]=published` & `colSearch[title]=Gamma`
+    let filtered = admin
+        .handle(
+            AdminRequest::get("/admin/audit/tables/posts")
+                .with_query("filters[status]", "published")
+                .with_query("colSearch[title]", "Gamma")
+                .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(filtered.status, 200);
+    assert_eq!(filtered.as_json().unwrap()["data"]["total"], 1);
+    assert_eq!(
+        filtered.as_json().unwrap()["data"]["data"][0]["title"],
+        "Gamma post"
+    );
+
+    // 5. P0 #3 & P0 #6: Async select POST body + onLoad hydration + table filter options
+    let sel_search = admin
+        .handle(
+            AdminRequest::post(
+                "/admin/audit/select-options/author",
+                json!({ "search": "ali", "deps": {} }),
+            )
+            .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(sel_search.status, 200);
+    assert_eq!(
+        sel_search.as_json().unwrap()["options"][0]["label"],
+        "Alice"
+    );
+
+    let sel_hydrate = admin
+        .handle(
+            AdminRequest::post(
+                "/admin/audit/select-options/author",
+                json!({ "value": "2", "deps": {} }),
+            )
+            .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(sel_hydrate.status, 200);
+    assert_eq!(sel_hydrate.as_json().unwrap()["option"]["label"], "Bob");
+
+    let filter_opts = admin
+        .handle(
+            AdminRequest::post(
+                "/admin/audit/tables/posts/filters/status/options",
+                json!({ "search": "pub" }),
+            )
+            .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(filter_opts.status, 200);
+    assert_eq!(
+        filter_opts.as_json().unwrap()["options"][0]["value"],
+        "published"
+    );
+
+    // 6. P0 #4: Plural `/uploads/{field}` multipart upload + `/uploads/{field}/view`
+    let mp_body = b"--BOUND\r\nContent-Disposition: form-data; name=\"file\"; filename=\"hello.txt\"\r\nContent-Type: text/plain\r\n\r\nhi-rust\r\n--BOUND--\r\n".to_vec();
+    let up_res = admin
+        .handle(
+            AdminRequest::post_raw(
+                "/admin/audit/uploads/avatar",
+                "multipart/form-data; boundary=BOUND",
+                mp_body,
+            )
+            .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(up_res.status, 200);
+    let stored_path = up_res.as_json().unwrap()["path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let view_res = admin
+        .handle(
+            AdminRequest::get("/admin/audit/uploads/avatar/view")
+                .with_query("path", stored_path)
+                .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(view_res.status, 200);
+    assert_eq!(view_res.as_bytes().unwrap(), b"hi-rust");
+
+    // 7. P0 #5: Notifications `{ data, unreadCount }`, `POST /api/notifications/{id}/read`, `DELETE /api/notifications/{id}`
+    let notif_list = admin
+        .handle(AdminRequest::get("/admin/api/notifications").with_user(viewer.clone()))
+        .await;
+    assert_eq!(notif_list.status, 200);
+    assert_eq!(notif_list.as_json().unwrap()["unreadCount"], 1);
+    assert_eq!(notif_list.as_json().unwrap()["data"][0]["id"], "n1");
+    assert!(notif_list.as_json().unwrap()["data"][0]["readAt"].is_null());
+
+    let mark_one = admin
+        .handle(
+            AdminRequest::post("/admin/api/notifications/n1/read", json!({}))
+                .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(mark_one.status, 200);
+
+    let del_one = admin
+        .handle(AdminRequest::delete("/admin/api/notifications/n1").with_user(viewer.clone()))
+        .await;
+    assert_eq!(del_one.status, 200);
+    let notif_after = admin
+        .handle(AdminRequest::get("/admin/api/notifications").with_user(viewer.clone()))
+        .await;
+    assert_eq!(
+        notif_after.as_json().unwrap()["data"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    // 8. P0 #7: Media multipart upload + download + replace + import-url validation
+    let mp_media = b"--MB\r\nContent-Disposition: form-data; name=\"file\"; filename=\"pic.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n--MB--\r\n".to_vec();
+    let m_up = admin
+        .handle(
+            AdminRequest::post_raw(
+                "/admin/api/media/upload",
+                "multipart/form-data; boundary=MB",
+                mp_media,
+            )
+            .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(m_up.status, 201);
+    let mid = m_up.as_json().unwrap()["id"].as_i64().unwrap();
+    let m_dl = admin
+        .handle(
+            AdminRequest::get(format!("/admin/api/media/{mid}/download")).with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(m_dl.status, 200);
+    assert_eq!(m_dl.as_bytes().unwrap(), b"PNGDATA");
+
+    let m_rep = admin
+        .handle(
+            AdminRequest::post(
+                format!("/admin/api/media/{mid}/replace"),
+                json!({ "name": "pic2.png", "mime": "image/png", "content": "NEWBYTES" }),
+            )
+            .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(m_rep.status, 200);
+    assert_eq!(m_rep.as_json().unwrap()["name"], "pic2.png");
+
+    let bad_import = admin
+        .handle(
+            AdminRequest::post(
+                "/admin/api/media/import-url",
+                json!({ "url": "file:///etc/passwd" }),
+            )
+            .with_user(viewer.clone()),
+        )
+        .await;
+    assert_eq!(bad_import.status, 422);
+
+    // 9. P1 #7: Date/after/before, unique/exists, multi-level wildcard, trimStrings
+    let date_bad = json!({ "start": "not-a-date", "end": "2026-01-01", "groups": [{ "items": [{ "code": "   " }] }] });
+    let date_res = validate(
+        date_bad.as_object().unwrap(),
+        &[
+            ("start".into(), vec!["date".into()]),
+            ("end".into(), vec!["after:2026-06-01".into()]),
+            ("groups.*.items.*.code".into(), vec!["required".into()]),
+        ],
+    );
+    let errs = date_res.unwrap_err();
+    assert!(errs.contains_key("start"));
+    assert!(errs.contains_key("end"));
+    assert!(errs.contains_key("groups.0.items.0.code"));
+
+    let uniq_bad = json!({ "title": "Gamma post", "missing_id": 999 });
+    let drv_errs = validate_with_driver(
+        uniq_bad.as_object().unwrap(),
+        &[
+            ("title".into(), vec!["unique:posts,title".into()]),
+            ("missing_id".into(), vec!["exists:posts,id".into()]),
+        ],
+        Some(driver.as_ref()),
+    )
+    .await
+    .unwrap_err();
+    assert!(drv_errs.contains_key("title"));
+    assert!(drv_errs.contains_key("missing_id"));
+
+    // 10. P1 #8: Password confirmation on ResetPasswordPage & logout callback
+    let bad_reset = admin
+        .handle(AdminRequest::post(
+            "/admin/reset-password/tok123/forms/resetPassword",
+            json!({
+                "email": "a@b.com",
+                "password": "password123",
+                "password_confirmation": "different"
+            }),
+        ))
+        .await;
+    assert_eq!(bad_reset.status, 422);
+    assert!(bad_reset.as_json().unwrap()["errors"]["password"].is_array());
+
+    let logout_res = admin
+        .handle(AdminRequest::post("/admin/logout", json!({})).with_user(viewer))
+        .await;
+    assert_eq!(logout_res.status, 302);
+    assert!(logged_out.load(Ordering::SeqCst));
 }

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::{Component, Path};
 use std::str::FromStr;
 
 use laravel::container::{Inject, Registrar};
@@ -151,10 +152,17 @@ fn from_laravel_request(request: &Request) -> AdminRequest {
     for name in [
         "x-inertia",
         "x-inertia-version",
+        "x-inertia-partial-data",
+        "x-inertia-partial-component",
+        "x-requested-with",
         "accept",
+        "accept-language",
         "content-type",
         "authorization",
         "cookie",
+        "referer",
+        "origin",
+        "user-agent",
         "x-tbtop-user",
     ] {
         if let Some(val) = request.header(name) {
@@ -162,9 +170,13 @@ fn from_laravel_request(request: &Request) -> AdminRequest {
         }
     }
 
-    let body: Option<Value> = request
+    let raw_body = request
         .content()
         .filter(|b| !b.is_empty())
+        .map(|b| b.to_vec());
+
+    let body: Option<Value> = raw_body
+        .as_deref()
         .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok());
 
     let method = request.method().as_str().to_string();
@@ -175,6 +187,7 @@ fn from_laravel_request(request: &Request) -> AdminRequest {
         query,
         headers,
         body,
+        raw_body,
         user: None,
     }
 }
@@ -194,5 +207,59 @@ fn into_laravel_response(res: AdminResponse) -> Response {
         }
         AdminBody::Text(text) => Response::new((status, header_map, text)),
         AdminBody::Bytes(bytes) => Response::new((status, header_map, bytes)),
+    }
+}
+
+/// Serves built Vite assets under `url_prefix` (e.g. `"/build/"`) from `build_dir`
+/// with path-traversal protection and immutable cache headers.
+pub fn serve_vite_asset(
+    build_dir: impl AsRef<Path>,
+    url_prefix: &str,
+    request: &Request,
+) -> Response {
+    let rel = request
+        .path()
+        .strip_prefix(url_prefix)
+        .unwrap_or("")
+        .trim_start_matches('/');
+    let rel_path = Path::new(rel);
+    if rel.is_empty()
+        || rel_path.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+    {
+        return Response::new((StatusCode::NOT_FOUND, "Not found"));
+    }
+
+    let full = build_dir.as_ref().join(rel_path);
+    match std::fs::read(&full) {
+        Ok(bytes) => {
+            let ct = match full.extension().and_then(|e| e.to_str()) {
+                Some("js" | "mjs") => "application/javascript; charset=utf-8",
+                Some("css") => "text/css; charset=utf-8",
+                Some("json" | "map") => "application/json; charset=utf-8",
+                Some("svg") => "image/svg+xml",
+                Some("png") => "image/png",
+                Some("jpg" | "jpeg") => "image/jpeg",
+                Some("webp") => "image/webp",
+                Some("woff2") => "font/woff2",
+                Some("woff") => "font/woff",
+                _ => "application/octet-stream",
+            };
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                HeaderName::from_static("content-type"),
+                HeaderValue::from_static(ct),
+            );
+            headers.insert(
+                HeaderName::from_static("cache-control"),
+                HeaderValue::from_static("public, max-age=31536000, immutable"),
+            );
+            Response::new((StatusCode::OK, headers, bytes))
+        }
+        Err(_) => Response::new((StatusCode::NOT_FOUND, "Not found")),
     }
 }

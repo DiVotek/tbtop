@@ -1,12 +1,17 @@
+use std::future::Future;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+use crate::error::AdminError;
+
 use super::cond::Cond;
-use super::context::AuthUser;
+use super::context::{AuthUser, RenderContext};
 use super::effects::Effects;
 use super::node::{IntoNode, Node, icon_value};
+use super::s::Registry;
 
 const MODAL_SIZES: &[&str] = &[
     "sm", "md", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl", "7xl", "full",
@@ -22,11 +27,34 @@ pub struct ActionCtx {
     pub user: Option<AuthUser>,
 }
 
+impl ActionCtx {
+    /// Deserializes the active table row into a typed `serde` struct.
+    pub fn row_as<T: DeserializeOwned>(&self) -> Result<T, AdminError> {
+        let row = self
+            .row
+            .as_ref()
+            .ok_or_else(|| AdminError::bad_request("Missing row context."))?;
+        Ok(serde_json::from_value(Value::Object(row.clone()))?)
+    }
+
+    /// Deserializes the submitted form map into a typed `serde` struct.
+    pub fn form_as<T: DeserializeOwned>(&self) -> Result<T, AdminError> {
+        Ok(serde_json::from_value(Value::Object(self.form.clone()))?)
+    }
+
+    /// Deserializes the selected row IDs into a typed `Vec<T>`.
+    pub fn selection_as<T: DeserializeOwned>(&self) -> Result<Vec<T>, AdminError> {
+        Ok(serde_json::from_value(Value::Array(
+            self.selection.clone(),
+        ))?)
+    }
+}
+
 pub type ActionHandlerFn =
-    Arc<dyn Fn(ActionCtx) -> BoxFuture<'static, Result<Effects, String>> + Send + Sync>;
+    Arc<dyn Fn(ActionCtx) -> BoxFuture<'static, Result<Effects, AdminError>> + Send + Sync>;
 
 pub type ModalQueryFn =
-    Arc<dyn Fn(ActionCtx) -> BoxFuture<'static, Result<Value, String>> + Send + Sync>;
+    Arc<dyn Fn(ActionCtx) -> BoxFuture<'static, Result<Value, AdminError>> + Send + Sync>;
 
 /// Fluent builder for an `action` node.
 #[derive(Clone)]
@@ -46,6 +74,8 @@ pub struct ActionBuilder {
     pub handler: Option<ActionHandlerFn>,
     pub modal_query: Option<ModalQueryFn>,
     pub modal_query_needs: Vec<String>,
+    pub(crate) registry: Option<Registry>,
+    pub(crate) ctx: Option<RenderContext>,
 }
 
 impl std::fmt::Debug for ActionBuilder {
@@ -75,6 +105,8 @@ impl ActionBuilder {
             handler: None,
             modal_query: None,
             modal_query_needs: Vec::new(),
+            registry: None,
+            ctx: None,
         }
     }
 
@@ -144,22 +176,26 @@ impl ActionBuilder {
         self.handle_async(
             move |ctx| {
                 let f = Arc::clone(&f);
-                Box::pin(async move { Ok(f(ctx)) })
+                async move { Ok(f(ctx)) }
             },
             needs,
         )
     }
 
-    /// Async server-side handler.
-    pub fn handle_async(
+    /// Async server-side handler (no `Box::pin` required).
+    pub fn handle_async<Fut>(
         mut self,
-        handler: impl Fn(ActionCtx) -> BoxFuture<'static, Result<Effects, String>>
-        + Send
-        + Sync
-        + 'static,
+        handler: impl Fn(ActionCtx) -> Fut + Send + Sync + 'static,
         needs: impl IntoIterator<Item = impl Into<String>>,
-    ) -> Self {
-        self.handler = Some(Arc::new(handler));
+    ) -> Self
+    where
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
+        let h = Arc::new(handler);
+        self.handler = Some(Arc::new(move |ctx| {
+            let h = Arc::clone(&h);
+            Box::pin(async move { h(ctx).await })
+        }));
         let mut s = Map::new();
         s.insert("type".into(), Value::String("server".into()));
         s.insert(
@@ -168,6 +204,73 @@ impl ActionBuilder {
         );
         self.spec = Some(s);
         self
+    }
+
+    /// Server action with no client context dependencies (`needs: []`).
+    pub fn on_click(self, handler: impl Fn(ActionCtx) -> Effects + Send + Sync + 'static) -> Self {
+        self.handle(handler, Vec::<&str>::new())
+    }
+
+    /// Async server action with no client context dependencies (`needs: []`).
+    pub fn on_click_async<Fut>(
+        self,
+        handler: impl Fn(ActionCtx) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
+        self.handle_async(handler, Vec::<&str>::new())
+    }
+
+    /// Server action for a table row (`needs: ["row"]`).
+    pub fn on_row(self, handler: impl Fn(ActionCtx) -> Effects + Send + Sync + 'static) -> Self {
+        self.handle(handler, ["row"])
+    }
+
+    /// Async server action for a table row (`needs: ["row"]`).
+    pub fn on_row_async<Fut>(
+        self,
+        handler: impl Fn(ActionCtx) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
+        self.handle_async(handler, ["row"])
+    }
+
+    /// Server action for selected table rows (`needs: ["selection"]`).
+    pub fn on_selection(
+        self,
+        handler: impl Fn(ActionCtx) -> Effects + Send + Sync + 'static,
+    ) -> Self {
+        self.handle(handler, ["selection"])
+    }
+
+    /// Async server action for selected table rows (`needs: ["selection"]`).
+    pub fn on_selection_async<Fut>(
+        self,
+        handler: impl Fn(ActionCtx) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
+        self.handle_async(handler, ["selection"])
+    }
+
+    /// Server action receiving the active form values (`needs: ["form"]`).
+    pub fn on_form(self, handler: impl Fn(ActionCtx) -> Effects + Send + Sync + 'static) -> Self {
+        self.handle(handler, ["form"])
+    }
+
+    /// Async server action receiving the active form values (`needs: ["form"]`).
+    pub fn on_form_async<Fut>(
+        self,
+        handler: impl Fn(ActionCtx) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
+        self.handle_async(handler, ["form"])
     }
 
     pub fn without_validation(mut self) -> Self {
@@ -206,13 +309,14 @@ impl ActionBuilder {
         self
     }
 
-    pub fn modal_width(mut self, width: &str) -> Self {
+    pub fn modal_width(mut self, width: impl Into<String>) -> Self {
+        let width = width.into();
         assert!(
-            MODAL_SIZES.contains(&width),
+            MODAL_SIZES.contains(&width.as_str()),
             "Invalid modal width \"{width}\". Allowed: {}.",
             MODAL_SIZES.join(", ")
         );
-        self.modal_size = Some(width.into());
+        self.modal_size = Some(width);
         self
     }
 
@@ -235,13 +339,14 @@ impl ActionBuilder {
         self
     }
 
-    pub fn size(mut self, size: &str) -> Self {
+    pub fn size(mut self, size: impl Into<String>) -> Self {
+        let size = size.into();
         assert!(
-            BUTTON_SIZES.contains(&size),
+            BUTTON_SIZES.contains(&size.as_str()),
             "Invalid button size \"{size}\". Allowed: {}.",
             BUTTON_SIZES.join(", ")
         );
-        self.opts.insert("size".into(), Value::String(size.into()));
+        self.opts.insert("size".into(), Value::String(size));
         self
     }
 
@@ -314,11 +419,27 @@ impl ActionBuilder {
 
 impl IntoNode for ActionBuilder {
     fn into_node(mut self) -> Node {
+        if let (Some((ability, args)), Some(ctx)) = (&self.ability, &self.ctx)
+            && !ctx.allows(ability, args)
+        {
+            self.included = false;
+        }
+        if self.included
+            && let Some(ref reg) = self.registry
+        {
+            reg.actions
+                .write()
+                .expect("actions lock")
+                .insert(self.name.clone(), self.clone());
+        }
         let mut opts = self.opts;
         for (k, v) in self.tail {
             opts.insert(k, v);
         }
         if let Some(mut spec) = self.spec.take() {
+            if self.skip_validation {
+                spec.insert("validate".into(), Value::Bool(false));
+            }
             if self.new_tab && spec.get("type").and_then(Value::as_str) == Some("visit") {
                 spec.insert("newTab".into(), Value::Bool(true));
             }

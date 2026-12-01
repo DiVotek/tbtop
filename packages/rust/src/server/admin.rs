@@ -4,7 +4,8 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use crate::dsl::{ActionCtx, AuthUser, FormSubmitCtx, RenderContext, S};
-use crate::validation::validate;
+use crate::error::AdminError;
+use crate::validation::validate_with_driver;
 
 use super::driver::{Clause, InMemoryDriver, QueryDriver, TableQuery, compute_aggregate};
 use super::media::{InMemoryMediaLibrary, MediaLibrary, MediaListQuery};
@@ -22,6 +23,7 @@ pub struct AdminRequest {
     pub query: HashMap<String, String>,
     pub headers: HashMap<String, String>,
     pub body: Option<Value>,
+    pub raw_body: Option<Vec<u8>>,
     pub user: Option<AuthUser>,
 }
 
@@ -33,6 +35,7 @@ impl AdminRequest {
             query: HashMap::new(),
             headers: HashMap::new(),
             body: None,
+            raw_body: None,
             user: None,
         }
     }
@@ -44,6 +47,25 @@ impl AdminRequest {
             query: HashMap::new(),
             headers: HashMap::new(),
             body: Some(body),
+            raw_body: None,
+            user: None,
+        }
+    }
+
+    pub fn post_raw(
+        path: impl Into<String>,
+        content_type: impl Into<String>,
+        bytes: Vec<u8>,
+    ) -> Self {
+        let mut headers = HashMap::new();
+        headers.insert("content-type".into(), content_type.into());
+        Self {
+            method: "POST".into(),
+            path: path.into(),
+            query: HashMap::new(),
+            headers,
+            body: None,
+            raw_body: Some(bytes),
             user: None,
         }
     }
@@ -55,6 +77,19 @@ impl AdminRequest {
             query: HashMap::new(),
             headers: HashMap::new(),
             body: Some(body),
+            raw_body: None,
+            user: None,
+        }
+    }
+
+    pub fn delete(path: impl Into<String>) -> Self {
+        Self {
+            method: "DELETE".into(),
+            path: path.into(),
+            query: HashMap::new(),
+            headers: HashMap::new(),
+            body: None,
+            raw_body: None,
             user: None,
         }
     }
@@ -181,6 +216,40 @@ impl AdminResponse {
         }
     }
 
+    pub fn bytes(content_type: impl Into<String>, filename: Option<&str>, bytes: Vec<u8>) -> Self {
+        let mut headers = HashMap::new();
+        headers.insert("content-type".into(), content_type.into());
+        if let Some(name) = filename {
+            headers.insert(
+                "content-disposition".into(),
+                format!("attachment; filename=\"{name}\""),
+            );
+        }
+        Self {
+            status: 200,
+            headers,
+            body: AdminBody::Bytes(bytes),
+        }
+    }
+
+    pub fn from_error(err: AdminError) -> Self {
+        match err {
+            AdminError::Validation(errors) => Self::json(
+                422,
+                json!({ "message": "The given data was invalid.", "errors": errors }),
+            ),
+            AdminError::NotFound(msg) => Self::json(404, json!({ "message": msg })),
+            AdminError::Forbidden(msg) => Self::json(403, json!({ "message": msg })),
+            AdminError::BadRequest(msg) => Self::json(400, json!({ "message": msg })),
+            AdminError::Internal(e) => Self::json(500, json!({ "message": e.to_string() })),
+        }
+    }
+
+    pub fn with_header(mut self, k: impl Into<String>, v: impl Into<String>) -> Self {
+        self.headers.insert(k.into().to_lowercase(), v.into());
+        self
+    }
+
     pub fn as_json(&self) -> Option<&Value> {
         match &self.body {
             AdminBody::Json(v) => Some(v),
@@ -214,6 +283,7 @@ pub struct TabletopAdmin {
     media: Arc<dyn MediaLibrary>,
     user_resolver: Option<UserResolver>,
     ability_configurer: Option<AbilityConfigurer>,
+    logout_handler: Option<Arc<dyn Fn(&AdminRequest) + Send + Sync>>,
 }
 
 impl TabletopAdmin {
@@ -227,7 +297,14 @@ impl TabletopAdmin {
             media: Arc::new(InMemoryMediaLibrary::new()),
             user_resolver: None,
             ability_configurer: None,
+            logout_handler: None,
         }
+    }
+
+    /// Registers a host callback invoked on `POST {prefix}/logout` (e.g. to clear session/cookies).
+    pub fn on_logout(mut self, f: impl Fn(&AdminRequest) + Send + Sync + 'static) -> Self {
+        self.logout_handler = Some(Arc::new(f));
+        self
     }
 
     pub fn page(mut self, page: impl Page + 'static) -> Self {
@@ -344,7 +421,10 @@ impl TabletopAdmin {
         }
 
         let s = S::with_context(ctx.clone());
-        let structure = page.structure(&s);
+        let structure = match page.structure(&s).await {
+            Ok(node) => node,
+            Err(err) => return AdminResponse::from_error(err),
+        };
 
         if sub_segments.is_empty()
             && (req.method.eq_ignore_ascii_case("GET") || req.method.eq_ignore_ascii_case("HEAD"))
@@ -591,6 +671,7 @@ impl TabletopAdmin {
         ctx: &RenderContext,
         req: &AdminRequest,
     ) -> AdminResponse {
+        let (flashed_effects, flashed_errors, had_flash) = read_flash_cookie(req);
         let nav = self.navigation(ctx);
         let nav_groups = self.navigation_groups(ctx);
 
@@ -661,13 +742,21 @@ impl TabletopAdmin {
                     "user": ctx.user.as_ref().map(AuthUser::to_value),
                 },
                 "locale": ctx.locale,
-                "errors": {},
-                "flash": {},
+                "errors": flashed_errors,
+                "flash": { "effects": flashed_effects },
             }
         });
 
+        let clear_flash = |res: AdminResponse| {
+            if had_flash {
+                res.with_header("set-cookie", "tbtop_flash=; Path=/; Max-Age=0")
+            } else {
+                res
+            }
+        };
+
         if req.is_inertia() {
-            return AdminResponse::inertia(page_object);
+            return clear_flash(AdminResponse::inertia(page_object));
         }
 
         let json_payload = serde_json::to_string(&page_object)
@@ -711,7 +800,7 @@ impl TabletopAdmin {
              </body></html>",
             ctx.locale.replace('_', "-")
         );
-        AdminResponse::html(html)
+        clear_flash(AdminResponse::html(html))
     }
 
     async fn handle_media_endpoint(&self, sub: &str, req: &AdminRequest) -> AdminResponse {
@@ -760,33 +849,137 @@ impl TabletopAdmin {
                 let res = self.media.list(&query).await;
                 AdminResponse::json(200, serde_json::to_value(res).unwrap_or(Value::Null))
             }
-            ("POST", ["upload"]) | ("POST", ["import-url"]) => {
+            ("POST", ["upload"]) => {
+                let (name, mime, bytes, folder_id) = if let Some(mp) = parse_multipart_file(req) {
+                    let fid = mp
+                        .fields
+                        .get("folderId")
+                        .or_else(|| mp.fields.get("folder_id"))
+                        .and_then(|s| s.parse::<i64>().ok());
+                    (mp.filename, mp.content_type, mp.bytes, fid)
+                } else {
+                    let name = body_map
+                        .get("name")
+                        .or_else(|| body_map.get("filename"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("file.bin")
+                        .to_string();
+                    let mime = body_map
+                        .get("mime")
+                        .and_then(Value::as_str)
+                        .unwrap_or("application/octet-stream")
+                        .to_string();
+                    let bytes = body_map
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .map(|s| s.as_bytes().to_vec())
+                        .unwrap_or_default();
+                    let fid = body_map
+                        .get("folderId")
+                        .or_else(|| body_map.get("folder_id"))
+                        .and_then(Value::as_i64);
+                    (name, mime, bytes, fid)
+                };
+                let size = if !bytes.is_empty() {
+                    bytes.len() as u64
+                } else {
+                    body_map.get("size").and_then(Value::as_u64).unwrap_or(0)
+                };
+                let url = body_map
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .map(String::from)
+                    .unwrap_or_else(|| format!("/storage/media/{name}"));
+                let item = self
+                    .media
+                    .create_item(name, mime, size, url, folder_id)
+                    .await;
+                if !bytes.is_empty() {
+                    self.media.store_bytes(item.id, bytes).await;
+                }
+                AdminResponse::json(201, serde_json::to_value(item).unwrap_or(Value::Null))
+            }
+            ("POST", ["import-url"]) => {
+                let Some(url) = body_map
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+                else {
+                    return AdminResponse::json(
+                        422,
+                        json!({ "message": "Invalid URL.", "errors": { "url": ["Must be a valid http(s) URL."] } }),
+                    );
+                };
                 let name = body_map
                     .get("name")
-                    .or_else(|| body_map.get("filename"))
                     .and_then(Value::as_str)
-                    .unwrap_or("file.bin")
-                    .to_string();
+                    .map(String::from)
+                    .unwrap_or_else(|| {
+                        url.split('/')
+                            .next_back()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("imported.bin")
+                            .split('?')
+                            .next()
+                            .unwrap_or("imported.bin")
+                            .to_string()
+                    });
                 let mime = body_map
                     .get("mime")
                     .and_then(Value::as_str)
                     .unwrap_or("application/octet-stream")
                     .to_string();
                 let size = body_map.get("size").and_then(Value::as_u64).unwrap_or(0);
-                let url = body_map
-                    .get("url")
-                    .and_then(Value::as_str)
-                    .map(String::from)
-                    .unwrap_or_else(|| format!("/storage/media/{name}"));
                 let folder_id = body_map
                     .get("folderId")
                     .or_else(|| body_map.get("folder_id"))
                     .and_then(Value::as_i64);
                 let item = self
                     .media
-                    .create_item(name, mime, size, url, folder_id)
+                    .create_item(name, mime, size, url.to_string(), folder_id)
                     .await;
                 AdminResponse::json(201, serde_json::to_value(item).unwrap_or(Value::Null))
+            }
+            ("GET", [id_str, "download"]) => {
+                let Ok(id) = id_str.parse::<i64>() else {
+                    return AdminResponse::json(404, json!({ "message": "Media not found." }));
+                };
+                let Some(item) = self.media.get(id).await else {
+                    return AdminResponse::json(404, json!({ "message": "Media not found." }));
+                };
+                let bytes = self.media.get_bytes(id).await.unwrap_or_default();
+                AdminResponse::bytes(item.mime, Some(&item.name), bytes)
+            }
+            ("POST", [id_str, "replace"]) => {
+                let Ok(id) = id_str.parse::<i64>() else {
+                    return AdminResponse::json(404, json!({ "message": "Media not found." }));
+                };
+                let (name, mime, bytes) = if let Some(mp) = parse_multipart_file(req) {
+                    (mp.filename, mp.content_type, mp.bytes)
+                } else {
+                    let name = body_map
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("file.bin")
+                        .to_string();
+                    let mime = body_map
+                        .get("mime")
+                        .and_then(Value::as_str)
+                        .unwrap_or("application/octet-stream")
+                        .to_string();
+                    let bytes = body_map
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .map(|s| s.as_bytes().to_vec())
+                        .unwrap_or_default();
+                    (name, mime, bytes)
+                };
+                match self.media.replace_item(id, name, mime, bytes).await {
+                    Some(item) => {
+                        AdminResponse::json(200, serde_json::to_value(item).unwrap_or(Value::Null))
+                    }
+                    None => AdminResponse::json(404, json!({ "message": "Media not found." })),
+                }
             }
             ("GET", ["folders"]) => {
                 let parent = req.query.get("parent").and_then(|s| s.parse::<i64>().ok());
@@ -874,16 +1067,22 @@ impl TabletopAdmin {
         req: &AdminRequest,
         user: Option<AuthUser>,
     ) -> AdminResponse {
-        match (req.method.as_str(), sub) {
-            ("GET", "notifications") => {
+        let segs: Vec<&str> = sub.split('/').filter(|s| !s.is_empty()).collect();
+        match (req.method.as_str(), segs.as_slice()) {
+            ("GET", ["notifications"]) => {
                 let items = self.notifications.list(user.as_ref()).await;
                 let unread = items.iter().filter(|n| !n.read).count();
                 AdminResponse::json(
                     200,
-                    json!({ "notifications": items, "unread": unread, "unreadCount": unread }),
+                    json!({
+                        "data": items,
+                        "notifications": items,
+                        "unread": unread,
+                        "unreadCount": unread,
+                    }),
                 )
             }
-            ("POST", "notifications/read") | ("POST", "notifications/read-all") => {
+            ("POST", ["notifications", "read"]) | ("POST", ["notifications", "read-all"]) => {
                 let id = req
                     .body
                     .as_ref()
@@ -892,7 +1091,22 @@ impl TabletopAdmin {
                 self.notifications.mark_read(user.as_ref(), id).await;
                 AdminResponse::json(200, json!({ "ok": true }))
             }
-            ("POST", "logout") => {
+            ("POST", ["notifications", id, "read"]) => {
+                self.notifications.mark_read(user.as_ref(), Some(*id)).await;
+                AdminResponse::json(200, json!({ "ok": true }))
+            }
+            ("DELETE", ["notifications"]) => {
+                self.notifications.clear(user.as_ref()).await;
+                AdminResponse::json(200, json!({ "ok": true }))
+            }
+            ("DELETE", ["notifications", id]) => {
+                self.notifications.delete(user.as_ref(), id).await;
+                AdminResponse::json(200, json!({ "ok": true }))
+            }
+            ("POST", ["logout"]) => {
+                if let Some(ref handler) = self.logout_handler {
+                    handler(req);
+                }
                 let target = self
                     .config
                     .login_url
@@ -900,7 +1114,7 @@ impl TabletopAdmin {
                     .unwrap_or_else(|| self.config.prefix.clone());
                 AdminResponse::redirect(target)
             }
-            ("POST", "locale") => {
+            ("POST", ["locale"]) => {
                 let locale = req
                     .body
                     .as_ref()
@@ -951,7 +1165,22 @@ impl TabletopAdmin {
                     return AdminResponse::json(404, json!({ "message": "Form not found." }));
                 };
                 let rules = form.field_rule_entries();
-                if let Err(errors) = validate(&body_map, &rules) {
+                if let Err(errors) =
+                    validate_with_driver(&body_map, &rules, Some(self.driver.as_ref())).await
+                {
+                    if req.is_inertia()
+                        && let Some(referer) = req
+                            .headers
+                            .iter()
+                            .find(|(k, _)| k.eq_ignore_ascii_case("referer"))
+                            .map(|(_, v)| v.clone())
+                    {
+                        let cookie = encode_flash_cookie(
+                            &Value::Array(Vec::new()),
+                            &serde_json::to_value(&errors).unwrap_or(json!({})),
+                        );
+                        return AdminResponse::see_other(referer).with_header("set-cookie", cookie);
+                    }
                     return AdminResponse::json(
                         422,
                         json!({ "message": "The given data was invalid.", "errors": errors }),
@@ -968,16 +1197,20 @@ impl TabletopAdmin {
                     Ok(effects) => {
                         let effects_val = effects.to_value();
                         if req.is_inertia() {
-                            let target = effects_val
-                                .as_array()
-                                .and_then(|arr| {
-                                    arr.iter().find_map(|e| {
-                                        (e.get("kind").and_then(Value::as_str) == Some("redirect"))
-                                            .then(|| e.get("href").and_then(Value::as_str))
-                                            .flatten()
-                                            .map(String::from)
-                                    })
-                                })
+                            let mut redirect_target: Option<String> = None;
+                            let mut non_redirect: Vec<Value> = Vec::new();
+                            if let Some(arr) = effects_val.as_array() {
+                                for e in arr {
+                                    if e.get("kind").and_then(Value::as_str) == Some("redirect") {
+                                        if let Some(href) = e.get("href").and_then(Value::as_str) {
+                                            redirect_target = Some(href.to_string());
+                                        }
+                                    } else {
+                                        non_redirect.push(e.clone());
+                                    }
+                                }
+                            }
+                            let target = redirect_target
                                 .or_else(|| {
                                     req.headers
                                         .iter()
@@ -985,11 +1218,17 @@ impl TabletopAdmin {
                                         .map(|(_, v)| v.clone())
                                 })
                                 .unwrap_or_else(|| self.config.prefix.clone());
-                            return AdminResponse::see_other(target);
+                            let mut res = AdminResponse::see_other(target);
+                            if !non_redirect.is_empty() {
+                                let cookie =
+                                    encode_flash_cookie(&Value::Array(non_redirect), &json!({}));
+                                res = res.with_header("set-cookie", cookie);
+                            }
+                            return res;
                         }
                         AdminResponse::json(200, json!({ "effects": effects_val }))
                     }
-                    Err(err) => AdminResponse::json(500, json!({ "message": err })),
+                    Err(err) => AdminResponse::from_error(err),
                 }
             }
 
@@ -1007,13 +1246,14 @@ impl TabletopAdmin {
                 {
                     return AdminResponse::json(403, json!({ "message": "Forbidden." }));
                 }
-                let form_data = body_map
+                let payload = unwrap_payload(&body_map);
+                let form_data = payload
                     .get("form")
                     .and_then(Value::as_object)
                     .cloned()
                     .unwrap_or_default();
-                let row = body_map.get("row").and_then(Value::as_object).cloned();
-                let selection = body_map
+                let row = payload.get("row").and_then(Value::as_object).cloned();
+                let selection = payload
                     .get("selection")
                     .and_then(Value::as_array)
                     .cloned()
@@ -1021,7 +1261,10 @@ impl TabletopAdmin {
 
                 // Validate form if action carries form data and wasn't marked without_validation
                 if !action.skip_validation
-                    && let Some(form_name) = body_map.get("formName").and_then(Value::as_str)
+                    && let Some(form_name) = payload
+                        .get("formName")
+                        .or_else(|| body_map.get("formName"))
+                        .and_then(Value::as_str)
                 {
                     let form = s
                         .registry
@@ -1031,7 +1274,12 @@ impl TabletopAdmin {
                         .get(form_name)
                         .cloned();
                     if let Some(form) = form
-                        && let Err(errors) = validate(&form_data, &form.field_rule_entries())
+                        && let Err(errors) = validate_with_driver(
+                            &form_data,
+                            &form.field_rule_entries(),
+                            Some(self.driver.as_ref()),
+                        )
+                        .await
                     {
                         return AdminResponse::json(
                             422,
@@ -1053,7 +1301,7 @@ impl TabletopAdmin {
                     Ok(effects) => {
                         AdminResponse::json(200, json!({ "effects": effects.to_value() }))
                     }
-                    Err(err) => AdminResponse::json(500, json!({ "message": err })),
+                    Err(err) => AdminResponse::from_error(err),
                 }
             }
 
@@ -1073,14 +1321,15 @@ impl TabletopAdmin {
                 let Some(q) = action.modal_query else {
                     return AdminResponse::json(200, json!({ "data": {} }));
                 };
+                let payload = unwrap_payload(&body_map);
                 let act_ctx = ActionCtx {
-                    form: body_map
+                    form: payload
                         .get("form")
                         .and_then(Value::as_object)
                         .cloned()
                         .unwrap_or_default(),
-                    row: body_map.get("row").and_then(Value::as_object).cloned(),
-                    selection: body_map
+                    row: payload.get("row").and_then(Value::as_object).cloned(),
+                    selection: payload
                         .get("selection")
                         .and_then(Value::as_array)
                         .cloned()
@@ -1089,7 +1338,7 @@ impl TabletopAdmin {
                 };
                 match q(act_ctx).await {
                     Ok(data) => AdminResponse::json(200, json!({ "data": data })),
-                    Err(err) => AdminResponse::json(500, json!({ "message": err })),
+                    Err(err) => AdminResponse::from_error(err),
                 }
             }
 
@@ -1103,10 +1352,11 @@ impl TabletopAdmin {
 
             // PATCH .../table/<name>/inline or POST .../cells/<table>/<column>
             ("PATCH", ["table", table_name, "inline"]) => {
-                self.handle_table_inline(s, table_name, &body_map).await
+                let payload = unwrap_payload(&body_map);
+                self.handle_table_inline(s, table_name, payload).await
             }
             ("POST", ["cells", table_name, column]) => {
-                let mut patched = body_map.clone();
+                let mut patched = unwrap_payload(&body_map).clone();
                 patched.insert("column".into(), Value::String((*column).to_string()));
                 self.handle_table_inline(s, table_name, &patched).await
             }
@@ -1148,7 +1398,33 @@ impl TabletopAdmin {
                 self.handle_table_export(s, table_name, req).await
             }
 
-            // GET .../field/<name>/options or POST .../select-options/<name>
+            // POST .../tables/<table>/filters/<filter>/options (P0 #6)
+            ("POST", ["tables", table_name, "filters", filter_name, "options"]) => {
+                let field = s
+                    .registry
+                    .tables
+                    .read()
+                    .expect("tables lock")
+                    .get(*table_name)
+                    .and_then(|t| t.filters.iter().find(|f| f.name == *filter_name).cloned())
+                    .or_else(|| {
+                        s.registry
+                            .fields
+                            .read()
+                            .expect("fields lock")
+                            .get(*filter_name)
+                            .cloned()
+                    });
+                let Some(field) = field else {
+                    return AdminResponse::json(
+                        404,
+                        json!({ "message": "Filter field not found." }),
+                    );
+                };
+                self.handle_field_options(field, req, &body_map).await
+            }
+
+            // GET .../field/<name>/options or POST .../select-options/<name> or POST .../relation-search/<name>
             ("GET", ["field", field_name, "options"])
             | ("POST", ["select-options", field_name])
             | ("POST", ["relation-search", field_name]) => {
@@ -1162,18 +1438,7 @@ impl TabletopAdmin {
                 let Some(field) = field else {
                     return AdminResponse::json(404, json!({ "message": "Field not found." }));
                 };
-                let search = req.query.get("search").map(String::as_str).unwrap_or("");
-                let mut deps = Map::new();
-                for (k, v) in &req.query {
-                    if let Some(dep) = k.strip_prefix("deps.") {
-                        deps.insert(dep.to_string(), Value::String(v.clone()));
-                    }
-                }
-                let options: Vec<Value> = field
-                    .options_query
-                    .map(|q| q(search, &deps).into_iter().map(|o| o.to_value()).collect())
-                    .unwrap_or_default();
-                AdminResponse::json(200, json!({ "options": options }))
+                self.handle_field_options(field, req, &body_map).await
             }
 
             // POST .../field/<name>/create or POST .../select-create/<name>
@@ -1196,7 +1461,9 @@ impl TabletopAdmin {
                     .filter(|f| !f.field_rules().is_empty())
                     .map(|f| (f.name.clone(), f.field_rules().to_vec()))
                     .collect();
-                if let Err(errors) = validate(&body_map, &rules) {
+                if let Err(errors) =
+                    validate_with_driver(&body_map, &rules, Some(self.driver.as_ref())).await
+                {
                     return AdminResponse::json(
                         422,
                         json!({ "message": "The given data was invalid.", "errors": errors }),
@@ -1208,7 +1475,7 @@ impl TabletopAdmin {
                         json!({ "message": "Field is not creatable." }),
                     );
                 };
-                let option = handler(&body_map);
+                let option = handler(body_map).await;
                 AdminResponse::json(200, json!({ "option": option }))
             }
 
@@ -1262,7 +1529,10 @@ impl TabletopAdmin {
                     .cloned();
                 if let Some(chart) = chart {
                     let params = query_to_map(&req.query);
-                    let data = chart.query_fn.map(|f| f(&params)).unwrap_or(Value::Null);
+                    let data = match chart.query_fn {
+                        Some(f) => f(params).await,
+                        None => Value::Null,
+                    };
                     return AdminResponse::json(200, json!({ "data": data }));
                 }
                 let stat = s
@@ -1274,7 +1544,10 @@ impl TabletopAdmin {
                     .cloned();
                 if let Some(stat) = stat {
                     let params = query_to_map(&req.query);
-                    let value = stat.value_fn.map(|f| f(&params)).unwrap_or(Value::Null);
+                    let value = match stat.value_fn {
+                        Some(f) => f(params).await,
+                        None => Value::Null,
+                    };
                     return AdminResponse::json(200, json!({ "data": value }));
                 }
                 AdminResponse::json(404, json!({ "message": "Data source not found." }))
@@ -1293,7 +1566,10 @@ impl TabletopAdmin {
                     return AdminResponse::json(404, json!({ "message": "Stat not found." }));
                 };
                 let params = query_to_map(&req.query);
-                let value = stat.value_fn.map(|f| f(&params)).unwrap_or(Value::Null);
+                let value = match stat.value_fn {
+                    Some(f) => f(params).await,
+                    None => Value::Null,
+                };
                 AdminResponse::json(200, json!({ "value": value }))
             }
 
@@ -1310,35 +1586,134 @@ impl TabletopAdmin {
                     return AdminResponse::json(404, json!({ "message": "Chart not found." }));
                 };
                 let params = query_to_map(&req.query);
-                let data = chart
-                    .query_fn
-                    .map(|f| f(&params))
-                    .unwrap_or(Value::Array(Vec::new()));
+                let data = match chart.query_fn {
+                    Some(f) => f(params).await,
+                    None => Value::Array(Vec::new()),
+                };
                 AdminResponse::json(200, json!({ "data": data }))
             }
 
-            // POST .../upload/<field>
-            ("POST", ["upload", field_name]) => {
-                let filename = body_map
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("upload.bin");
-                let content = body_map
-                    .get("content")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                match self
-                    .disk
-                    .put(field_name, filename, content.as_bytes().to_vec())
-                    .await
-                {
+            // POST .../uploads/<field> or POST .../upload/<field> (multipart or JSON)
+            ("POST", ["upload", field_name]) | ("POST", ["uploads", field_name]) => {
+                let (filename, bytes) = if let Some(mp) = parse_multipart_file(req) {
+                    (mp.filename, mp.bytes)
+                } else {
+                    let filename = body_map
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("upload.bin")
+                        .to_string();
+                    let content = body_map
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    (filename, content.as_bytes().to_vec())
+                };
+                match self.disk.put(field_name, &filename, bytes).await {
                     Ok(stored) => AdminResponse::json(200, json!(stored)),
                     Err(err) => AdminResponse::json(500, json!({ "message": err })),
                 }
             }
 
+            // GET .../uploads/<field>/view?path=... (signed private upload viewer)
+            ("GET", ["uploads", _field_name, "view"])
+            | ("GET", ["upload", _field_name, "view"]) => {
+                let Some(path) = req.query.get("path") else {
+                    return AdminResponse::json(
+                        400,
+                        json!({ "message": "Missing path parameter." }),
+                    );
+                };
+                match self.disk.get(path).await {
+                    Some(bytes) => {
+                        let ct = guess_mime(path);
+                        AdminResponse::bytes(ct, None, bytes)
+                    }
+                    None => AdminResponse::json(404, json!({ "message": "File not found." })),
+                }
+            }
+
             _ => AdminResponse::json(404, json!({ "message": "Endpoint not found." })),
         }
+    }
+
+    async fn handle_field_options(
+        &self,
+        field: crate::dsl::FieldBuilder,
+        req: &AdminRequest,
+        body_map: &Map<String, Value>,
+    ) -> AdminResponse {
+        let search = body_map
+            .get("search")
+            .and_then(Value::as_str)
+            .or_else(|| req.query.get("search").map(String::as_str))
+            .unwrap_or("")
+            .to_string();
+        let mut deps = body_map
+            .get("deps")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        for (k, v) in &req.query {
+            if let Some(dep) = k.strip_prefix("deps.") {
+                deps.insert(dep.to_string(), Value::String(v.clone()));
+            }
+        }
+
+        // Single-value hydration: `{ value, deps }` -> `{ option }`
+        if let Some(val) = body_map.get("value") {
+            let hydrated = if let Some(ref load) = field.options_load {
+                load(vec![val.clone()], deps.clone()).await
+            } else if let Some(ref q) = field.options_query {
+                let needle = match val {
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                q(String::new(), deps.clone())
+                    .await
+                    .into_iter()
+                    .filter(|o| o.value == needle)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let option = hydrated.into_iter().next().map(|o| o.to_value());
+            return AdminResponse::json(200, json!({ "option": option }));
+        }
+
+        // Multi-value hydration: `{ values, deps }` -> `{ options }`
+        if let Some(vals) = body_map.get("values").and_then(Value::as_array) {
+            let hydrated = if let Some(ref load) = field.options_load {
+                load(vals.clone(), deps.clone()).await
+            } else if let Some(ref q) = field.options_query {
+                let needles: Vec<String> = vals
+                    .iter()
+                    .map(|v| match v {
+                        Value::String(s) => s.clone(),
+                        other => other.to_string(),
+                    })
+                    .collect();
+                q(String::new(), deps.clone())
+                    .await
+                    .into_iter()
+                    .filter(|o| needles.contains(&o.value))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let options: Vec<Value> = hydrated.into_iter().map(|o| o.to_value()).collect();
+            return AdminResponse::json(200, json!({ "options": options }));
+        }
+
+        let options: Vec<Value> = match field.options_query {
+            Some(q) => q(search, deps)
+                .await
+                .into_iter()
+                .map(|o| o.to_value())
+                .collect(),
+            None => Vec::new(),
+        };
+        AdminResponse::json(200, json!({ "options": options }))
     }
 
     async fn handle_table_query(
@@ -1499,8 +1874,12 @@ impl TabletopAdmin {
         if !col.editable_rules.is_empty() {
             let mut data = Map::new();
             data.insert(col_name.to_string(), value.clone());
-            if let Err(errors) =
-                validate(&data, &[(col_name.to_string(), col.editable_rules.clone())])
+            if let Err(errors) = validate_with_driver(
+                &data,
+                &[(col_name.to_string(), col.editable_rules.clone())],
+                Some(self.driver.as_ref()),
+            )
+            .await
             {
                 return AdminResponse::json(
                     422,
@@ -1677,13 +2056,49 @@ fn build_table_query(
         tq.sort_dir = dir;
     }
 
+    let mut bracket_in: HashMap<String, Vec<Value>> = HashMap::new();
     for (k, v) in query {
-        if let Some(col) = k.strip_prefix("col.") {
+        if let Some(col) = k.strip_prefix("col.").or_else(|| {
+            k.strip_prefix("colSearch[")
+                .and_then(|s| s.strip_suffix(']'))
+        }) {
             if !v.trim().is_empty() {
                 tq.clauses.push(Clause::Contains {
                     field: col.to_string(),
                     text: v.clone(),
                 });
+            }
+        } else if let Some(rest) = k.strip_prefix("filters[") {
+            if v.trim().is_empty() {
+                continue;
+            }
+            if let Some((field, suffix)) = rest.split_once("][") {
+                let sub = suffix.trim_end_matches(']');
+                match sub {
+                    "from" => tq.clauses.push(Clause::Gte {
+                        field: field.to_string(),
+                        value: Value::String(v.clone()),
+                    }),
+                    "to" => tq.clauses.push(Clause::Lte {
+                        field: field.to_string(),
+                        value: Value::String(v.clone()),
+                    }),
+                    _ => {
+                        bracket_in
+                            .entry(field.to_string())
+                            .or_default()
+                            .push(Value::String(v.trim().to_string()));
+                    }
+                }
+            } else if let Some(field) = rest.strip_suffix(']') {
+                let vals: Vec<Value> = v
+                    .split(',')
+                    .map(|s| Value::String(s.trim().to_string()))
+                    .collect();
+                bracket_in
+                    .entry(field.to_string())
+                    .or_default()
+                    .extend(vals);
             }
         } else if let Some(filter) = k.strip_prefix("filter.")
             && !v.trim().is_empty()
@@ -1692,14 +2107,162 @@ fn build_table_query(
                 .split(',')
                 .map(|s| Value::String(s.trim().to_string()))
                 .collect();
-            tq.clauses.push(Clause::In {
-                field: filter.to_string(),
-                values: vals,
-            });
+            bracket_in
+                .entry(filter.to_string())
+                .or_default()
+                .extend(vals);
         }
+    }
+    for (field, values) in bracket_in {
+        tq.clauses.push(Clause::In { field, values });
     }
 
     tq
+}
+
+fn unwrap_payload(body: &Map<String, Value>) -> &Map<String, Value> {
+    body.get("payload")
+        .and_then(Value::as_object)
+        .unwrap_or(body)
+}
+
+struct MultipartFile {
+    filename: String,
+    content_type: String,
+    bytes: Vec<u8>,
+    fields: HashMap<String, String>,
+}
+
+fn parse_multipart_file(req: &AdminRequest) -> Option<MultipartFile> {
+    let ct = req.headers.get("content-type")?;
+    if !ct.to_lowercase().contains("multipart/form-data") {
+        return None;
+    }
+    let boundary = ct
+        .split(';')
+        .find_map(|p| p.trim().strip_prefix("boundary="))?
+        .trim_matches('"');
+    let raw = req.raw_body.as_deref()?;
+    let delim = format!("--{boundary}").into_bytes();
+
+    let mut filename: Option<String> = None;
+    let mut file_ct = "application/octet-stream".to_string();
+    let mut file_bytes: Vec<u8> = Vec::new();
+    let mut fields: HashMap<String, String> = HashMap::new();
+
+    let mut pos = 0;
+    while let Some(rel_start) = find_subslice(&raw[pos..], &delim) {
+        let part_start = pos + rel_start + delim.len();
+        if part_start + 2 <= raw.len() && &raw[part_start..part_start + 2] == b"--" {
+            break;
+        }
+        let part_start = if raw.get(part_start..part_start + 2) == Some(b"\r\n") {
+            part_start + 2
+        } else {
+            part_start
+        };
+        let next_delim = match find_subslice(&raw[part_start..], &delim) {
+            Some(off) => part_start + off,
+            None => raw.len(),
+        };
+        let mut part = &raw[part_start..next_delim];
+        if part.ends_with(b"\r\n") {
+            part = &part[..part.len() - 2];
+        }
+        if let Some(hdr_end) = find_subslice(part, b"\r\n\r\n") {
+            let hdr_str = String::from_utf8_lossy(&part[..hdr_end]);
+            let body = &part[hdr_end + 4..];
+            let mut part_name = None;
+            let mut part_filename = None;
+            let mut part_ct = None;
+            for line in hdr_str.lines() {
+                let lower = line.to_lowercase();
+                if lower.starts_with("content-disposition:") {
+                    for seg in line.split(';') {
+                        let seg = seg.trim();
+                        if let Some(v) = seg.strip_prefix("name=") {
+                            part_name = Some(v.trim_matches('"').to_string());
+                        } else if let Some(v) = seg.strip_prefix("filename=") {
+                            part_filename = Some(v.trim_matches('"').to_string());
+                        }
+                    }
+                } else if lower.starts_with("content-type:") {
+                    part_ct = Some(line["content-type:".len()..].trim().to_string());
+                }
+            }
+            if let Some(fname) = part_filename {
+                filename = Some(fname);
+                if let Some(ct_val) = part_ct {
+                    file_ct = ct_val;
+                }
+                file_bytes = body.to_vec();
+            } else if let Some(name) = part_name {
+                fields.insert(name, String::from_utf8_lossy(body).to_string());
+            }
+        }
+        pos = next_delim;
+    }
+
+    Some(MultipartFile {
+        filename: filename?,
+        content_type: file_ct,
+        bytes: file_bytes,
+        fields,
+    })
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn guess_mime(path: &str) -> &'static str {
+    match path.rsplit('.').next().map(|s| s.to_lowercase()).as_deref() {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("gif") => "image/gif",
+        Some("svg") => "image/svg+xml",
+        Some("pdf") => "application/pdf",
+        Some("txt") => "text/plain; charset=utf-8",
+        Some("json") => "application/json",
+        Some("csv") => "text/csv; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+fn encode_flash_cookie(effects: &Value, errors: &Value) -> String {
+    let payload = json!({ "effects": effects, "errors": errors });
+    let raw = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into());
+    let encoded: String = url::form_urlencoded::byte_serialize(raw.as_bytes()).collect();
+    format!("tbtop_flash={encoded}; Path=/; HttpOnly; SameSite=Lax")
+}
+
+fn read_flash_cookie(req: &AdminRequest) -> (Value, Value, bool) {
+    let Some(cookie_hdr) = req.headers.get("cookie") else {
+        return (Value::Array(Vec::new()), json!({}), false);
+    };
+    for pair in cookie_hdr.split(';') {
+        if let Some(val) = pair.trim().strip_prefix("tbtop_flash=")
+            && !val.is_empty()
+        {
+            let decoded: String = url::form_urlencoded::parse(format!("v={val}").as_bytes())
+                .next()
+                .map(|(_, v)| v.into_owned())
+                .unwrap_or_default();
+            if let Ok(parsed) = serde_json::from_str::<Value>(&decoded) {
+                let effects = parsed
+                    .get("effects")
+                    .cloned()
+                    .unwrap_or_else(|| Value::Array(Vec::new()));
+                let errors = parsed.get("errors").cloned().unwrap_or_else(|| json!({}));
+                return (effects, errors, true);
+            }
+        }
+    }
+    (Value::Array(Vec::new()), json!({}), false)
 }
 
 fn query_to_map(query: &HashMap<String, String>) -> Map<String, Value> {

@@ -5,13 +5,16 @@
 
 pub mod auth;
 pub mod dsl;
+pub mod error;
 pub mod provider;
 pub mod server;
 pub mod validation;
 
+pub use async_trait::async_trait;
 pub use auth::*;
 pub use dsl::*;
+pub use error::AdminError;
 pub use laravel;
-pub use provider::{PanelRegistry, TabletopServiceProvider};
+pub use provider::{PanelRegistry, TabletopServiceProvider, serve_vite_asset};
 pub use server::*;
-pub use validation::{ValidationErrors, validate};
+pub use validation::{ValidationErrors, validate, validate_with_driver};

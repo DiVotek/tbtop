@@ -57,6 +57,41 @@ pub enum Rule {
 }
 
 impl Rule {
+    /// Ergonomic constructor accepting any integer or float (`Rule::min(3)`).
+    pub fn min(n: impl Into<f64>) -> Self {
+        Self::Min(n.into())
+    }
+
+    /// Ergonomic constructor accepting any integer or float (`Rule::max(200)`).
+    pub fn max(n: impl Into<f64>) -> Self {
+        Self::Max(n.into())
+    }
+
+    /// Ergonomic constructor accepting any integer or float bounds (`Rule::between(1, 100)`).
+    pub fn between(a: impl Into<f64>, b: impl Into<f64>) -> Self {
+        Self::Between(a.into(), b.into())
+    }
+
+    /// Ergonomic constructor for `in:...` (`Rule::is_in(["draft", "published"])`).
+    pub fn is_in(vals: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self::In(vals.into_iter().map(Into::into).collect())
+    }
+
+    /// Ergonomic constructor for `not_in:...` (`Rule::not_in(["archived"])`).
+    pub fn not_in(vals: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self::NotIn(vals.into_iter().map(Into::into).collect())
+    }
+
+    /// Ergonomic regex rule; automatically wraps bare patterns (`r"^[a-z-]+$"`) in `/.../` for Laravel wire compatibility.
+    pub fn regex(pattern: impl Into<String>) -> Self {
+        let pat = pattern.into();
+        if pat.len() >= 2 && pat.starts_with('/') && pat.ends_with('/') {
+            Self::Regex(pat)
+        } else {
+            Self::Regex(format!("/{pat}/"))
+        }
+    }
+
     /// Converts this typed rule into its canonical Laravel rule string.
     pub fn to_rule_string(&self) -> String {
         match self {

@@ -15,6 +15,7 @@ use super::form::{FormBuilder, FormChild, IntoFormChildren};
 use super::layout::{self, FlexOpts, LayoutOpts, SectionOpts, TabSpec};
 use super::node::{ColumnsSpec, IntoNode, IntoNodes, Node};
 use super::table::TableBuilder;
+use super::typed_fields::{Field, kind as fk};
 use super::widgets::{ChartBuilder, ListBuilder, ListItem, LiveRegion, Stat};
 
 /// Per-request registry of named interactive builders so HTTP endpoints can
@@ -307,30 +308,51 @@ impl S {
         DisplayRichtextBlock::new(state)
     }
 
-    pub fn display_key_value(&self, entries: Map<String, Value>) -> DisplayKeyValueBlock {
+    pub fn display_key_value(
+        &self,
+        entries: impl IntoIterator<Item = (impl Into<String>, impl Into<Value>)>,
+    ) -> DisplayKeyValueBlock {
         DisplayKeyValueBlock::new(entries)
+    }
+
+    /// Shorthand for `s.display_text(text).variant(TextVariant::Heading)`.
+    pub fn heading(&self, text: impl Into<String>) -> TextBlock {
+        TextBlock::new(text).variant("heading")
     }
 
     // --- Interactive builders ---
 
     pub fn form(&self, name: impl Into<String>, children: impl IntoFormChildren) -> FormBuilder {
-        FormBuilder::new(name, children)
+        let mut f = FormBuilder::new(name, children);
+        f.registry = Some(self.registry.clone());
+        f
     }
 
     pub fn table(&self, name: impl Into<String>) -> TableBuilder {
-        TableBuilder::new(name)
+        let mut t = TableBuilder::new(name);
+        t.registry = Some(self.registry.clone());
+        t.ctx = Some(self.ctx.clone());
+        t
     }
 
     pub fn action(&self, name: impl Into<String>) -> ActionBuilder {
-        ActionBuilder::new(name)
+        let mut a = ActionBuilder::new(name);
+        a.registry = Some(self.registry.clone());
+        a.ctx = Some(self.ctx.clone());
+        a
     }
 
     pub fn export_action(&self, filename: impl Into<String>) -> ActionBuilder {
-        ExportAction::make(filename)
+        let mut a = ExportAction::make(filename);
+        a.registry = Some(self.registry.clone());
+        a.ctx = Some(self.ctx.clone());
+        a
     }
 
     pub fn stat(&self, label: impl Into<String>) -> Stat {
-        Stat::new(label)
+        let mut st = Stat::new(label);
+        st.registry = Some(self.registry.clone());
+        st
     }
 
     pub fn chart(
@@ -339,7 +361,29 @@ impl S {
         chart_type: impl Into<String>,
         opts: Map<String, Value>,
     ) -> ChartBuilder {
-        ChartBuilder::new(name, chart_type, opts)
+        let mut c = ChartBuilder::new(name, chart_type, opts);
+        c.registry = Some(self.registry.clone());
+        c
+    }
+
+    pub fn line_chart(&self, name: impl Into<String>) -> ChartBuilder {
+        self.chart(name, "line", Map::new())
+    }
+
+    pub fn bar_chart(&self, name: impl Into<String>) -> ChartBuilder {
+        self.chart(name, "bar", Map::new())
+    }
+
+    pub fn area_chart(&self, name: impl Into<String>) -> ChartBuilder {
+        self.chart(name, "area", Map::new())
+    }
+
+    pub fn pie_chart(&self, name: impl Into<String>) -> ChartBuilder {
+        self.chart(name, "pie", Map::new())
+    }
+
+    pub fn donut_chart(&self, name: impl Into<String>) -> ChartBuilder {
+        self.chart(name, "donut", Map::new())
     }
 
     pub fn list(&self, name: impl Into<String>) -> ListBuilder {
@@ -351,7 +395,9 @@ impl S {
     }
 
     pub fn live_region(&self, name: impl Into<String>) -> LiveRegion {
-        LiveRegion::new(name)
+        let mut lr = LiveRegion::new(name);
+        lr.registry = Some(self.registry.clone());
+        lr
     }
 
     // --- CRUD Modal Helpers ---
@@ -426,110 +472,110 @@ impl S {
         )
     }
 
-    // --- All 26 wire field kinds ---
+    // --- All 26 wire field kinds (phantom-typed Field<K>) ---
 
-    pub fn text(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("text", name)
+    pub fn text(&self, name: impl Into<String>) -> Field<fk::Text> {
+        Field::from_builder(FieldBuilder::new("text", name))
     }
 
-    pub fn textarea(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("textarea", name)
+    pub fn textarea(&self, name: impl Into<String>) -> Field<fk::Textarea> {
+        Field::from_builder(FieldBuilder::new("textarea", name))
     }
 
-    pub fn password(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("password", name)
+    pub fn password(&self, name: impl Into<String>) -> Field<fk::Password> {
+        Field::from_builder(FieldBuilder::new("password", name))
     }
 
-    pub fn otp(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("otp", name)
+    pub fn otp(&self, name: impl Into<String>) -> Field<fk::Otp> {
+        Field::from_builder(FieldBuilder::new("otp", name))
     }
 
-    pub fn number(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("number", name)
+    pub fn number(&self, name: impl Into<String>) -> Field<fk::Number> {
+        Field::from_builder(FieldBuilder::new("number", name))
     }
 
-    pub fn date(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("date", name)
+    pub fn date(&self, name: impl Into<String>) -> Field<fk::Date> {
+        Field::from_builder(FieldBuilder::new("date", name))
     }
 
-    pub fn datetime(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("datetime", name)
+    pub fn datetime(&self, name: impl Into<String>) -> Field<fk::DateTime> {
+        Field::from_builder(FieldBuilder::new("datetime", name))
     }
 
-    pub fn time(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("time", name)
+    pub fn time(&self, name: impl Into<String>) -> Field<fk::Time> {
+        Field::from_builder(FieldBuilder::new("time", name))
     }
 
-    pub fn daterange(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("daterange", name)
+    pub fn daterange(&self, name: impl Into<String>) -> Field<fk::DateRange> {
+        Field::from_builder(FieldBuilder::new("daterange", name))
     }
 
-    pub fn boolean(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("boolean", name)
+    pub fn boolean(&self, name: impl Into<String>) -> Field<fk::Boolean> {
+        Field::from_builder(FieldBuilder::new("boolean", name))
     }
 
-    pub fn checkbox(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("checkbox", name)
+    pub fn checkbox(&self, name: impl Into<String>) -> Field<fk::Checkbox> {
+        Field::from_builder(FieldBuilder::new("checkbox", name))
     }
 
-    pub fn checkboxlist(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("checkboxlist", name)
+    pub fn checkboxlist(&self, name: impl Into<String>) -> Field<fk::CheckboxList> {
+        Field::from_builder(FieldBuilder::new("checkboxlist", name))
     }
 
-    pub fn radio(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("radio", name)
+    pub fn radio(&self, name: impl Into<String>) -> Field<fk::Radio> {
+        Field::from_builder(FieldBuilder::new("radio", name))
     }
 
-    pub fn togglebuttons(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("togglebuttons", name)
+    pub fn togglebuttons(&self, name: impl Into<String>) -> Field<fk::ToggleButtons> {
+        Field::from_builder(FieldBuilder::new("togglebuttons", name))
     }
 
-    pub fn slider(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("slider", name)
+    pub fn slider(&self, name: impl Into<String>) -> Field<fk::Slider> {
+        Field::from_builder(FieldBuilder::new("slider", name))
     }
 
-    pub fn select(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("select", name)
+    pub fn select(&self, name: impl Into<String>) -> Field<fk::Select> {
+        Field::from_builder(FieldBuilder::new("select", name))
     }
 
-    pub fn tags(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("tags", name)
+    pub fn tags(&self, name: impl Into<String>) -> Field<fk::Tags> {
+        Field::from_builder(FieldBuilder::new("tags", name))
     }
 
-    pub fn colorpicker(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("colorpicker", name)
+    pub fn colorpicker(&self, name: impl Into<String>) -> Field<fk::ColorPicker> {
+        Field::from_builder(FieldBuilder::new("colorpicker", name))
     }
 
-    pub fn keyvalue(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("keyvalue", name)
+    pub fn keyvalue(&self, name: impl Into<String>) -> Field<fk::KeyValue> {
+        Field::from_builder(FieldBuilder::new("keyvalue", name))
     }
 
-    pub fn slug(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("slug", name)
+    pub fn slug(&self, name: impl Into<String>) -> Field<fk::Slug> {
+        Field::from_builder(FieldBuilder::new("slug", name))
     }
 
-    pub fn upload(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("upload", name)
+    pub fn upload(&self, name: impl Into<String>) -> Field<fk::Upload> {
+        Field::from_builder(FieldBuilder::new("upload", name))
     }
 
-    pub fn media(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("media", name)
+    pub fn media(&self, name: impl Into<String>) -> Field<fk::Media> {
+        Field::from_builder(FieldBuilder::new("media", name))
     }
 
-    pub fn relation(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("relation", name)
+    pub fn relation(&self, name: impl Into<String>) -> Field<fk::Relation> {
+        Field::from_builder(FieldBuilder::new("relation", name))
     }
 
-    pub fn repeater(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("repeater", name)
+    pub fn repeater(&self, name: impl Into<String>) -> Field<fk::Repeater> {
+        Field::from_builder(FieldBuilder::new("repeater", name))
     }
 
-    pub fn richtext(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("richtext", name)
+    pub fn richtext(&self, name: impl Into<String>) -> Field<fk::Richtext> {
+        Field::from_builder(FieldBuilder::new("richtext", name))
     }
 
-    pub fn in_filter(&self, name: impl Into<String>) -> FieldBuilder {
-        FieldBuilder::new("in", name)
+    pub fn in_filter(&self, name: impl Into<String>) -> Field<fk::InFilter> {
+        Field::from_builder(FieldBuilder::new("in", name))
     }
 
     /// Registers a custom field factory globally (mirror of PHP `S::register()`),

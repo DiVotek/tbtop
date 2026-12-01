@@ -275,11 +275,15 @@ impl DisplayValueBlock {
         self
     }
 
-    pub fn badge(mut self, entries: impl IntoIterator<Item = (String, BadgeSpec)>) -> Self {
+    pub fn badge(
+        mut self,
+        entries: impl IntoIterator<Item = (impl Into<String>, BadgeSpec)>,
+    ) -> Self {
         self.kind = Some("badge".into());
         let mut colors = Map::new();
         let mut labels = Map::new();
         for (key, spec) in entries {
+            let key = key.into();
             if let Some(c) = spec.color {
                 colors.insert(key.clone(), Value::String(c));
             }
@@ -359,7 +363,7 @@ impl DisplayValueBlock {
     }
 
     pub fn column_span(mut self, span: impl Into<ColumnsSpec>) -> Self {
-        self.extra.insert("colSpan".into(), span.into().to_value());
+        self.meta.insert("colSpan".into(), span.into().to_value());
         self
     }
 
@@ -482,9 +486,13 @@ pub struct DisplayKeyValueBlock {
 }
 
 impl DisplayKeyValueBlock {
-    pub fn new(entries: Map<String, Value>) -> Self {
+    pub fn new(entries: impl IntoIterator<Item = (impl Into<String>, impl Into<Value>)>) -> Self {
+        let mut map = Map::new();
+        for (k, v) in entries {
+            map.insert(k.into(), v.into());
+        }
         Self {
-            entries,
+            entries: map,
             included: true,
         }
     }

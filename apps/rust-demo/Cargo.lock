@@ -3343,6 +3343,7 @@ dependencies = [
  "async-trait",
  "laravel-rust",
  "rusqlite",
+ "serde",
  "serde_json",
  "tbtop-admin",
  "tokio",

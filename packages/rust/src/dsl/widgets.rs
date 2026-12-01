@@ -1,13 +1,18 @@
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::cond::Cond;
 use super::fields::FieldBuilder;
 use super::node::{IntoNode, IntoNodes, Node, collect_children, icon_value};
+use super::s::Registry;
 
-pub type StatValueFn = Arc<dyn Fn(&Map<String, Value>) -> Value + Send + Sync>;
-pub type ChartQueryFn = Arc<dyn Fn(&Map<String, Value>) -> Value + Send + Sync>;
+pub type StatValueFn =
+    Arc<dyn Fn(Map<String, Value>) -> Pin<Box<dyn Future<Output = Value> + Send>> + Send + Sync>;
+pub type ChartQueryFn =
+    Arc<dyn Fn(Map<String, Value>) -> Pin<Box<dyn Future<Output = Value> + Send>> + Send + Sync>;
 pub type LiveRegionRenderFn = Arc<dyn Fn(&Map<String, Value>) -> Vec<Node> + Send + Sync>;
 
 /// KPI tile (`stat`).
@@ -23,6 +28,7 @@ pub struct Stat {
     params: Vec<FieldBuilder>,
     meta: Map<String, Value>,
     included: bool,
+    pub(crate) registry: Option<Registry>,
 }
 
 impl std::fmt::Debug for Stat {
@@ -44,6 +50,7 @@ impl Stat {
             params: Vec::new(),
             meta: Map::new(),
             included: true,
+            registry: None,
         }
     }
 
@@ -56,7 +63,22 @@ impl Stat {
         mut self,
         f: impl Fn(&Map<String, Value>) -> Value + Send + Sync + 'static,
     ) -> Self {
-        self.value_fn = Some(Arc::new(f));
+        self.static_value = Some(f(&Map::new()));
+        self.value_fn = Some(Arc::new(move |params| {
+            let v = f(&params);
+            Box::pin(async move { v })
+        }));
+        self
+    }
+
+    pub fn value_async<Fut>(
+        mut self,
+        f: impl Fn(Map<String, Value>) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Value> + Send + 'static,
+    {
+        self.value_fn = Some(Arc::new(move |params| Box::pin(f(params))));
         self
     }
 
@@ -80,8 +102,8 @@ impl Stat {
         self
     }
 
-    pub fn params(mut self, params: impl IntoIterator<Item = FieldBuilder>) -> Self {
-        self.params = params.into_iter().collect();
+    pub fn params(mut self, params: impl IntoIterator<Item = impl Into<FieldBuilder>>) -> Self {
+        self.params = params.into_iter().map(Into::into).collect();
         self
     }
 
@@ -98,13 +120,17 @@ impl Stat {
 
 impl IntoNode for Stat {
     fn into_node(self) -> Node {
+        if self.included
+            && let Some(ref reg) = self.registry
+        {
+            reg.stats
+                .write()
+                .expect("stats lock")
+                .insert(self.label.clone(), self.clone());
+        }
         let mut opts = Map::new();
         opts.insert("label".into(), Value::String(self.label.clone()));
-        let computed = if let Some(ref f) = self.value_fn {
-            f(&Map::new())
-        } else {
-            self.static_value.unwrap_or(Value::Null)
-        };
+        let computed = self.static_value.unwrap_or(Value::Null);
         opts.insert("value".into(), computed);
         if let Some((text, dir)) = self.delta {
             let mut d = Map::new();
@@ -141,6 +167,7 @@ pub struct ChartBuilder {
     params: Vec<FieldBuilder>,
     meta: Map<String, Value>,
     included: bool,
+    pub(crate) registry: Option<Registry>,
 }
 
 impl std::fmt::Debug for ChartBuilder {
@@ -166,6 +193,45 @@ impl ChartBuilder {
             params: Vec::new(),
             meta: Map::new(),
             included: true,
+            registry: None,
+        }
+    }
+
+    pub fn x_key(mut self, key: impl Into<String>) -> Self {
+        self.opts.insert("xKey".into(), Value::String(key.into()));
+        self
+    }
+
+    pub fn series(mut self, data_key: impl Into<String>, label: impl Into<String>) -> Self {
+        let entry = json!({
+            "dataKey": data_key.into(),
+            "label": label.into(),
+        });
+        self.push_series(entry);
+        self
+    }
+
+    pub fn series_colored(
+        mut self,
+        data_key: impl Into<String>,
+        label: impl Into<String>,
+        color: impl Into<String>,
+    ) -> Self {
+        let entry = json!({
+            "dataKey": data_key.into(),
+            "label": label.into(),
+            "color": color.into(),
+        });
+        self.push_series(entry);
+        self
+    }
+
+    fn push_series(&mut self, entry: Value) {
+        match self.opts.get_mut("series") {
+            Some(Value::Array(arr)) => arr.push(entry),
+            _ => {
+                self.opts.insert("series".into(), Value::Array(vec![entry]));
+            }
         }
     }
 
@@ -173,12 +239,26 @@ impl ChartBuilder {
         mut self,
         f: impl Fn(&Map<String, Value>) -> Value + Send + Sync + 'static,
     ) -> Self {
-        self.query_fn = Some(Arc::new(f));
+        self.query_fn = Some(Arc::new(move |params| {
+            let v = f(&params);
+            Box::pin(async move { v })
+        }));
         self
     }
 
-    pub fn params(mut self, params: impl IntoIterator<Item = FieldBuilder>) -> Self {
-        self.params = params.into_iter().collect();
+    pub fn query_async<Fut>(
+        mut self,
+        f: impl Fn(Map<String, Value>) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Value> + Send + 'static,
+    {
+        self.query_fn = Some(Arc::new(move |params| Box::pin(f(params))));
+        self
+    }
+
+    pub fn params(mut self, params: impl IntoIterator<Item = impl Into<FieldBuilder>>) -> Self {
+        self.params = params.into_iter().map(Into::into).collect();
         self
     }
 
@@ -195,6 +275,14 @@ impl ChartBuilder {
 
 impl IntoNode for ChartBuilder {
     fn into_node(self) -> Node {
+        if self.included
+            && let Some(ref reg) = self.registry
+        {
+            reg.charts
+                .write()
+                .expect("charts lock")
+                .insert(self.name.clone(), self.clone());
+        }
         let mut opts = self.opts;
         if self.query_fn.is_some() {
             opts.insert("source".into(), Value::String(self.name.clone()));
@@ -297,6 +385,7 @@ pub struct LiveRegion {
     pub depends_on: Vec<String>,
     pub render_fn: Option<LiveRegionRenderFn>,
     included: bool,
+    pub(crate) registry: Option<Registry>,
 }
 
 impl std::fmt::Debug for LiveRegion {
@@ -315,6 +404,7 @@ impl LiveRegion {
             depends_on: Vec::new(),
             render_fn: None,
             included: true,
+            registry: None,
         }
     }
 
@@ -348,21 +438,42 @@ impl LiveRegion {
     }
 
     pub fn materialize_with_record(self, record: &Map<String, Value>) -> Node {
-        let mut initial_deps = Map::new();
+        if self.included
+            && let Some(ref reg) = self.registry
+        {
+            reg.live_regions
+                .write()
+                .expect("live_regions lock")
+                .insert(self.name.clone(), self.clone());
+        }
+        let lr_snapshot = self.clone();
+        let mut render_deps = Map::new();
+        let mut initial_deps_wire = Map::new();
         for dep in &self.depends_on {
             if let Some(v) = record.get(dep) {
-                initial_deps.insert(dep.clone(), v.clone());
+                render_deps.insert(dep.clone(), v.clone());
+                let as_str = match v {
+                    Value::String(s) => s.clone(),
+                    Value::Null => String::new(),
+                    other => other.to_string(),
+                };
+                initial_deps_wire.insert(dep.clone(), Value::String(as_str));
             }
         }
-        let initial = self.render_nodes(&initial_deps);
+        let initial = self.render_nodes(&render_deps);
         let mut opts = Map::new();
         opts.insert(
             "dependsOn".into(),
             Value::Array(self.depends_on.into_iter().map(Value::String).collect()),
         );
-        opts.insert("initialDeps".into(), Value::Object(initial_deps));
+        opts.insert("initialDeps".into(), Value::Object(initial_deps_wire));
         opts.insert("initial".into(), Value::Array(initial));
-        Node::with_parts("liveRegion", opts, Some(self.name), Map::new()).when(self.included)
+        let mut node =
+            Node::with_parts("liveRegion", opts, Some(self.name), Map::new()).when(self.included);
+        if node.is_included() {
+            node.attached_live_regions.push(lr_snapshot);
+        }
+        node
     }
 }
 

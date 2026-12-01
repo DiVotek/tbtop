@@ -6,9 +6,11 @@
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
-use crate::dsl::{Effects, FormSubmitCtx, IntoNode, Node, Rule, S, SectionOpts};
+use crate::dsl::{Color, Effects, FormSubmitCtx, IntoNode, Node, Rule, S, SectionOpts};
+use crate::error::AdminError;
 use crate::server::Page;
 
 pub type AuthSubmitHandler = Arc<dyn Fn(FormSubmitCtx) -> Effects + Send + Sync>;
@@ -40,6 +42,7 @@ impl LoginPage {
     }
 }
 
+#[async_trait]
 impl Page for LoginPage {
     fn path(&self) -> &str {
         &self.path
@@ -61,19 +64,19 @@ impl Page for LoginPage {
         true
     }
 
-    fn structure(&self, s: &S) -> Node {
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let mut actions = vec![
             s.action("submit")
                 .label("Sign in")
-                .color("primary")
+                .color(Color::Primary)
                 .submit(),
         ];
         if let Some(ref url) = self.forgot_password_url {
             actions.push(s.action("forgot").label("Forgot password?").url(url).link());
         }
         let handler = Arc::clone(&self.on_submit);
-        let form = s.register_form(
-            s.form(
+        let form = s
+            .form(
                 "login",
                 (
                     s.text("email")
@@ -86,11 +89,10 @@ impl Page for LoginPage {
                 ),
             )
             .guard_unsaved(false)
-            .record_json(json!({ "email": "", "password": "", "remember": false }))
-            .on_submit(move |ctx| handler(ctx)),
-        );
+            .record(json!({ "email": "", "password": "", "remember": false }))
+            .on_submit(move |ctx| handler(ctx));
 
-        s.stack((s.display_text("Sign in").variant("heading"), form))
+        Ok(s.stack((s.heading("Sign in"), form)))
     }
 }
 
@@ -116,6 +118,7 @@ impl ForgotPasswordPage {
     }
 }
 
+#[async_trait]
 impl Page for ForgotPasswordPage {
     fn path(&self) -> &str {
         &self.path
@@ -137,19 +140,19 @@ impl Page for ForgotPasswordPage {
         true
     }
 
-    fn structure(&self, s: &S) -> Node {
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let mut actions = vec![
             s.action("submit")
                 .label("Send reset link")
-                .color("primary")
+                .color(Color::Primary)
                 .submit(),
         ];
         if let Some(ref url) = self.login_url {
             actions.push(s.action("back").label("Back to sign in").url(url).link());
         }
         let handler = Arc::clone(&self.on_submit);
-        let form = s.register_form(
-            s.form(
+        let form = s
+            .form(
                 "forgotPassword",
                 (
                     s.text("email")
@@ -160,11 +163,10 @@ impl Page for ForgotPasswordPage {
                 ),
             )
             .guard_unsaved(false)
-            .record_json(json!({ "email": "" }))
-            .on_submit(move |ctx| handler(ctx)),
-        );
+            .record(json!({ "email": "" }))
+            .on_submit(move |ctx| handler(ctx));
 
-        s.stack((s.display_text("Forgot password").variant("heading"), form))
+        Ok(s.stack((s.heading("Forgot password"), form)))
     }
 }
 
@@ -183,6 +185,7 @@ impl ResetPasswordPage {
     }
 }
 
+#[async_trait]
 impl Page for ResetPasswordPage {
     fn path(&self) -> &str {
         &self.path
@@ -204,11 +207,11 @@ impl Page for ResetPasswordPage {
         true
     }
 
-    fn structure(&self, s: &S) -> Node {
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let token = s.ctx.param("token").unwrap_or("").to_string();
         let handler = Arc::clone(&self.on_submit);
-        let form = s.register_form(
-            s.form(
+        let form = s
+            .form(
                 "resetPassword",
                 (
                     s.text("email")
@@ -218,28 +221,27 @@ impl Page for ResetPasswordPage {
                     s.password("password")
                         .label("New password")
                         .required()
-                        .rules([Rule::Min(8.0)]),
+                        .rules([Rule::min(8), Rule::Confirmed]),
                     s.password("password_confirmation")
                         .label("Confirm password")
                         .required(),
                     s.actions_row([s
                         .action("submit")
                         .label("Reset password")
-                        .color("primary")
+                        .color(Color::Primary)
                         .submit()]),
                 ),
             )
             .guard_unsaved(false)
-            .record_json(json!({
+            .record(json!({
                 "token": token,
                 "email": "",
                 "password": "",
                 "password_confirmation": "",
             }))
-            .on_submit(move |ctx| handler(ctx)),
-        );
+            .on_submit(move |ctx| handler(ctx));
 
-        s.stack((s.display_text("Reset password").variant("heading"), form))
+        Ok(s.stack((s.heading("Reset password"), form)))
     }
 }
 
@@ -258,6 +260,7 @@ impl EmailVerificationPage {
     }
 }
 
+#[async_trait]
 impl Page for EmailVerificationPage {
     fn path(&self) -> &str {
         &self.path
@@ -275,28 +278,26 @@ impl Page for EmailVerificationPage {
         false
     }
 
-    fn structure(&self, s: &S) -> Node {
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let handler = Arc::clone(&self.on_resend);
-        let form = s.register_form(
-            s.form(
+        let form = s
+            .form(
                 "resendVerification",
                 s.actions_row([s
                     .action("resend")
                     .label("Resend verification email")
-                    .color("primary")
+                    .color(Color::Primary)
                     .submit()]),
             )
             .guard_unsaved(false)
-            .on_submit(move |ctx| handler(ctx)),
-        );
+            .on_submit(move |ctx| handler(ctx));
 
-        s.stack((
-            s.display_text("Verify your email address")
-                .variant("heading"),
+        Ok(s.stack((
+            s.heading("Verify your email address"),
             s.display_text("Please check your inbox for a verification link before continuing.")
                 .variant("muted"),
             form,
-        ))
+        )))
     }
 }
 
@@ -315,6 +316,7 @@ impl TwoFactorChallengePage {
     }
 }
 
+#[async_trait]
 impl Page for TwoFactorChallengePage {
     fn path(&self) -> &str {
         &self.path
@@ -336,10 +338,10 @@ impl Page for TwoFactorChallengePage {
         true
     }
 
-    fn structure(&self, s: &S) -> Node {
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let handler = Arc::clone(&self.on_verify);
-        let form = s.register_form(
-            s.form(
+        let form = s
+            .form(
                 "twoFactorChallenge",
                 (
                     s.otp("code").label("Authentication code").length(6),
@@ -348,19 +350,18 @@ impl Page for TwoFactorChallengePage {
                         .helper_text(
                             "Enter one of your emergency recovery codes if you lost your device.",
                         ),
-                    s.actions_row([s.action("verify").label("Verify").color("primary").submit()]),
+                    s.actions_row([s
+                        .action("verify")
+                        .label("Verify")
+                        .color(Color::Primary)
+                        .submit()]),
                 ),
             )
             .guard_unsaved(false)
-            .record_json(json!({ "code": "", "recovery_code": "" }))
-            .on_submit(move |ctx| handler(ctx)),
-        );
+            .record(json!({ "code": "", "recovery_code": "" }))
+            .on_submit(move |ctx| handler(ctx));
 
-        s.stack((
-            s.display_text("Two-factor authentication")
-                .variant("heading"),
-            form,
-        ))
+        Ok(s.stack((s.heading("Two-factor authentication"), form)))
     }
 }
 
@@ -391,6 +392,7 @@ impl ProfilePage {
     }
 }
 
+#[async_trait]
 impl Page for ProfilePage {
     fn path(&self) -> &str {
         &self.path
@@ -404,7 +406,7 @@ impl Page for ProfilePage {
         false
     }
 
-    fn structure(&self, s: &S) -> Node {
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let mut record = Map::new();
         if let Some(ref user) = s.ctx.user {
             record.insert("name".into(), Value::String(user.name.clone()));
@@ -415,8 +417,8 @@ impl Page for ProfilePage {
         }
 
         let profile_handler = Arc::clone(&self.on_update_profile);
-        let profile_form = s.register_form(
-            s.form(
+        let profile_form = s
+            .form(
                 "profile",
                 (
                     s.text("name").label("Name").required(),
@@ -427,23 +429,22 @@ impl Page for ProfilePage {
                     s.actions_row([s
                         .action("saveProfile")
                         .label("Save profile")
-                        .color("primary")
+                        .color(Color::Primary)
                         .submit()]),
                 ),
             )
             .record(record)
-            .on_submit(move |ctx| profile_handler(ctx)),
-        );
+            .on_submit(move |ctx| profile_handler(ctx));
 
         let mut children: Vec<Node> = vec![
-            s.display_text("Profile").variant("heading").into_node(),
+            s.heading("Profile").into_node(),
             s.section(SectionOpts::new().title("Account"), profile_form),
         ];
 
         if let Some(ref pw_handler) = self.on_update_password {
             let pw_handler = Arc::clone(pw_handler);
-            let pw_form = s.register_form(
-                s.form(
+            let pw_form = s
+                .form(
                     "password",
                     (
                         s.password("current_password")
@@ -452,28 +453,27 @@ impl Page for ProfilePage {
                         s.password("password")
                             .label("New password")
                             .required()
-                            .rules([Rule::Min(8.0)]),
+                            .rules([Rule::min(8), Rule::Confirmed]),
                         s.password("password_confirmation")
                             .label("Confirm password")
                             .required(),
                         s.actions_row([s
                             .action("savePassword")
                             .label("Update password")
-                            .color("primary")
+                            .color(Color::Primary)
                             .submit()]),
                     ),
                 )
                 .guard_unsaved(false)
-                .record_json(json!({
+                .record(json!({
                     "current_password": "",
                     "password": "",
                     "password_confirmation": "",
                 }))
-                .on_submit(move |ctx| pw_handler(ctx)),
-            );
+                .on_submit(move |ctx| pw_handler(ctx));
             children.push(s.section(SectionOpts::new().title("Password"), pw_form));
         }
 
-        s.stack(children)
+        Ok(s.stack(children))
     }
 }

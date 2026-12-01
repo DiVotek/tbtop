@@ -4,30 +4,165 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::dsl::rules::{bare_pattern, parse_csv, parse_rule_pair};
+use crate::server::{Clause, QueryDriver, TableQuery};
 
 /// Validation error bag keyed by field path (matching Laravel's 422 format).
 pub type ValidationErrors = HashMap<String, Vec<String>>;
 
-/// Validates `data` against `(field_path, rules)` entries (supporting `repeater.*.field` wildcards).
+/// Trims string values and converts empty strings to `Value::Null` (Laravel `TrimStrings` + `ConvertEmptyStringsToNull`).
+fn normalize_value(v: &Value) -> Value {
+    match v {
+        Value::String(s) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                Value::Null
+            } else {
+                Value::String(trimmed.to_string())
+            }
+        }
+        Value::Array(arr) => Value::Array(arr.iter().map(normalize_value).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, val)| (k.clone(), normalize_value(val)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+fn normalize_map(data: &Map<String, Value>) -> Map<String, Value> {
+    data.iter()
+        .map(|(k, v)| (k.clone(), normalize_value(v)))
+        .collect()
+}
+
+/// Recursively expands arbitrary-depth `.*.` wildcard paths (`a.*.b.*.c`).
+fn expand_wildcard_paths(data: &Map<String, Value>, path: &str) -> Vec<String> {
+    let Some((prefix, rest)) = path.split_once(".*.") else {
+        return vec![path.to_string()];
+    };
+    let Some(Value::Array(items)) = lookup_path(data, prefix) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for idx in 0..items.len() {
+        let next_path = format!("{prefix}.{idx}.{rest}");
+        out.extend(expand_wildcard_paths(data, &next_path));
+    }
+    out
+}
+
+/// Validates `data` against `(field_path, rules)` entries (supporting arbitrary-depth `a.*.b.*.c` wildcards).
 pub fn validate(
     data: &Map<String, Value>,
     entries: &[(String, Vec<String>)],
 ) -> Result<(), ValidationErrors> {
+    let normalized = normalize_map(data);
     let mut errors: ValidationErrors = HashMap::new();
 
     for (path, rules) in entries {
-        if path.contains(".*.") {
-            let (prefix, rest) = path.split_once(".*.").expect("wildcard split");
-            if let Some(Value::Array(items)) = lookup_path(data, prefix) {
-                for (idx, item) in items.iter().enumerate() {
-                    let concrete_path = format!("{prefix}.{idx}.{rest}");
-                    let val = item.as_object().and_then(|m| lookup_path(m, rest));
-                    validate_single(&concrete_path, val, rules, data, &mut errors);
+        for concrete_path in expand_wildcard_paths(&normalized, path) {
+            let val = lookup_path(&normalized, &concrete_path);
+            validate_single(&concrete_path, val, rules, &normalized, &mut errors);
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// Async validator that runs all synchronous rules plus `unique:<table>,<col>[,<ignore>]` and `exists:<table>,<col>` against `driver`.
+pub async fn validate_with_driver(
+    data: &Map<String, Value>,
+    entries: &[(String, Vec<String>)],
+    driver: Option<&dyn QueryDriver>,
+) -> Result<(), ValidationErrors> {
+    let normalized = normalize_map(data);
+    let mut errors = match validate(&normalized, entries) {
+        Ok(()) => HashMap::new(),
+        Err(errs) => errs,
+    };
+
+    if let Some(drv) = driver {
+        for (path, rules) in entries {
+            for concrete_path in expand_wildcard_paths(&normalized, path) {
+                let val = lookup_path(&normalized, &concrete_path);
+                let Some(v) = val.filter(|v| !is_empty_value(Some(v))) else {
+                    continue;
+                };
+                for raw in rules {
+                    let (name, arg) = parse_rule_pair(raw);
+                    match name {
+                        "unique" => {
+                            let Some(arg) = arg else { continue };
+                            let parts: Vec<&str> = arg.split(',').map(str::trim).collect();
+                            if parts.len() < 2 {
+                                continue;
+                            }
+                            let table = parts[0];
+                            let col = parts[1];
+                            let ignore = parts.get(2).copied().filter(|s| !s.is_empty());
+                            let mut tq = TableQuery::default();
+                            tq.clauses.push(Clause::Eq {
+                                field: col.to_string(),
+                                value: v.clone(),
+                            });
+                            tq.per_page = 10;
+                            if let Ok(res) = drv.query(table, &tq).await {
+                                let duplicate = res.rows.iter().any(|row| {
+                                    if let Some(ign) = ignore {
+                                        let row_id = row
+                                            .get("id")
+                                            .map(|id| match id {
+                                                Value::String(s) => s.clone(),
+                                                other => other.to_string(),
+                                            })
+                                            .unwrap_or_default();
+                                        row_id != ign
+                                    } else {
+                                        true
+                                    }
+                                });
+                                if duplicate {
+                                    push_err(
+                                        &mut errors,
+                                        &concrete_path,
+                                        format!("The {concrete_path} has already been taken."),
+                                    );
+                                }
+                            }
+                        }
+                        "exists" => {
+                            let Some(arg) = arg else { continue };
+                            let parts: Vec<&str> = arg.split(',').map(str::trim).collect();
+                            if parts.len() < 2 {
+                                continue;
+                            }
+                            let table = parts[0];
+                            let col = parts[1];
+                            let mut tq = TableQuery::default();
+                            tq.clauses.push(Clause::Eq {
+                                field: col.to_string(),
+                                value: v.clone(),
+                            });
+                            tq.per_page = 1;
+                            if let Ok(res) = drv.query(table, &tq).await
+                                && res.rows.is_empty()
+                            {
+                                push_err(
+                                    &mut errors,
+                                    &concrete_path,
+                                    format!("The selected {concrete_path} is invalid."),
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
                 }
             }
-        } else {
-            let val = lookup_path(data, path);
-            validate_single(path, val, rules, data, &mut errors);
         }
     }
 
@@ -490,7 +625,75 @@ fn validate_single(
                     );
                 }
             }
+            "date" => {
+                let s = value_as_string(v).unwrap_or_default();
+                if parse_iso_date(&s).is_none() {
+                    push_err(
+                        errors,
+                        field,
+                        format!("The {field} field must be a valid date."),
+                    );
+                }
+            }
+            "after" => {
+                if let Some(target) = param {
+                    let s = value_as_string(v).unwrap_or_default();
+                    let rhs_str = lookup_path(all, target)
+                        .and_then(value_as_string)
+                        .unwrap_or_else(|| target.to_string());
+                    match (parse_iso_date(&s), parse_iso_date(&rhs_str)) {
+                        (Some(lhs), Some(rhs)) if lhs > rhs => {}
+                        _ => push_err(
+                            errors,
+                            field,
+                            format!("The {field} field must be a date after {target}."),
+                        ),
+                    }
+                }
+            }
+            "before" => {
+                if let Some(target) = param {
+                    let s = value_as_string(v).unwrap_or_default();
+                    let rhs_str = lookup_path(all, target)
+                        .and_then(value_as_string)
+                        .unwrap_or_else(|| target.to_string());
+                    match (parse_iso_date(&s), parse_iso_date(&rhs_str)) {
+                        (Some(lhs), Some(rhs)) if lhs < rhs => {}
+                        _ => push_err(
+                            errors,
+                            field,
+                            format!("The {field} field must be a date before {target}."),
+                        ),
+                    }
+                }
+            }
             _ => {}
         }
     }
+}
+
+fn parse_iso_date(raw: &str) -> Option<(i32, u32, u32)> {
+    let date_part = raw.trim().split(['T', ' ']).next()?;
+    let mut parts = date_part.split('-');
+    let y: i32 = parts.next()?.parse().ok()?;
+    let m: u32 = parts.next()?.parse().ok()?;
+    let d: u32 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let max_d = match m {
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 31,
+    };
+    if d > max_d {
+        return None;
+    }
+    Some((y, m, d))
 }

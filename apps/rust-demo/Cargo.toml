@@ -11,5 +11,6 @@ tbtop-admin = { path = "../../packages/rust" }
 laravel = { package = "laravel-rust", version = "0.1", default-features = false, features = ["inertia"] }
 async-trait = "0.1"
 rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

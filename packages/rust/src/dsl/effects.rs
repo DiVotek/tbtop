@@ -60,15 +60,27 @@ impl Effects {
         self
     }
 
-    pub fn refresh_table(mut self, table: impl Into<Option<String>>) -> Self {
+    pub fn refresh_table(mut self, table: impl Into<String>) -> Self {
         self.0.push(Effect::RefreshTable {
-            table: table.into(),
+            table: Some(table.into()),
         });
         self
     }
 
-    pub fn reset_form(mut self, form: impl Into<Option<String>>) -> Self {
-        self.0.push(Effect::ResetForm { form: form.into() });
+    pub fn refresh_all_tables(mut self) -> Self {
+        self.0.push(Effect::RefreshTable { table: None });
+        self
+    }
+
+    pub fn reset_form(mut self, form: impl Into<String>) -> Self {
+        self.0.push(Effect::ResetForm {
+            form: Some(form.into()),
+        });
+        self
+    }
+
+    pub fn reset_all_forms(mut self) -> Self {
+        self.0.push(Effect::ResetForm { form: None });
         self
     }
 
@@ -77,8 +89,13 @@ impl Effects {
         self
     }
 
-    pub fn set_form_data(mut self, data: Map<String, Value>) -> Self {
-        self.0.push(Effect::SetFormData { data });
+    /// Patches client form state with any serializable struct, `Map<String, Value>`, or `json!({...})`.
+    pub fn set_form_data(mut self, data: impl Serialize) -> Self {
+        let map = match serde_json::to_value(data) {
+            Ok(Value::Object(m)) => m,
+            _ => Map::new(),
+        };
+        self.0.push(Effect::SetFormData { data: map });
         self
     }
 

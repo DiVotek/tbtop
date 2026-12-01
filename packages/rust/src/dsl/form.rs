@@ -1,7 +1,12 @@
+use std::future::Future;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+
+use crate::error::AdminError;
 
 use super::action::ActionBuilder;
 use super::blocks::{
@@ -12,6 +17,7 @@ use super::context::AuthUser;
 use super::effects::Effects;
 use super::fields::FieldBuilder;
 use super::node::{IntoNode, Node};
+use super::s::Registry;
 use super::table::TableBuilder;
 use super::widgets::{ChartBuilder, ListBuilder, LiveRegion, Stat};
 
@@ -22,8 +28,15 @@ pub struct FormSubmitCtx {
     pub user: Option<AuthUser>,
 }
 
+impl FormSubmitCtx {
+    /// Deserializes the submitted form payload into a typed `serde` struct.
+    pub fn data_as<T: DeserializeOwned>(&self) -> Result<T, AdminError> {
+        Ok(serde_json::from_value(Value::Object(self.data.clone()))?)
+    }
+}
+
 pub type FormSubmitFn =
-    Arc<dyn Fn(FormSubmitCtx) -> BoxFuture<'static, Result<Effects, String>> + Send + Sync>;
+    Arc<dyn Fn(FormSubmitCtx) -> BoxFuture<'static, Result<Effects, AdminError>> + Send + Sync>;
 
 /// Any child inside a [`FormBuilder`], preserving field rules, disabledRanges, and live regions.
 #[derive(Clone)]
@@ -177,6 +190,7 @@ pub struct FormBuilder {
     pub submit_handler: Option<FormSubmitFn>,
     pub unsaved_guard: Option<bool>,
     included: bool,
+    pub(crate) registry: Option<Registry>,
 }
 
 impl std::fmt::Debug for FormBuilder {
@@ -197,6 +211,7 @@ impl FormBuilder {
             submit_handler: None,
             unsaved_guard: None,
             included: true,
+            registry: None,
         }
     }
 
@@ -206,16 +221,17 @@ impl FormBuilder {
         self
     }
 
-    pub fn record(mut self, record: Map<String, Value>) -> Self {
-        self.record = record;
-        self
-    }
-
-    pub fn record_json(mut self, value: Value) -> Self {
-        if let Value::Object(map) = value {
+    /// Sets initial form values from any `serde::Serialize` struct, `Map<String, Value>`, or `json!({...})`.
+    pub fn record(mut self, record: impl Serialize) -> Self {
+        if let Ok(Value::Object(map)) = serde_json::to_value(record) {
             self.record = map;
         }
         self
+    }
+
+    /// Backwards-compatible alias for [`FormBuilder::record`].
+    pub fn record_json(self, value: Value) -> Self {
+        self.record(value)
     }
 
     pub fn on_submit(
@@ -225,18 +241,23 @@ impl FormBuilder {
         let f = Arc::new(handler);
         self.on_submit_async(move |ctx| {
             let f = Arc::clone(&f);
-            Box::pin(async move { Ok(f(ctx)) })
+            async move { Ok(f(ctx)) }
         })
     }
 
-    pub fn on_submit_async(
+    /// Async form submit handler (no `Box::pin` required).
+    pub fn on_submit_async<Fut>(
         mut self,
-        handler: impl Fn(FormSubmitCtx) -> BoxFuture<'static, Result<Effects, String>>
-        + Send
-        + Sync
-        + 'static,
-    ) -> Self {
-        self.submit_handler = Some(Arc::new(handler));
+        handler: impl Fn(FormSubmitCtx) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
+        let h = Arc::new(handler);
+        self.submit_handler = Some(Arc::new(move |ctx| {
+            let h = Arc::clone(&h);
+            Box::pin(async move { h(ctx).await })
+        }));
         self
     }
 
@@ -259,13 +280,45 @@ impl FormBuilder {
         self
     }
 
-    /// Collects all validation rules across fields in this form (including nested repeaters).
+    /// Iterates all fields in this form, including fields nested inside `section`/`grid`/`stack`/`row`/`tabs`.
+    pub fn all_fields(&self) -> Vec<&FieldBuilder> {
+        let mut out = Vec::new();
+        for child in &self.children {
+            match child {
+                FormChild::Field(f) => out.push(f),
+                FormChild::Node(n) => {
+                    for f in &n.attached_fields {
+                        out.push(f);
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Iterates all live regions in this form, including those nested inside layout containers.
+    pub fn all_live_regions(&self) -> Vec<&LiveRegion> {
+        let mut out = Vec::new();
+        for child in &self.children {
+            match child {
+                FormChild::LiveRegion(r) => out.push(r),
+                FormChild::Node(n) => {
+                    for r in &n.attached_live_regions {
+                        out.push(r);
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Collects all validation rules across fields in this form (including nested layout containers and repeaters).
     pub fn collect_rules(&self) -> Map<String, Value> {
         let mut rules = Map::new();
-        for child in &self.children {
-            if let FormChild::Field(field) = child {
-                collect_field_rules("", field, &mut rules);
-            }
+        for field in self.all_fields() {
+            collect_field_rules("", field, &mut rules);
         }
         rules
     }
@@ -273,41 +326,30 @@ impl FormBuilder {
     /// Collects validation rules as a `Vec<(field_path, Vec<rule_string>)>`.
     pub fn field_rule_entries(&self) -> Vec<(String, Vec<String>)> {
         let mut out = Vec::new();
-        for child in &self.children {
-            if let FormChild::Field(field) = child {
-                collect_field_rule_entries("", field, &mut out);
-            }
+        for field in self.all_fields() {
+            collect_field_rule_entries("", field, &mut out);
         }
         out
     }
 
-    /// Finds a field builder by name (including inside repeaters).
+    /// Finds a field builder by name (including inside nested layout containers and repeaters).
     pub fn find_field(&self, name: &str) -> Option<&FieldBuilder> {
-        for child in &self.children {
-            if let FormChild::Field(f) = child {
-                if f.name == name {
-                    return Some(f);
-                }
-                for nested in &f.nested_fields {
-                    if nested.name == name {
-                        return Some(nested);
-                    }
+        for f in self.all_fields() {
+            if f.name == name {
+                return Some(f);
+            }
+            for nested in &f.nested_fields {
+                if nested.name == name {
+                    return Some(nested);
                 }
             }
         }
         None
     }
 
-    /// Finds a live region by name inside this form.
+    /// Finds a live region by name inside this form (including inside nested layout containers).
     pub fn find_live_region(&self, name: &str) -> Option<&LiveRegion> {
-        for child in &self.children {
-            if let FormChild::LiveRegion(r) = child
-                && r.name == name
-            {
-                return Some(r);
-            }
-        }
-        None
+        self.all_live_regions().into_iter().find(|r| r.name == name)
     }
 }
 
@@ -361,6 +403,32 @@ fn collect_field_rule_entries(
 
 impl IntoNode for FormBuilder {
     fn into_node(self) -> Node {
+        if self.included
+            && let Some(ref reg) = self.registry
+        {
+            for f in self.all_fields() {
+                reg.fields
+                    .write()
+                    .expect("fields lock")
+                    .insert(f.name.clone(), f.clone());
+                for nested in &f.nested_fields {
+                    reg.fields
+                        .write()
+                        .expect("fields lock")
+                        .insert(nested.name.clone(), nested.clone());
+                }
+            }
+            for r in self.all_live_regions() {
+                reg.live_regions
+                    .write()
+                    .expect("live_regions lock")
+                    .insert(r.name.clone(), r.clone());
+            }
+            reg.forms
+                .write()
+                .expect("forms lock")
+                .insert(self.name.clone(), self.clone());
+        }
         let mut opts = Map::new();
         opts.insert("name".into(), Value::String(self.name.clone()));
         let mut serialized_children = Vec::with_capacity(self.children.len());

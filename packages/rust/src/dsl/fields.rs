@@ -1,3 +1,5 @@
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use serde_json::{Map, Number, Value};
@@ -171,8 +173,8 @@ impl Embed {
         self
     }
 
-    pub fn fields(mut self, fields: impl IntoIterator<Item = FieldBuilder>) -> Self {
-        self.fields = fields.into_iter().collect();
+    pub fn fields(mut self, fields: impl IntoIterator<Item = impl Into<FieldBuilder>>) -> Self {
+        self.fields = fields.into_iter().map(Into::into).collect();
         self
     }
 
@@ -193,8 +195,18 @@ impl Embed {
     }
 }
 
-pub type OptionsQueryFn = Arc<dyn Fn(&str, &Map<String, Value>) -> Vec<FieldOption> + Send + Sync>;
-pub type CreatableFn = Arc<dyn Fn(&Map<String, Value>) -> Value + Send + Sync>;
+pub type OptionsQueryFn = Arc<
+    dyn Fn(String, Map<String, Value>) -> Pin<Box<dyn Future<Output = Vec<FieldOption>> + Send>>
+        + Send
+        + Sync,
+>;
+pub type OptionsLoadFn = Arc<
+    dyn Fn(Vec<Value>, Map<String, Value>) -> Pin<Box<dyn Future<Output = Vec<FieldOption>> + Send>>
+        + Send
+        + Sync,
+>;
+pub type CreatableFn =
+    Arc<dyn Fn(Map<String, Value>) -> Pin<Box<dyn Future<Output = Value> + Send>> + Send + Sync>;
 pub type DisabledRangesFn = Arc<dyn Fn(&Map<String, Value>) -> Vec<DisabledRange> + Send + Sync>;
 
 /// Fluent builder for all 26 wire field kinds, with Rust-idiomatic per-field validation rules.
@@ -209,6 +221,7 @@ pub struct FieldBuilder {
     crop_opts: Map<String, Value>,
     included: bool,
     pub options_query: Option<OptionsQueryFn>,
+    pub options_load: Option<OptionsLoadFn>,
     pub create_handler: Option<CreatableFn>,
     pub create_fields: Vec<FieldBuilder>,
     pub disabled_ranges_fn: Option<DisabledRangesFn>,
@@ -238,6 +251,7 @@ impl FieldBuilder {
             crop_opts: Map::new(),
             included: true,
             options_query: None,
+            options_load: None,
             create_handler: None,
             create_fields: Vec::new(),
             disabled_ranges_fn: None,
@@ -506,16 +520,78 @@ impl FieldBuilder {
         mut self,
         f: impl Fn(&str, &Map<String, Value>) -> Vec<FieldOption> + Send + Sync + 'static,
     ) -> Self {
-        self.options_query = Some(Arc::new(f));
+        let f = Arc::new(f);
+        self.options_query = Some(Arc::new(move |search, deps| {
+            let f = Arc::clone(&f);
+            Box::pin(async move { f(&search, &deps) })
+        }));
+        self
+    }
+
+    pub fn query_async<Fut>(
+        mut self,
+        f: impl Fn(String, Map<String, Value>) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Vec<FieldOption>> + Send + 'static,
+    {
+        let f = Arc::new(f);
+        self.options_query = Some(Arc::new(move |search, deps| {
+            let f = Arc::clone(&f);
+            Box::pin(async move { f(search, deps).await })
+        }));
+        self
+    }
+
+    /// Hydrates selected option label(s) from stored value(s) (`{ value }` / `{ values }` POST requests).
+    pub fn on_load(
+        mut self,
+        f: impl Fn(&[Value], &Map<String, Value>) -> Vec<FieldOption> + Send + Sync + 'static,
+    ) -> Self {
+        let f = Arc::new(f);
+        self.options_load = Some(Arc::new(move |vals, deps| {
+            let f = Arc::clone(&f);
+            Box::pin(async move { f(&vals, &deps) })
+        }));
+        self
+    }
+
+    pub fn on_load_async<Fut>(
+        mut self,
+        f: impl Fn(Vec<Value>, Map<String, Value>) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Vec<FieldOption>> + Send + 'static,
+    {
+        let f = Arc::new(f);
+        self.options_load = Some(Arc::new(move |vals, deps| {
+            let f = Arc::clone(&f);
+            Box::pin(async move { f(vals, deps).await })
+        }));
         self
     }
 
     pub fn creatable(
-        mut self,
-        fields: impl IntoIterator<Item = FieldBuilder>,
+        self,
+        fields: impl IntoIterator<Item = impl Into<FieldBuilder>>,
         handler: impl Fn(&Map<String, Value>) -> Value + Send + Sync + 'static,
     ) -> Self {
-        let collected: Vec<FieldBuilder> = fields.into_iter().collect();
+        let handler = Arc::new(handler);
+        self.creatable_async(fields, move |data| {
+            let h = Arc::clone(&handler);
+            async move { h(&data) }
+        })
+    }
+
+    pub fn creatable_async<Fut>(
+        mut self,
+        fields: impl IntoIterator<Item = impl Into<FieldBuilder>>,
+        handler: impl Fn(Map<String, Value>) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Value> + Send + 'static,
+    {
+        let collected: Vec<FieldBuilder> = fields.into_iter().map(Into::into).collect();
         for f in &collected {
             assert_ne!(
                 f.name, "deps",
@@ -529,7 +605,11 @@ impl FieldBuilder {
         );
         self.options.insert("create".into(), Value::Object(create));
         self.create_fields = collected;
-        self.create_handler = Some(Arc::new(handler));
+        let handler = Arc::new(handler);
+        self.create_handler = Some(Arc::new(move |data| {
+            let h = Arc::clone(&handler);
+            Box::pin(async move { h(data).await })
+        }));
         self
     }
 
@@ -554,8 +634,8 @@ impl FieldBuilder {
         self.set("summary", Value::String(field.into()))
     }
 
-    pub fn fields(mut self, fields: impl IntoIterator<Item = FieldBuilder>) -> Self {
-        let list: Vec<FieldBuilder> = fields.into_iter().collect();
+    pub fn fields(mut self, fields: impl IntoIterator<Item = impl Into<FieldBuilder>>) -> Self {
+        let list: Vec<FieldBuilder> = fields.into_iter().map(Into::into).collect();
         self.nested_fields = list.clone();
         self.options
             .insert("fields".into(), Value::Array(collect_children(list)));
@@ -609,6 +689,7 @@ impl FieldBuilder {
 
 impl IntoNode for FieldBuilder {
     fn into_node(mut self) -> Node {
+        let field_snapshot = self.clone();
         if !self.crop_opts.is_empty() {
             self.image_opts
                 .insert("crop".into(), Value::Object(self.crop_opts));
@@ -622,7 +703,12 @@ impl IntoNode for FieldBuilder {
             self.options
                 .insert("constraints".into(), Value::Object(constraints));
         }
-        Node::with_parts(self.kind, self.options, Some(self.name), self.meta).when(self.included)
+        let mut node = Node::with_parts(self.kind, self.options, Some(self.name), self.meta)
+            .when(self.included);
+        if node.is_included() {
+            node.attached_fields.push(field_snapshot);
+        }
+        node
     }
 }
 

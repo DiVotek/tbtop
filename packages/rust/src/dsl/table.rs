@@ -5,10 +5,12 @@ use serde_json::{Map, Number, Value};
 
 use super::action::ActionBuilder;
 use super::blocks::{BadgeSpec, TextBlock};
+use super::context::RenderContext;
 use super::effects::Effects;
 use super::fields::{FieldBuilder, FieldOption};
 use super::node::{IntoNode, Node, collect_children, icon_value};
 use super::rules::{IntoRuleStrings, append_rules, to_constraints};
+use super::s::Registry;
 
 pub type RowFn = Arc<dyn Fn(&Map<String, Value>) -> Value + Send + Sync>;
 pub type InlineSaveFn =
@@ -35,55 +37,57 @@ impl std::fmt::Debug for Summary {
 }
 
 impl Summary {
-    pub fn sum(label: impl Into<Option<String>>) -> Self {
+    pub fn sum() -> Self {
         Self {
             kind: "sum".into(),
-            label: label.into(),
+            label: None,
             custom_fn: None,
         }
     }
 
-    pub fn avg(label: impl Into<Option<String>>) -> Self {
+    pub fn avg() -> Self {
         Self {
             kind: "avg".into(),
-            label: label.into(),
+            label: None,
             custom_fn: None,
         }
     }
 
-    pub fn min(label: impl Into<Option<String>>) -> Self {
+    pub fn min() -> Self {
         Self {
             kind: "min".into(),
-            label: label.into(),
+            label: None,
             custom_fn: None,
         }
     }
 
-    pub fn max(label: impl Into<Option<String>>) -> Self {
+    pub fn max() -> Self {
         Self {
             kind: "max".into(),
-            label: label.into(),
+            label: None,
             custom_fn: None,
         }
     }
 
-    pub fn count(label: impl Into<Option<String>>) -> Self {
+    pub fn count() -> Self {
         Self {
             kind: "count".into(),
-            label: label.into(),
+            label: None,
             custom_fn: None,
         }
     }
 
-    pub fn using(
-        f: impl Fn(&[Map<String, Value>]) -> Value + Send + Sync + 'static,
-        label: impl Into<Option<String>>,
-    ) -> Self {
+    pub fn using(f: impl Fn(&[Map<String, Value>]) -> Value + Send + Sync + 'static) -> Self {
         Self {
             kind: "custom".into(),
-            label: label.into(),
+            label: None,
             custom_fn: Some(Arc::new(f)),
         }
+    }
+
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     pub fn to_value(&self) -> Value {
@@ -273,7 +277,9 @@ impl Column {
         if let Some(l) = label {
             m.insert("label".into(), Value::String(l.into()));
         }
-        m.insert("on".into(), Value::Bool(enabled));
+        if !enabled {
+            m.insert("on".into(), Value::Bool(false));
+        }
         self.export_opts = Some(m);
         self
     }
@@ -294,16 +300,20 @@ impl Column {
         self
     }
 
-    pub fn badge(mut self, entries: impl IntoIterator<Item = (String, BadgeSpec)>) -> Self {
+    pub fn badge(
+        mut self,
+        entries: impl IntoIterator<Item = (impl Into<String>, BadgeSpec)>,
+    ) -> Self {
         self.kind = Some("badge".into());
         let mut colors = Map::new();
         let mut labels = Map::new();
         for (k, spec) in entries {
+            let key = k.into();
             if let Some(c) = spec.color {
-                colors.insert(k.clone(), Value::String(c));
+                colors.insert(key.clone(), Value::String(c));
             }
             if let Some(l) = spec.label {
-                labels.insert(k, Value::String(l));
+                labels.insert(key, Value::String(l));
             }
         }
         let mut b = Map::new();
@@ -383,6 +393,21 @@ impl Column {
         self.on_save_fn = Some(Arc::new(move |id, val| {
             let f = Arc::clone(&f);
             Box::pin(async move { Ok(f(id, val)) })
+        }));
+        self
+    }
+
+    pub fn on_save_async<Fut>(
+        mut self,
+        f: impl Fn(Value, Value) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: std::future::Future<Output = Result<Option<Effects>, String>> + Send + 'static,
+    {
+        let f = Arc::new(f);
+        self.on_save_fn = Some(Arc::new(move |id, val| {
+            let f = Arc::clone(&f);
+            Box::pin(async move { f(id, val).await })
         }));
         self
     }
@@ -633,6 +658,8 @@ pub struct TableBuilder {
     pagination_simple: bool,
     filters_in: Option<String>,
     included: bool,
+    pub(crate) registry: Option<Registry>,
+    pub(crate) ctx: Option<RenderContext>,
 }
 
 impl std::fmt::Debug for TableBuilder {
@@ -664,6 +691,8 @@ impl TableBuilder {
             pagination_simple: false,
             filters_in: None,
             included: true,
+            registry: None,
+            ctx: None,
         }
     }
 
@@ -688,8 +717,8 @@ impl TableBuilder {
         self
     }
 
-    pub fn filters(mut self, filters: impl IntoIterator<Item = FieldBuilder>) -> Self {
-        self.filters = filters.into_iter().collect();
+    pub fn filters(mut self, filters: impl IntoIterator<Item = impl Into<FieldBuilder>>) -> Self {
+        self.filters = filters.into_iter().map(Into::into).collect();
         self
     }
 
@@ -747,12 +776,9 @@ impl TableBuilder {
     }
 
     pub fn header_actions(mut self, actions: impl IntoIterator<Item = ActionBuilder>) -> Self {
-        let list: Vec<ActionBuilder> = actions.into_iter().collect();
-        self.opts.insert(
-            "headerActions".into(),
-            Value::Array(collect_children(list.clone())),
-        );
-        self.header_actions = list;
+        self.opts
+            .insert("headerActions".into(), Value::Array(Vec::new()));
+        self.header_actions = actions.into_iter().collect();
         self
     }
 
@@ -771,7 +797,7 @@ impl TableBuilder {
         self
     }
 
-    pub fn default_sort(mut self, field: impl Into<String>, dir: &str) -> Self {
+    pub fn default_sort(mut self, field: impl Into<String>, dir: impl Into<String>) -> Self {
         let mut s = Map::new();
         s.insert("field".into(), Value::String(field.into()));
         s.insert("dir".into(), Value::String(dir.into()));
@@ -810,22 +836,16 @@ impl TableBuilder {
     }
 
     pub fn row_actions(mut self, actions: impl IntoIterator<Item = ActionBuilder>) -> Self {
-        let list: Vec<ActionBuilder> = actions.into_iter().collect();
-        self.opts.insert(
-            "rowActions".into(),
-            Value::Array(collect_children(list.clone())),
-        );
-        self.row_actions = list;
+        self.opts
+            .insert("rowActions".into(), Value::Array(Vec::new()));
+        self.row_actions = actions.into_iter().collect();
         self
     }
 
     pub fn bulk_actions(mut self, actions: impl IntoIterator<Item = ActionBuilder>) -> Self {
-        let list: Vec<ActionBuilder> = actions.into_iter().collect();
-        self.opts.insert(
-            "bulkActions".into(),
-            Value::Array(collect_children(list.clone())),
-        );
-        self.bulk_actions = list;
+        self.opts
+            .insert("bulkActions".into(), Value::Array(Vec::new()));
+        self.bulk_actions = actions.into_iter().collect();
         self
     }
 
@@ -858,8 +878,87 @@ impl TableBuilder {
 }
 
 impl IntoNode for TableBuilder {
-    fn into_node(self) -> Node {
+    fn into_node(mut self) -> Node {
+        let filter_actions = |actions: Vec<ActionBuilder>,
+                              ctx: &Option<RenderContext>,
+                              reg: &Option<Registry>|
+         -> Vec<ActionBuilder> {
+            actions
+                .into_iter()
+                .filter(|a| {
+                    if let (Some((ability, args)), Some(c)) = (&a.ability, ctx) {
+                        c.allows(ability, args)
+                    } else {
+                        true
+                    }
+                })
+                .map(|mut a| {
+                    if a.registry.is_none() {
+                        a.registry = reg.clone();
+                    }
+                    if a.ctx.is_none() {
+                        a.ctx = ctx.clone();
+                    }
+                    a
+                })
+                .collect()
+        };
+
+        self.header_actions = filter_actions(self.header_actions, &self.ctx, &self.registry);
+        self.row_actions = filter_actions(self.row_actions, &self.ctx, &self.registry);
+        self.bulk_actions = filter_actions(self.bulk_actions, &self.ctx, &self.registry);
+
+        if self.included
+            && let Some(ref reg) = self.registry
+        {
+            for f in &self.filters {
+                reg.fields
+                    .write()
+                    .expect("fields lock")
+                    .insert(f.name.clone(), f.clone());
+            }
+            for a in self
+                .header_actions
+                .iter()
+                .chain(self.row_actions.iter())
+                .chain(self.bulk_actions.iter())
+            {
+                reg.actions
+                    .write()
+                    .expect("actions lock")
+                    .insert(a.name.clone(), a.clone());
+            }
+            reg.tables
+                .write()
+                .expect("tables lock")
+                .insert(self.name.clone(), self.clone());
+        }
+
         let mut opts = self.opts;
+        if opts.contains_key("headerActions") {
+            let arr = collect_children(self.header_actions);
+            if arr.is_empty() {
+                opts.shift_remove("headerActions");
+            } else {
+                opts.insert("headerActions".into(), Value::Array(arr));
+            }
+        }
+        if opts.contains_key("rowActions") {
+            let arr = collect_children(self.row_actions);
+            if arr.is_empty() {
+                opts.shift_remove("rowActions");
+            } else {
+                opts.insert("rowActions".into(), Value::Array(arr));
+            }
+        }
+        if opts.contains_key("bulkActions") {
+            let arr = collect_children(self.bulk_actions);
+            if arr.is_empty() {
+                opts.shift_remove("bulkActions");
+            } else {
+                opts.insert("bulkActions".into(), Value::Array(arr));
+            }
+        }
         if !self.filters.is_empty() {
             opts.insert(
                 "filters".into(),

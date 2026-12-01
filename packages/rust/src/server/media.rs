@@ -86,6 +86,22 @@ pub trait MediaLibrary: Send + Sync {
         folder_id: Option<i64>,
     ) -> MediaItem;
     async fn update_item(&self, id: i64, patch: &Map<String, Value>) -> Option<MediaItem>;
+    async fn replace_item(
+        &self,
+        id: i64,
+        name: String,
+        mime: String,
+        bytes: Vec<u8>,
+    ) -> Option<MediaItem> {
+        let mut patch = Map::new();
+        patch.insert("name".into(), Value::String(name));
+        let _ = (mime, bytes);
+        self.update_item(id, &patch).await
+    }
+    async fn store_bytes(&self, _id: i64, _bytes: Vec<u8>) {}
+    async fn get_bytes(&self, _id: i64) -> Option<Vec<u8>> {
+        None
+    }
     async fn delete_item(&self, id: i64) -> bool;
 
     async fn list_folders(&self, parent_id: Option<i64>) -> Vec<MediaFolder>;
@@ -100,6 +116,7 @@ pub struct InMemoryMediaLibrary {
     next_id: AtomicI64,
     next_folder_id: AtomicI64,
     items: RwLock<Vec<MediaItem>>,
+    bytes: RwLock<HashMap<i64, Vec<u8>>>,
     folders: RwLock<Vec<MediaFolder>>,
 }
 
@@ -109,6 +126,7 @@ impl InMemoryMediaLibrary {
             next_id: AtomicI64::new(1),
             next_folder_id: AtomicI64::new(1),
             items: RwLock::new(Vec::new()),
+            bytes: RwLock::new(HashMap::new()),
             folders: RwLock::new(Vec::new()),
         }
     }
@@ -227,7 +245,43 @@ impl MediaLibrary for InMemoryMediaLibrary {
         Some(item.clone())
     }
 
+    async fn replace_item(
+        &self,
+        id: i64,
+        name: String,
+        mime: String,
+        bytes: Vec<u8>,
+    ) -> Option<MediaItem> {
+        let size = bytes.len() as u64;
+        self.bytes
+            .write()
+            .expect("media bytes lock")
+            .insert(id, bytes);
+        let mut guard = self.items.write().expect("media items lock");
+        let item = guard.iter_mut().find(|m| m.id == id)?;
+        item.name = name;
+        item.mime = mime;
+        item.size = size;
+        Some(item.clone())
+    }
+
+    async fn store_bytes(&self, id: i64, bytes: Vec<u8>) {
+        self.bytes
+            .write()
+            .expect("media bytes lock")
+            .insert(id, bytes);
+    }
+
+    async fn get_bytes(&self, id: i64) -> Option<Vec<u8>> {
+        self.bytes
+            .read()
+            .expect("media bytes lock")
+            .get(&id)
+            .cloned()
+    }
+
     async fn delete_item(&self, id: i64) -> bool {
+        self.bytes.write().expect("media bytes lock").remove(&id);
         let mut guard = self.items.write().expect("media items lock");
         let before = guard.len();
         guard.retain(|m| m.id != id);

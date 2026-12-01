@@ -6,8 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::dsl::{AuthUser, Node, RenderContext, S};
+use crate::error::AdminError;
 
 /// A single admin page authored in the Tabletop Rust DSL.
+#[async_trait]
 pub trait Page: Send + Sync {
     /// Route slug under the panel prefix (e.g. `""` for dashboard, `"posts"` for `/admin/posts`).
     fn path(&self) -> &str;
@@ -56,7 +58,7 @@ pub trait Page: Send + Sync {
     }
 
     /// Builds the page's StructureNode tree using `s`.
-    fn structure(&self, s: &S) -> Node;
+    async fn structure(&self, s: &S) -> Result<Node, AdminError>;
 }
 
 /// Panel branding configuration.
@@ -417,23 +419,72 @@ impl PanelConfig {
     }
 }
 
-/// Notification record shown in the header bell.
+/// Notification record shown in the header bell (matches PHP `NotificationProjection`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Notification {
     pub id: String,
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub actions: Vec<Value>,
     pub level: String,
     pub read: bool,
+    #[serde(rename = "readAt", default)]
+    pub read_at: Option<String>,
     #[serde(rename = "createdAt")]
     pub created_at: String,
+}
+
+impl Notification {
+    pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            title: title.into(),
+            body: None,
+            icon: None,
+            color: Some("info".into()),
+            actions: Vec::new(),
+            level: "info".into(),
+            read: false,
+            read_at: None,
+            created_at: "2026-12-01T00:00:00Z".into(),
+        }
+    }
+
+    pub fn body(mut self, body: impl Into<String>) -> Self {
+        self.body = Some(body.into());
+        self
+    }
+
+    pub fn color(mut self, color: impl Into<String>) -> Self {
+        let c = color.into();
+        self.level = c.clone();
+        self.color = Some(c);
+        self
+    }
+
+    pub fn icon(mut self, icon: impl Into<String>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    pub fn created_at(mut self, ts: impl Into<String>) -> Self {
+        self.created_at = ts.into();
+        self
+    }
 }
 
 #[async_trait]
 pub trait NotificationStore: Send + Sync {
     async fn list(&self, user: Option<&AuthUser>) -> Vec<Notification>;
     async fn mark_read(&self, user: Option<&AuthUser>, id: Option<&str>);
+    async fn delete(&self, _user: Option<&AuthUser>, _id: &str) {}
+    async fn clear(&self, _user: Option<&AuthUser>) {}
 }
 
 #[derive(Debug, Clone, Default)]
@@ -465,8 +516,22 @@ impl NotificationStore for InMemoryNotificationStore {
         for item in guard.iter_mut() {
             if id.is_none() || id == Some(item.id.as_str()) {
                 item.read = true;
+                if item.read_at.is_none() {
+                    item.read_at = Some("2026-12-01T00:00:00Z".into());
+                }
             }
         }
+    }
+
+    async fn delete(&self, _user: Option<&AuthUser>, id: &str) {
+        self.items
+            .write()
+            .expect("notifications lock")
+            .retain(|n| n.id != id);
+    }
+
+    async fn clear(&self, _user: Option<&AuthUser>) {
+        self.items.write().expect("notifications lock").clear();
     }
 }
 

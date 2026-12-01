@@ -1,9 +1,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::fields::FieldBuilder;
+use super::widgets::LiveRegion;
+
 /// The wire node described by `packages/contracts/structure.schema.json`
 /// and interpreted by `@tbtop/inertia-admin`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Node {
     pub kind: String,
     pub options: Map<String, Value>,
@@ -12,6 +15,22 @@ pub struct Node {
     pub name: Option<String>,
     #[serde(skip)]
     included: bool,
+    /// Fields carried inside this node (or nested layout containers) for recursive form validation & endpoints.
+    #[serde(skip)]
+    pub(crate) attached_fields: Vec<FieldBuilder>,
+    /// Live regions carried inside this node (or nested layout containers) for recursive form materialization.
+    #[serde(skip)]
+    pub(crate) attached_live_regions: Vec<LiveRegion>,
+}
+
+impl PartialEq for Node {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind
+            && self.options == other.options
+            && self.meta == other.meta
+            && self.name == other.name
+            && self.included == other.included
+    }
 }
 
 impl Node {
@@ -23,6 +42,8 @@ impl Node {
             meta: Map::new(),
             name: None,
             included: true,
+            attached_fields: Vec::new(),
+            attached_live_regions: Vec::new(),
         }
     }
 
@@ -39,6 +60,21 @@ impl Node {
             meta,
             name,
             included: true,
+            attached_fields: Vec::new(),
+            attached_live_regions: Vec::new(),
+        }
+    }
+
+    /// Propagates attached fields and live regions from child nodes up to a container node.
+    pub(crate) fn absorb_attachments(&mut self, children: &[Node]) {
+        for child in children {
+            if !child.is_included() {
+                continue;
+            }
+            self.attached_fields
+                .extend(child.attached_fields.iter().cloned());
+            self.attached_live_regions
+                .extend(child.attached_live_regions.iter().cloned());
         }
     }
 

@@ -1,15 +1,60 @@
 use std::sync::Arc;
 
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use tbtop_admin::{
-    BadgeSpec, Breakpoints, Column, Cond, Effects, Embed, FieldOption, FormChild, ListItem, Node,
-    Page, Rule, S, SectionOpts, Summary, Tab,
+    AdminError, BadgeSpec, Breakpoints, Color, Column, Cond, DeltaDirection, Effects, Embed,
+    FieldOption, FormChild, ListItem, Node, Page, Rule, S, SectionOpts, SortDir, Summary, Tab,
+    async_trait, fields,
 };
 
 use crate::db::{BlogStore, lexical_doc};
 
-/// Shared blog article fields (mirrors PHP `PostFormFields`), kept as direct
-/// `FormChild` entries so server validation, creatable selects, and live regions all resolve.
+#[derive(Debug, Deserialize)]
+struct PostRow {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    intro: String,
+    #[serde(default)]
+    slug: String,
+    #[serde(default = "default_draft")]
+    status: String,
+    #[serde(default)]
+    published: bool,
+    published_at: Option<String>,
+    #[serde(default)]
+    views: i64,
+    #[serde(default)]
+    amount: i64,
+    #[serde(default = "default_unassigned")]
+    author: String,
+    body: Option<Value>,
+}
+
+fn default_draft() -> String {
+    "draft".into()
+}
+
+fn default_unassigned() -> String {
+    "Unassigned".into()
+}
+
+#[derive(Debug, Deserialize)]
+struct RowId {
+    id: i64,
+}
+
+#[derive(Debug, Serialize)]
+struct UnpublishPatch {
+    status: &'static str,
+    published: bool,
+    published_at: Option<String>,
+}
+
+/// Shared blog article fields (mirrors PHP `PostFormFields`).
+/// Uses nested `s.section(...)` inside `s.form(...)` — fields, validation rules,
+/// creatable selects, and live regions are collected recursively automatically.
 fn post_form_fields(s: &S, store: &Arc<BlogStore>) -> Vec<FormChild> {
     let author_options: Vec<FieldOption> = store
         .list_authors()
@@ -19,88 +64,97 @@ fn post_form_fields(s: &S, store: &Arc<BlogStore>) -> Vec<FormChild> {
     let store_for_author = Arc::clone(store);
 
     tbtop_admin::form_children![
-        s.display_text("Post").variant("heading"),
-        s.text("title")
-            .label("Title")
-            .required()
-            .rules([Rule::Min(3.0), Rule::Max(200.0)]),
-        s.text("intro").label("Intro"),
-        s.slug("slug")
-            .label("Slug")
-            .from_field("title")
-            .required()
-            .rules([Rule::Max(200.0), Rule::Regex("/^[a-z0-9-]+$/".into())])
-            .helper_text("Auto-generated from the title. Lowercase letters and hyphens only.")
-            .tooltip("Appears in the post URL, e.g. /posts/my-post-slug."),
-        s.richtext("body")
-            .label("Body")
-            .placeholder("Write your article...")
-            .embeds([Embed::make("callout")
-                .label("Callout")
-                .icon("info")
-                .summary("title")
-                .fields([
-                    s.text("title").label("Title").required(),
-                    s.textarea("text").label("Text"),
-                ])]),
-        s.display_divider(),
-        s.display_text("Publishing").variant("heading"),
-        s.select("status")
-            .label("Status")
-            .default_value("draft")
-            .options([
-                FieldOption::new("draft", "Draft"),
-                FieldOption::new("published", "Published"),
-            ])
-            .rules([
-                Rule::Required,
-                Rule::In(vec!["draft".into(), "published".into()]),
-            ]),
-        s.boolean("published").label("Published"),
-        s.date("published_at")
-            .label("Published at")
-            .hidden_if(Cond::eq("published", false)),
-        s.number("views")
-            .label("Views")
-            .default_value(0)
-            .rules([Rule::Integer, Rule::Min(0.0)]),
-        s.select("author_id")
-            .label("Author")
-            .searchable()
-            .options(author_options)
-            .creatable([s.text("name").label("Name").required()], move |v| {
-                let name = v.get("name").and_then(Value::as_str).unwrap_or("Author");
-                let (id, label) = store_for_author.create_author(name);
-                json!({ "value": id.to_string(), "label": label })
-            }),
-        s.display_divider(),
-        s.display_text("Sections").variant("heading"),
-        s.repeater("sections")
-            .label("Article sections")
-            .max_items(10)
-            .rules([Rule::Array])
-            .fields([
-                s.text("heading").label("Heading").required(),
-                s.textarea("body").label("Body"),
-                s.select("type").label("Type").options([
-                    FieldOption::new("text", "Text"),
-                    FieldOption::new("link", "Link"),
-                ]),
-                s.text("url")
-                    .label("URL")
-                    .hidden_if(Cond::neq("type", "link")),
-            ]),
-        s.live_region("slugPreview")
-            .depends_on(["title"])
-            .render(|deps| {
-                let title = deps
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Untitled");
-                S::new()
-                    .display_text(format!("Live preview title: {title}"))
-                    .variant("muted")
-            }),
+        s.section(
+            SectionOpts::new().title("Post"),
+            (
+                s.text("title")
+                    .label("Title")
+                    .required()
+                    .rules([Rule::min(3), Rule::max(200)]),
+                s.text("intro").label("Intro"),
+                s.slug("slug")
+                    .label("Slug")
+                    .from_field("title")
+                    .required()
+                    .rules([Rule::max(200), Rule::regex(r"^[a-z0-9-]+$")])
+                    .helper_text(
+                        "Auto-generated from the title. Lowercase letters and hyphens only.",
+                    )
+                    .tooltip("Appears in the post URL, e.g. /posts/my-post-slug."),
+                s.richtext("body")
+                    .label("Body")
+                    .placeholder("Write your article...")
+                    .embeds([Embed::make("callout")
+                        .label("Callout")
+                        .icon("info")
+                        .summary("title")
+                        .fields(fields![
+                            s.text("title").label("Title").required(),
+                            s.textarea("text").label("Text"),
+                        ])]),
+            ),
+        ),
+        s.section(
+            SectionOpts::new().title("Publishing"),
+            (
+                s.select("status")
+                    .label("Status")
+                    .default_value("draft")
+                    .options([
+                        FieldOption::new("draft", "Draft"),
+                        FieldOption::new("published", "Published"),
+                    ])
+                    .rules([Rule::Required, Rule::is_in(["draft", "published"])]),
+                s.boolean("published").label("Published"),
+                s.date("published_at")
+                    .label("Published at")
+                    .hidden_if(Cond::eq("published", false)),
+                s.number("views")
+                    .label("Views")
+                    .default_value(0)
+                    .rules([Rule::Integer, Rule::min(0)]),
+                s.select("author_id")
+                    .label("Author")
+                    .searchable()
+                    .options(author_options)
+                    .creatable([s.text("name").label("Name").required()], move |v| {
+                        let name = v.get("name").and_then(Value::as_str).unwrap_or("Author");
+                        let (id, label) = store_for_author.create_author(name);
+                        json!({ "value": id.to_string(), "label": label })
+                    }),
+            ),
+        ),
+        s.section(
+            SectionOpts::new().title("Sections"),
+            (
+                s.repeater("sections")
+                    .label("Article sections")
+                    .max_items(10)
+                    .rules([Rule::Array])
+                    .fields(fields![
+                        s.text("heading").label("Heading").required(),
+                        s.textarea("body").label("Body"),
+                        s.select("type").label("Type").options([
+                            FieldOption::new("text", "Text"),
+                            FieldOption::new("link", "Link"),
+                        ]),
+                        s.text("url")
+                            .label("URL")
+                            .hidden_if(Cond::neq("type", "link")),
+                    ]),
+                s.live_region("slugPreview")
+                    .depends_on(["title"])
+                    .render(|deps| {
+                        let title = deps
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .unwrap_or("Untitled");
+                        S::new()
+                            .display_text(format!("Live preview title: {title}"))
+                            .variant("muted")
+                    }),
+            ),
+        ),
     ]
 }
 
@@ -109,6 +163,7 @@ pub struct DashboardPage {
     pub store: Arc<BlogStore>,
 }
 
+#[async_trait]
 impl Page for DashboardPage {
     fn path(&self) -> &str {
         ""
@@ -126,7 +181,7 @@ impl Page for DashboardPage {
         0
     }
 
-    fn structure(&self, s: &S) -> Node {
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let store_for_stat = Arc::clone(&self.store);
         let posts = self.store.all_posts();
         let published_count = posts
@@ -134,32 +189,26 @@ impl Page for DashboardPage {
             .filter(|r| r.get("published").and_then(Value::as_bool) == Some(true))
             .count();
 
-        let mut chart_opts = Map::new();
-        chart_opts.insert("xKey".into(), json!("month"));
-        chart_opts.insert(
-            "series".into(),
-            json!([{ "dataKey": "views", "label": "Views" }]),
-        );
+        let stat_total = s
+            .stat("Total posts")
+            .value_fn(move |_| json!(store_for_stat.count_posts()))
+            .icon("file-text")
+            .url("/admin/posts");
 
-        let stat_total = s.register_stat(
-            s.stat("Total posts")
-                .value_fn(move |_| json!(store_for_stat.count_posts()))
-                .icon("file-text")
-                .url("/admin/posts"),
-        );
-
-        let chart_views =
-            s.register_chart(s.chart("viewsByMonth", "line", chart_opts).query(|_| {
+        let chart_views = s
+            .line_chart("viewsByMonth")
+            .x_key("month")
+            .series("views", "Views")
+            .query(|_| {
                 json!([
                     { "month": "Oct", "views": 980 },
                     { "month": "Nov", "views": 1640 },
                     { "month": "Dec", "views": 2352 }
                 ])
-            }));
+            });
 
-        s.stack((
-            s.display_text("Tabletop Admin — Laravel for Rust")
-                .variant("heading"),
+        Ok(s.stack((
+            s.heading("Tabletop Admin — Laravel for Rust"),
             s.display_text("SQLite-backed blog CRUD demo rendered over Inertia v3.")
                 .variant("muted"),
             s.grid(
@@ -168,7 +217,7 @@ impl Page for DashboardPage {
                     stat_total,
                     s.stat("Published")
                         .value(published_count)
-                        .delta("+12%", "up")
+                        .delta("+12%", DeltaDirection::Up)
                         .icon("check"),
                     s.stat("Drafts")
                         .value(posts.len().saturating_sub(published_count))
@@ -190,14 +239,14 @@ impl Page for DashboardPage {
                     ListItem::new(title)
                         .meta(status)
                         .color(if status == "published" {
-                            "success"
+                            Color::Success
                         } else {
-                            "warning"
+                            Color::Warning
                         })
                         .url(format!("/admin/posts/{id}"))
                 })),
             ),
-        ))
+        )))
     }
 }
 
@@ -206,6 +255,7 @@ pub struct PostsIndexPage {
     pub store: Arc<BlogStore>,
 }
 
+#[async_trait]
 impl Page for PostsIndexPage {
     fn path(&self) -> &str {
         "posts"
@@ -231,7 +281,7 @@ impl Page for PostsIndexPage {
         Some(self.store.count_posts().to_string())
     }
 
-    fn structure(&self, s: &S) -> Node {
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let store_quick = Arc::clone(&self.store);
         let store_dup = Arc::clone(&self.store);
         let store_delete = Arc::clone(&self.store);
@@ -244,23 +294,24 @@ impl Page for PostsIndexPage {
                     s.text("title")
                         .label("Title")
                         .required()
-                        .rules([Rule::Min(3.0), Rule::Max(200.0)]),
+                        .rules([Rule::min(3), Rule::max(200)]),
                     s.slug("slug")
                         .label("Slug")
                         .from_field("title")
                         .required()
-                        .rules([Rule::Max(200.0), Rule::Regex("/^[a-z0-9-]+$/".into())]),
+                        .rules([Rule::max(200), Rule::regex(r"^[a-z0-9-]+$")]),
                     s.text("intro").label("Intro"),
                 ),
             )
-            .record_json(json!({ "title": "", "slug": "", "intro": "" }));
+            .record(json!({ "title": "", "slug": "", "intro": "" }));
+
         let quick_action = s
             .create_action(quick_form, move |ctx| {
                 store_quick.create_post(&ctx.form);
                 Effects::make()
                     .notify("Post created.")
                     .close_modal()
-                    .refresh_table(Some("posts".into()))
+                    .refresh_table("posts")
             })
             .label("Quick create")
             .slide_over();
@@ -287,8 +338,8 @@ impl Page for PostsIndexPage {
                     .copyable(Some("Slug copied".into()))
                     .individually_searchable(),
                 Column::make("status").label("Status").badge([
-                    ("published".into(), BadgeSpec::new("Published", "success")),
-                    ("draft".into(), BadgeSpec::new("Draft", "warning")),
+                    ("published", BadgeSpec::new("Published", Color::Success)),
+                    ("draft", BadgeSpec::new("Draft", Color::Warning)),
                 ]),
                 Column::make("published")
                     .label("Live")
@@ -299,31 +350,27 @@ impl Page for PostsIndexPage {
                         } else {
                             "Post unpublished."
                         };
-                        Some(
-                            Effects::make()
-                                .notify(msg)
-                                .refresh_table(Some("posts".into())),
-                        )
+                        Some(Effects::make().notify(msg).refresh_table("posts"))
                     }),
                 Column::make("views")
                     .label("Views")
                     .number()
                     .sortable()
                     .summarize([
-                        Summary::sum(Some("Total views".into())),
-                        Summary::count(Some("Posts".into())),
+                        Summary::sum().label("Total views"),
+                        Summary::count().label("Posts"),
                     ]),
                 Column::make("amount")
                     .label("Revenue")
                     .money("USD")
-                    .summarize([Summary::sum(Some("Total".into()))]),
+                    .summarize([Summary::sum().label("Total")]),
             ])
             .searchable(["title", "intro", "slug"])
             .filters([s.in_filter("status").options([
                 FieldOption::new("draft", "Draft"),
                 FieldOption::new("published", "Published"),
             ])])
-            .default_sort("views", "desc")
+            .default_sort("views", SortDir::Desc)
             .reorderable("sort_order")
             .tabs([
                 Tab::make("all").label("All").count(),
@@ -348,65 +395,49 @@ impl Page for PostsIndexPage {
                 s.action("duplicate")
                     .label("Duplicate")
                     .icon("copy")
-                    .handle(
-                        move |ctx| {
-                            if let Some(id) = ctx
-                                .row
-                                .as_ref()
-                                .and_then(|r| r.get("id"))
-                                .and_then(Value::as_i64)
-                            {
-                                store_dup.duplicate_post(id);
-                            }
-                            Effects::make()
-                                .notify("Post duplicated.")
-                                .refresh_table(Some("posts".into()))
-                        },
-                        ["row"],
-                    ),
+                    .on_row(move |ctx| {
+                        if let Ok(row) = ctx.row_as::<RowId>() {
+                            store_dup.duplicate_post(row.id);
+                        }
+                        Effects::make()
+                            .notify("Post duplicated.")
+                            .refresh_table("posts")
+                    }),
                 s.action("delete")
                     .label("Delete")
-                    .color("danger")
+                    .color(Color::Danger)
                     .icon("trash")
                     .confirm("Delete post?", Some("This action cannot be undone."))
-                    .handle(
-                        move |ctx| {
-                            if let Some(id) = ctx.row.as_ref().and_then(|r| r.get("id")).cloned() {
-                                store_delete.delete_posts(&[id]);
-                            }
-                            Effects::make()
-                                .notify("Post deleted.")
-                                .refresh_table(Some("posts".into()))
-                        },
-                        ["row"],
-                    ),
+                    .on_row(move |ctx| {
+                        if let Ok(row) = ctx.row_as::<RowId>() {
+                            store_delete.delete_posts(&[json!(row.id)]);
+                        }
+                        Effects::make()
+                            .notify("Post deleted.")
+                            .refresh_table("posts")
+                    }),
             ])
             .bulk_actions([s
                 .action("bulkDelete")
                 .label("Delete selected")
-                .color("danger")
+                .color(Color::Danger)
                 .hidden_if(Cond::eq("role", "viewer"))
-                .handle(
-                    move |ctx| {
-                        let n = store_bulk.delete_posts(&ctx.selection);
-                        Effects::make()
-                            .notify(format!("Deleted {n} posts."))
-                            .refresh_table(Some("posts".into()))
-                    },
-                    ["selection"],
-                )]);
+                .on_selection(move |ctx| {
+                    let n = store_bulk.delete_posts(&ctx.selection);
+                    Effects::make()
+                        .notify(format!("Deleted {n} posts."))
+                        .refresh_table("posts")
+                })]);
 
-        let table = s.register_table(table);
-
-        s.stack((
+        Ok(s.stack((
             s.actions_row([s
                 .action("new")
                 .label("New post")
-                .color("primary")
+                .color(Color::Primary)
                 .icon("plus")
                 .url("/admin/posts/new")]),
             table,
-        ))
+        )))
     }
 }
 
@@ -415,6 +446,7 @@ pub struct PostCreatePage {
     pub store: Arc<BlogStore>,
 }
 
+#[async_trait]
 impl Page for PostCreatePage {
     fn path(&self) -> &str {
         "posts/new"
@@ -428,12 +460,15 @@ impl Page for PostCreatePage {
         false
     }
 
-    fn structure(&self, s: &S) -> Node {
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let store_create = Arc::clone(&self.store);
         let mut children = post_form_fields(s, &self.store);
         children.push(
             s.actions_row([
-                s.action("submit").label("Create").color("primary").submit(),
+                s.action("submit")
+                    .label("Create")
+                    .color(Color::Primary)
+                    .submit(),
                 s.action("cancel").label("Cancel").url("/admin/posts"),
             ])
             .into(),
@@ -441,7 +476,7 @@ impl Page for PostCreatePage {
 
         let form = s
             .form("post", children)
-            .record_json(json!({
+            .record(json!({
                 "title": "",
                 "intro": "",
                 "slug": "",
@@ -459,9 +494,8 @@ impl Page for PostCreatePage {
                     .notify("Post created.")
                     .redirect(format!("/admin/posts/{id}/edit"))
             });
-        let form = s.register_form(form);
 
-        s.stack((s.display_text("New post").variant("heading"), form))
+        Ok(s.stack((s.heading("New post"), form)))
     }
 }
 
@@ -470,6 +504,7 @@ pub struct PostEditPage {
     pub store: Arc<BlogStore>,
 }
 
+#[async_trait]
 impl Page for PostEditPage {
     fn path(&self) -> &str {
         "posts/{post}/edit"
@@ -479,57 +514,49 @@ impl Page for PostEditPage {
         "Edit post"
     }
 
-    fn structure(&self, s: &S) -> Node {
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let id = s
             .ctx
             .param("post")
             .and_then(|p| p.parse::<i64>().ok())
             .unwrap_or(1);
         let Some(post) = self.store.find_post(id) else {
-            return s.stack((
-                s.display_alert("Post not found.").variant("danger"),
-                s.actions_row([s.action("back").label("Back to posts").url("/admin/posts")]),
-            ));
+            return Err(AdminError::not_found("Post not found."));
         };
 
         let store_unpublish = Arc::clone(&self.store);
         let store_save = Arc::clone(&self.store);
         let store_delete = Arc::clone(&self.store);
 
-        let unpublish_action = s.register_action(
-            s.action("unpublish")
-                .label("Unpublish")
-                .without_validation()
-                .handle(
-                    move |_| {
-                        let mut patch = Map::new();
-                        patch.insert("status".into(), json!("draft"));
-                        patch.insert("published".into(), json!(false));
-                        patch.insert("published_at".into(), Value::Null);
-                        store_unpublish.update_post(id, &patch);
-                        Effects::make()
-                            .notify("Post unpublished.")
-                            .set_form_data(patch)
-                    },
-                    ["form"],
-                ),
-        );
+        let unpublish_action = s
+            .action("unpublish")
+            .label("Unpublish")
+            .without_validation()
+            .on_form(move |_| {
+                let patch = UnpublishPatch {
+                    status: "draft",
+                    published: false,
+                    published_at: None,
+                };
+                if let Ok(Value::Object(map)) = serde_json::to_value(&patch) {
+                    store_unpublish.update_post(id, &map);
+                }
+                Effects::make()
+                    .notify("Post unpublished.")
+                    .set_form_data(&patch)
+            });
 
-        let delete_action = s.register_action(
-            s.action("delete")
-                .label("Delete")
-                .color("danger")
-                .confirm("Delete post?", Some("This cannot be undone."))
-                .handle(
-                    move |_| {
-                        store_delete.delete_posts(&[json!(id)]);
-                        Effects::make()
-                            .notify("Post deleted.")
-                            .redirect("/admin/posts")
-                    },
-                    Vec::<&str>::new(),
-                ),
-        );
+        let delete_action = s
+            .action("delete")
+            .label("Delete")
+            .color(Color::Danger)
+            .confirm("Delete post?", Some("This cannot be undone."))
+            .on_click(move |_| {
+                store_delete.delete_posts(&[json!(id)]);
+                Effects::make()
+                    .notify("Post deleted.")
+                    .redirect("/admin/posts")
+            });
 
         let mut children: Vec<FormChild> = vec![
             s.row((
@@ -543,7 +570,10 @@ impl Page for PostEditPage {
         children.extend(post_form_fields(s, &self.store));
         children.push(
             s.actions_row([
-                s.action("save").label("Save").color("primary").submit(),
+                s.action("save")
+                    .label("Save")
+                    .color(Color::Primary)
+                    .submit(),
                 s.action("cancel").label("Cancel").url("/admin/posts"),
                 delete_action,
             ])
@@ -554,13 +584,8 @@ impl Page for PostEditPage {
             store_save.update_post(id, &ctx.data);
             Effects::make().notify("Saved.")
         });
-        let form = s.register_form(form);
 
-        s.stack((
-            s.display_text(format!("Edit post #{id}"))
-                .variant("heading"),
-            form,
-        ))
+        Ok(s.stack((s.heading(format!("Edit post #{id}")), form)))
     }
 }
 
@@ -569,6 +594,7 @@ pub struct PostDetailPage {
     pub store: Arc<BlogStore>,
 }
 
+#[async_trait]
 impl Page for PostDetailPage {
     fn path(&self) -> &str {
         "posts/{post}"
@@ -578,80 +604,55 @@ impl Page for PostDetailPage {
         "Post detail"
     }
 
-    fn structure(&self, s: &S) -> Node {
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let id = s
             .ctx
             .param("post")
             .and_then(|p| p.parse::<i64>().ok())
             .unwrap_or(1);
-        let Some(post) = self.store.find_post(id) else {
-            return s.stack((
-                s.display_alert("Post not found.").variant("danger"),
-                s.actions_row([s.action("back").label("Back to posts").url("/admin/posts")]),
-            ));
-        };
+        let raw = self
+            .store
+            .find_post(id)
+            .ok_or_else(|| AdminError::not_found("Post not found."))?;
+        let post: PostRow = serde_json::from_value(Value::Object(raw))?;
+        let body = post.body.unwrap_or_else(|| lexical_doc(""));
+        let published_at = post.published_at.as_deref().unwrap_or("—");
 
-        let title = post
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or("Untitled");
-        let intro = post.get("intro").and_then(Value::as_str).unwrap_or("");
-        let slug = post.get("slug").and_then(Value::as_str).unwrap_or("");
-        let status = post
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or("draft");
-        let published = post
-            .get("published")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let published_at = post
-            .get("published_at")
-            .and_then(Value::as_str)
-            .unwrap_or("—");
-        let views = post.get("views").and_then(Value::as_i64).unwrap_or(0);
-        let amount = post.get("amount").and_then(Value::as_i64).unwrap_or(0);
-        let author = post
-            .get("author")
-            .and_then(Value::as_str)
-            .unwrap_or("Unassigned");
-        let body = post.get("body").cloned().unwrap_or_else(|| lexical_doc(""));
-
-        let mut meta = Map::new();
-        meta.insert("ID".into(), json!(format!("#{id}")));
-        meta.insert("Author".into(), json!(author));
-        meta.insert("Views".into(), json!(views.to_string()));
-
-        s.stack((
+        Ok(s.stack((
             s.actions_row([
                 s.action("edit")
                     .label("Edit post")
-                    .color("primary")
+                    .color(Color::Primary)
                     .icon("pencil")
                     .url(format!("/admin/posts/{id}/edit")),
                 s.action("back").label("Back to posts").url("/admin/posts"),
             ]),
-            s.display_text(title).variant("heading"),
-            s.display_text(intro).variant("muted"),
+            s.heading(&post.title),
+            s.display_text(&post.intro).variant("muted"),
             s.section(
                 SectionOpts::new().title("Summary"),
                 (
-                    s.display_value(json!(status)).badge([
-                        ("published".into(), BadgeSpec::new("Published", "success")),
-                        ("draft".into(), BadgeSpec::new("Draft", "warning")),
+                    s.display_value(json!(post.status)).badge([
+                        ("published", BadgeSpec::new("Published", Color::Success)),
+                        ("draft", BadgeSpec::new("Draft", Color::Warning)),
                     ]),
-                    s.display_value(json!(published))
+                    s.display_value(json!(post.published))
                         .boolean(Some("success"), Some("gray")),
-                    s.display_value(json!(amount)).money("USD"),
+                    s.display_value(json!(post.amount)).money("USD"),
                     s.display_value(json!(published_at)),
-                    s.display_value(json!(slug)),
+                    s.display_value(json!(post.slug))
+                        .copyable(Some("Slug copied")),
                 ),
             ),
             s.section(SectionOpts::new().title("Body"), s.display_richtext(body)),
             s.section(
                 SectionOpts::new().title("Metadata"),
-                s.display_key_value(meta),
+                s.display_key_value([
+                    ("ID", json!(format!("#{id}"))),
+                    ("Author", json!(post.author)),
+                    ("Views", json!(post.views.to_string())),
+                ]),
             ),
-        ))
+        )))
     }
 }

@@ -4,7 +4,7 @@ use serde_json::{Map, Value, json};
 use tbtop_admin::{
     BadgeSpec, Breakpoints, Column, Cond, DisabledRange, Effects, Embed, FieldOption, FlexOpts,
     FormChild, IconMapSpec, IntoNode, LayoutOpts, ListItem, Node, RenderContext, Rule, S,
-    SectionOpts, Summary, Tab, TabSpec,
+    SectionOpts, Summary, Tab, TabSpec, fields,
 };
 
 fn contracts_dir() -> PathBuf {
@@ -54,7 +54,7 @@ fn build_kitchen_sink() -> Node {
                 .columns(2u32),
             [
                 s.display_value("active")
-                    .badge([("active".into(), BadgeSpec::new("Active", "success"))])
+                    .badge([("active", BadgeSpec::new("Active", "success"))])
                     .into_node(),
                 s.display_value(true)
                     .boolean(Some("success"), None)
@@ -136,7 +136,7 @@ fn build_kitchen_sink() -> Node {
                     .into_node(),
                 s.chart("byInterval", "bar", by_interval_opts)
                     .query(|_| json!([]))
-                    .params([
+                    .params(fields![
                         s.select("interval")
                             .options([
                                 FieldOption::new("day", "Day"),
@@ -254,7 +254,7 @@ fn post_form(s: &S) -> Node {
         .form(
             "post",
             vec![
-                FormChild::Field(
+                FormChild::from(
                     s.text("title")
                         .label("Title")
                         .prefix("Post")
@@ -263,27 +263,27 @@ fn post_form(s: &S) -> Node {
                         .rule(Rule::Max(200.0))
                         .column_span(Breakpoints::new().sm(1).md(2)),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.otp("auth_code")
                         .label("Code")
                         .length(6)
                         .rule(Rule::Digits(6)),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.textarea("body")
                         .label("Body")
                         .helper_text("Supports Markdown.")
                         .tooltip("Write the post body here."),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.number("rating")
                         .suffix("stars")
                         .step(0.01)
                         .rules([Rule::Integer, Rule::Min(0.0), Rule::Max(5.0)])
                         .column_start(2u32),
                 ),
-                FormChild::Field(s.boolean("published")),
-                FormChild::Field(
+                FormChild::from(s.boolean("published")),
+                FormChild::from(
                     s.radio("priority").label("Priority").inline().options([
                         FieldOption::new("low", "Low").description("No rush"),
                         FieldOption::new("high", "High")
@@ -291,12 +291,12 @@ fn post_form(s: &S) -> Node {
                             .disabled(true),
                     ]),
                 ),
-                FormChild::Field(s.radio("archived").label("Archived").boolean_options()),
-                FormChild::Field(
+                FormChild::from(s.radio("archived").label("Archived").boolean_options()),
+                FormChild::from(
                     s.date("publishedAt")
                         .hidden_if(Cond::eq("published", false)),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.daterange("promo_window")
                         .label("Promo window")
                         .depends_on(["title"])
@@ -313,34 +313,34 @@ fn post_form(s: &S) -> Node {
                             ]
                         }),
                 ),
-                FormChild::Field(s.time("opensAt").label("Opening time").minute_step(15)),
-                FormChild::Field(
+                FormChild::from(s.time("opensAt").label("Opening time").minute_step(15)),
+                FormChild::from(
                     s.time("closesAt")
                         .label("Closing time")
                         .seconds()
                         .second_step(5),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.text("video_url")
                         .input_mode("url")
                         .hidden_if(Cond::neq("type", "video")),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.text("company_name")
                         .label("Company name")
                         .required_if(Cond::eq("type", "company")),
                 ),
-                FormChild::Field(s.text("caption").disabled_if(Cond::all([
+                FormChild::from(s.text("caption").disabled_if(Cond::all([
                     Cond::eq("status", "archived"),
                     Cond::empty("published_at"),
                 ]))),
-                FormChild::Field(
+                FormChild::from(
                     s.select("role")
                         .prefix("Role")
                         .options([FieldOption::new("admin", "Admin")])
                         .rule(Rule::In(vec!["admin".into(), "editor".into()])),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.select("permissions")
                         .options([
                             FieldOption::new("read", "Read"),
@@ -358,34 +358,34 @@ fn post_form(s: &S) -> Node {
                             json!({ "value": name, "label": name })
                         }),
                 ),
-                FormChild::Field(s.select("car_id").searchable().options([
+                FormChild::from(s.select("car_id").searchable().options([
                     FieldOption::new(12, "Toyota Camry").display_image(
                         "https://cdn.example.com/cars/12.jpg",
                         Some("Sedan · AA1234BB · black"),
                     ),
                     FieldOption::new(13, "No car"),
                 ])),
-                FormChild::Field(
+                FormChild::from(
                     s.select("plan")
                         .options([FieldOption::new("pro", "Pro — $49/mo")
                             .display_html("<b>Pro</b> <s>$99</s> $49/mo")]),
                 ),
-                FormChild::Field(s.text("intro").translatable()),
-                FormChild::Field(
+                FormChild::from(s.text("intro").translatable()),
+                FormChild::from(
                     s.slug("slug")
                         .from_field("title")
                         .rule(Rule::Regex("/^[a-z0-9-]+$/".into())),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.richtext("content")
                         .placeholder("Start typing…")
                         .embeds([Embed::make("callout")
                             .label("Callout")
                             .icon("info")
                             .summary("title")
-                            .fields([s.text("title").required(), s.textarea("text")])]),
+                            .fields(fields![s.text("title").required(), s.textarea("text")])]),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.upload("attachment")
                         .label("Attachment")
                         .disk("public")
@@ -398,7 +398,7 @@ fn post_form(s: &S) -> Node {
                         .crop_aspects(["16:9", "free"])
                         .crop_circle(),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.upload("gallery")
                         .label("Gallery")
                         .disk("public")
@@ -409,7 +409,7 @@ fn post_form(s: &S) -> Node {
                         .max_files(5)
                         .reorderable(),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.relation("category_id")
                         .label_key("name")
                         .searchable()
@@ -420,23 +420,26 @@ fn post_form(s: &S) -> Node {
                             Value::Object(out)
                         }),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.repeater("sections")
                         .rules([Rule::Array, Rule::Max(10.0)])
                         .min_items(1)
                         .default_items(2)
-                        .fields([s.text("heading").required(), s.textarea("text")]),
+                        .fields(fields![s.text("heading").required(), s.textarea("text")]),
                 ),
-                FormChild::Field(
-                    s.repeater("menu").collapsible().summary("label").fields([
-                        s.text("label").required(),
-                        s.repeater("children")
-                            .collapsible()
-                            .summary("label")
-                            .fields([s.text("label").required()]),
-                    ]),
+                FormChild::from(
+                    s.repeater("menu")
+                        .collapsible()
+                        .summary("label")
+                        .fields(fields![
+                            s.text("label").required(),
+                            s.repeater("children")
+                                .collapsible()
+                                .summary("label")
+                                .fields([s.text("label").required()]),
+                        ]),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.checkboxlist("tags")
                         .options([
                             FieldOption::new("news", "News"),
@@ -444,7 +447,7 @@ fn post_form(s: &S) -> Node {
                         ])
                         .rule(Rule::Array),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.togglebuttons("visibility")
                         .options([
                             FieldOption::new("public", "Public"),
@@ -452,7 +455,7 @@ fn post_form(s: &S) -> Node {
                         ])
                         .rule(Rule::In(vec!["public".into(), "private".into()])),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.togglebuttons("channels")
                         .options([
                             FieldOption::new("email", "Email"),
@@ -461,7 +464,7 @@ fn post_form(s: &S) -> Node {
                         .multiple()
                         .rule(Rule::Array),
                 ),
-                FormChild::Field(
+                FormChild::from(
                     s.slider("score")
                         .min(0)
                         .max(10)
@@ -517,18 +520,16 @@ fn posts_table(s: &S) -> Node {
                 .line_clamp(2)
                 .export(Some("Summary"), false),
             Column::make("amount").money("USD").summarize([
-                Summary::sum(Some("Total".into())),
-                Summary::count(None),
-                Summary::using(|_| json!("n/a"), Some("Note".into())),
+                Summary::sum().label("Total"),
+                Summary::count(),
+                Summary::using(|_| json!("n/a")).label("Note"),
             ]),
-            Column::make("status").badge([(
-                "in_progress".into(),
-                BadgeSpec::new("In progress", "warning"),
-            )]),
+            Column::make("status")
+                .badge([("in_progress", BadgeSpec::new("In progress", "warning"))]),
             Column::make("published")
                 .label("Published")
                 .toggle()
-                .on_save(|_, _| Some(Effects::make().refresh_table(Some("posts".into())))),
+                .on_save(|_, _| Some(Effects::make().refresh_table("posts"))),
             Column::make("title_edit")
                 .label("Title (editable)")
                 .text_input()
@@ -660,13 +661,13 @@ fn modal_actions(s: &S) -> Vec<tbtop_admin::ActionBuilder> {
             s.form(
                 "editPost",
                 vec![
-                    FormChild::Field(
+                    FormChild::from(
                         s.text("title")
                             .label("Title")
                             .required()
                             .rule(Rule::Max(200.0)),
                     ),
-                    FormChild::Field(s.boolean("published").label("Published")),
+                    FormChild::from(s.boolean("published").label("Published")),
                 ],
             ),
             "Edit post",
@@ -690,7 +691,7 @@ fn modal_actions(s: &S) -> Vec<tbtop_admin::ActionBuilder> {
         s.create_action(
             s.form(
                 "createPost",
-                vec![FormChild::Field(s.text("title").label("Title").required())],
+                vec![FormChild::from(s.text("title").label("Title").required())],
             ),
             |_| Effects::make(),
         ),
