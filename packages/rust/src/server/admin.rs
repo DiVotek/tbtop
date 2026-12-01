@@ -251,9 +251,16 @@ impl TabletopAdmin {
             .unwrap_or(&req.path)
             .trim_start_matches('/');
 
-        // Panel-owned endpoints (`/_tbtop/...`)
+        // Panel-owned endpoints (`/_tbtop/...`, `/api/notifications`, `/locale`, `/logout`)
         if let Some(panel_sub) = rel.strip_prefix("_tbtop/") {
             return self.handle_panel_endpoint(panel_sub, &req, user).await;
+        }
+        if rel == "api/notifications" || rel.starts_with("api/notifications/") {
+            let sub = rel.strip_prefix("api/").unwrap_or(rel);
+            return self.handle_panel_endpoint(sub, &req, user).await;
+        }
+        if req.method.eq_ignore_ascii_case("POST") && (rel == "locale" || rel == "logout") {
+            return self.handle_panel_endpoint(rel, &req, user).await;
         }
 
         // Auth guard check (host owns login; panel redirects or returns 401)
@@ -281,8 +288,10 @@ impl TabletopAdmin {
         let s = S::with_context(ctx.clone());
         let structure = page.structure(&s);
 
-        if sub_segments.is_empty() && req.method.eq_ignore_ascii_case("GET") {
-            return self.render_page(page.as_ref(), structure.to_value(), &ctx, &req);
+        if sub_segments.is_empty()
+            && (req.method.eq_ignore_ascii_case("GET") || req.method.eq_ignore_ascii_case("HEAD"))
+        {
+            return self.render_page(page.as_ref(), &s, structure.to_value(), &ctx, &req);
         }
 
         self.handle_page_endpoint(&s, &sub_segments, &req, &ctx)
@@ -374,20 +383,103 @@ impl TabletopAdmin {
         items
     }
 
+    fn navigation_groups(&self, ctx: &RenderContext) -> Vec<Value> {
+        let items = self.navigation(ctx);
+        let mut order: Vec<String> = Vec::new();
+        let mut grouped: HashMap<String, Vec<Value>> = HashMap::new();
+
+        for (idx, item) in items.into_iter().enumerate() {
+            let key = item.group.clone().unwrap_or_default();
+            if !grouped.contains_key(&key) {
+                order.push(key.clone());
+            }
+            let mut wire = Map::new();
+            wire.insert("label".into(), Value::String(item.label));
+            wire.insert("href".into(), Value::String(item.href));
+            wire.insert("order".into(), Value::Number((idx as i64).into()));
+            if let Some(icon) = item.icon {
+                wire.insert("icon".into(), Value::String(icon));
+            }
+            if let Some(badge) = item.badge {
+                wire.insert("badge".into(), Value::String(badge));
+            }
+            grouped.entry(key).or_default().push(Value::Object(wire));
+        }
+
+        // Ungrouped ("") first, then declared groups in first-seen order
+        order.sort_by_key(|k| if k.is_empty() { 0 } else { 1 });
+
+        order
+            .into_iter()
+            .map(|key| {
+                let group_label = if key.is_empty() {
+                    Value::Null
+                } else {
+                    Value::String(key.clone())
+                };
+                let group_items = grouped.remove(&key).unwrap_or_default();
+                json!({
+                    "key": key,
+                    "group": group_label,
+                    "items": group_items,
+                })
+            })
+            .collect()
+    }
+
     fn render_page(
         &self,
         page: &dyn Page,
+        s: &S,
         structure: Value,
         ctx: &RenderContext,
         req: &AdminRequest,
     ) -> AdminResponse {
         let nav = self.navigation(ctx);
+        let nav_groups = self.navigation_groups(ctx);
+
+        let mut form_data = Map::new();
+        if let Ok(forms) = s.registry.forms.read() {
+            for (name, form) in forms.iter() {
+                form_data.insert(name.clone(), Value::Object(form.record.clone()));
+            }
+        }
+
+        let tbtop = json!({
+            "panel": self.config.id,
+            "user": ctx.user.as_ref().map(AuthUser::to_value),
+            "nav": nav_groups,
+            "userMenuItems": [],
+            "chrome": Value::Null,
+            "brand": self.config.brand.name,
+            "brandLogo": self.config.brand.logo,
+            "favicon": self.config.brand.favicon,
+            "navigation": self.config.appearance.layout,
+            "appearance": Value::Null,
+            "environment": Value::Null,
+            "prefix": self.config.prefix,
+            "apiBase": format!("{}/api", self.config.prefix.trim_end_matches('/')),
+            "locale": ctx.locale,
+            "locales": self.config.locales,
+            "messages": {},
+            "contentLocales": self.config.content_locales,
+            "defaultContentLocale": self.config.default_locale,
+            "notifications": { "pollInterval": 30000 },
+            "palette": { "hotkey": "mod+k" },
+        });
+
         let page_object = json!({
             "component": self.config.inertia_component,
             "url": req.path,
             "version": self.config.inertia_version,
             "props": {
+                "slug": page.path(),
+                "title": page.title(),
+                "layout": "admin",
                 "structure": structure,
+                "data": form_data,
+                "params": {},
+                "tbtop": tbtop,
                 "page": {
                     "title": page.title(),
                     "path": page.path(),
@@ -407,18 +499,38 @@ impl TabletopAdmin {
             return AdminResponse::inertia(page_object);
         }
 
-        let escaped = serde_json::to_string(&page_object)
+        let json_payload = serde_json::to_string(&page_object)
             .unwrap_or_else(|_| "{}".into())
+            .replace('<', "\\u003c");
+        let title = page
+            .title()
             .replace('&', "&amp;")
-            .replace('"', "&quot;")
             .replace('<', "&lt;")
             .replace('>', "&gt;");
+        let brand = self
+            .config
+            .brand
+            .name
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let head_extra = self.config.head_html.as_deref().unwrap_or("");
+        let theme_script = "<script>(function(){\
+            var m=document.cookie.match(/(?:^|;\\s*)tbtop_theme=([^;]*)/);\
+            var t=m?m[1]:\"system\";\
+            var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);\
+            document.documentElement.classList.toggle('dark',d);\
+            })();</script>";
 
         let html = format!(
-            "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"/><title>{} — {}</title></head><body><div id=\"app\" data-page=\"{escaped}\"></div></body></html>",
-            ctx.locale,
-            page.title(),
-            self.config.brand.name
+            "<!DOCTYPE html><html lang=\"{}\" class=\"style-preset-vega\">\
+             <head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+             {theme_script}<title>{title} — {brand}</title>{head_extra}</head>\
+             <body class=\"font-sans antialiased\">\
+             <script data-page=\"app\" type=\"application/json\">{json_payload}</script>\
+             <div id=\"app\"></div>\
+             </body></html>",
+            ctx.locale.replace('_', "-")
         );
         AdminResponse::html(html)
     }
@@ -433,9 +545,12 @@ impl TabletopAdmin {
             ("GET", "notifications") => {
                 let items = self.notifications.list(user.as_ref()).await;
                 let unread = items.iter().filter(|n| !n.read).count();
-                AdminResponse::json(200, json!({ "notifications": items, "unread": unread }))
+                AdminResponse::json(
+                    200,
+                    json!({ "notifications": items, "unread": unread, "unreadCount": unread }),
+                )
             }
-            ("POST", "notifications/read") => {
+            ("POST", "notifications/read") | ("POST", "notifications/read-all") => {
                 let id = req
                     .body
                     .as_ref()
@@ -443,6 +558,14 @@ impl TabletopAdmin {
                     .and_then(Value::as_str);
                 self.notifications.mark_read(user.as_ref(), id).await;
                 AdminResponse::json(200, json!({ "ok": true }))
+            }
+            ("POST", "logout") => {
+                let target = self
+                    .config
+                    .login_url
+                    .clone()
+                    .unwrap_or_else(|| self.config.prefix.clone());
+                AdminResponse::redirect(target)
             }
             ("POST", "locale") => {
                 let locale = req
@@ -485,8 +608,8 @@ impl TabletopAdmin {
                 .collect::<Vec<_>>()
                 .as_slice(),
         ) {
-            // POST .../form/<name>
-            ("POST", ["form", form_name]) => {
+            // POST .../form/<name> or POST .../forms/<name>
+            ("POST", ["form", form_name]) | ("POST", ["forms", form_name]) => {
                 let form = {
                     let guard = s.registry.forms.read().expect("forms lock");
                     guard.get(*form_name).cloned()
@@ -516,8 +639,8 @@ impl TabletopAdmin {
                 }
             }
 
-            // POST .../action/<name>
-            ("POST", ["action", action_name]) => {
+            // POST .../action/<name> or POST .../actions/<name>
+            ("POST", ["action", action_name]) | ("POST", ["actions", action_name]) => {
                 let action = {
                     let guard = s.registry.actions.read().expect("actions lock");
                     guard.get(*action_name).cloned()
@@ -580,8 +703,9 @@ impl TabletopAdmin {
                 }
             }
 
-            // POST .../modal/<name>/query
-            ("POST", ["modal", action_name, "query"]) => {
+            // POST .../modal/<name>/query or POST .../actions/<name>/data
+            ("POST", ["modal", action_name, "query"])
+            | ("POST", ["actions", action_name, "data"]) => {
                 let action = {
                     let guard = s.registry.actions.read().expect("actions lock");
                     guard.get(*action_name).cloned()
@@ -615,16 +739,27 @@ impl TabletopAdmin {
                 }
             }
 
-            // GET .../table/<name>
-            ("GET", ["table", table_name]) => self.handle_table_query(s, table_name, req).await,
+            // GET .../table/<name> (flat) or GET .../tables/<name> (`@tbtop/inertia-admin` `{ data: TablePage }`)
+            ("GET", ["table", table_name]) => {
+                self.handle_table_query(s, table_name, req, false).await
+            }
+            ("GET", ["tables", table_name]) => {
+                self.handle_table_query(s, table_name, req, true).await
+            }
 
-            // PATCH .../table/<name>/inline
+            // PATCH .../table/<name>/inline or POST .../cells/<table>/<column>
             ("PATCH", ["table", table_name, "inline"]) => {
                 self.handle_table_inline(s, table_name, &body_map).await
             }
+            ("POST", ["cells", table_name, column]) => {
+                let mut patched = body_map.clone();
+                patched.insert("column".into(), Value::String((*column).to_string()));
+                self.handle_table_inline(s, table_name, &patched).await
+            }
 
-            // POST .../table/<name>/reorder
-            ("POST", ["table", table_name, "reorder"]) => {
+            // POST .../table/<name>/reorder or POST .../tables/<name>/reorder
+            ("POST", ["table", table_name, "reorder"])
+            | ("POST", ["tables", table_name, "reorder"]) => {
                 let table = s
                     .registry
                     .tables
@@ -653,13 +788,16 @@ impl TabletopAdmin {
                 }
             }
 
-            // GET .../table/<name>/export
-            ("GET", ["table", table_name, "export"]) => {
+            // GET .../table/<name>/export or GET .../tables/<name>/export/<action>
+            ("GET", ["table", table_name, "export"])
+            | ("GET", ["tables", table_name, "export", _]) => {
                 self.handle_table_export(s, table_name, req).await
             }
 
-            // GET .../field/<name>/options
-            ("GET", ["field", field_name, "options"]) => {
+            // GET .../field/<name>/options or POST .../select-options/<name>
+            ("GET", ["field", field_name, "options"])
+            | ("POST", ["select-options", field_name])
+            | ("POST", ["relation-search", field_name]) => {
                 let field = s
                     .registry
                     .fields
@@ -684,8 +822,10 @@ impl TabletopAdmin {
                 AdminResponse::json(200, json!({ "options": options }))
             }
 
-            // POST .../field/<name>/create
-            ("POST", ["field", field_name, "create"]) => {
+            // POST .../field/<name>/create or POST .../select-create/<name>
+            ("POST", ["field", field_name, "create"])
+            | ("POST", ["select-create", field_name])
+            | ("POST", ["relation-create", field_name]) => {
                 let field = s
                     .registry
                     .fields
@@ -718,8 +858,9 @@ impl TabletopAdmin {
                 AdminResponse::json(200, json!({ "option": option }))
             }
 
-            // POST .../field/<name>/disabled-ranges
-            ("POST", ["field", field_name, "disabled-ranges"]) => {
+            // POST .../field/<name>/disabled-ranges or POST .../daterange-ranges/<name>
+            ("POST", ["field", field_name, "disabled-ranges"])
+            | ("POST", ["daterange-ranges", field_name]) => {
                 let field = s
                     .registry
                     .fields
@@ -754,6 +895,35 @@ impl TabletopAdmin {
                 };
                 let nodes = region.render_nodes(&body_map);
                 AdminResponse::json(200, json!({ "nodes": nodes }))
+            }
+
+            // GET .../data/<name> (unified chart/stat endpoint for `@tbtop/inertia-admin`)
+            ("GET", ["data", name]) => {
+                let chart = s
+                    .registry
+                    .charts
+                    .read()
+                    .expect("charts lock")
+                    .get(*name)
+                    .cloned();
+                if let Some(chart) = chart {
+                    let params = query_to_map(&req.query);
+                    let data = chart.query_fn.map(|f| f(&params)).unwrap_or(Value::Null);
+                    return AdminResponse::json(200, json!({ "data": data }));
+                }
+                let stat = s
+                    .registry
+                    .stats
+                    .read()
+                    .expect("stats lock")
+                    .get(*name)
+                    .cloned();
+                if let Some(stat) = stat {
+                    let params = query_to_map(&req.query);
+                    let value = stat.value_fn.map(|f| f(&params)).unwrap_or(Value::Null);
+                    return AdminResponse::json(200, json!({ "data": value }));
+                }
+                AdminResponse::json(404, json!({ "message": "Data source not found." }))
             }
 
             // GET .../stat/<label>
@@ -822,6 +992,7 @@ impl TabletopAdmin {
         s: &S,
         table_name: &str,
         req: &AdminRequest,
+        envelope: bool,
     ) -> AdminResponse {
         let table = s
             .registry
@@ -882,11 +1053,15 @@ impl TabletopAdmin {
                         .await
                         .unwrap_or_else(|_| compute_aggregate(&rows, &sum.kind, &col.name))
                 };
-                col_sums.push(json!({
-                    "type": sum.kind,
-                    "label": sum.label,
-                    "value": val,
-                }));
+                if envelope {
+                    col_sums.push(val);
+                } else {
+                    col_sums.push(json!({
+                        "type": sum.kind,
+                        "label": sum.label,
+                        "value": val,
+                    }));
+                }
             }
             summaries.insert(col.name.clone(), Value::Array(col_sums));
         }
@@ -905,6 +1080,21 @@ impl TabletopAdmin {
                 let cnt = self.driver.count(source, &tab_q).await.unwrap_or(0);
                 tab_counts.insert(tab.name.clone(), Value::Number((cnt as u64).into()));
             }
+        }
+
+        if envelope {
+            let mut page_payload = Map::new();
+            page_payload.insert("data".into(), json!(rows));
+            page_payload.insert("total".into(), json!(res.total));
+            page_payload.insert("page".into(), json!(tq.page));
+            page_payload.insert("perPage".into(), json!(tq.per_page));
+            if !tab_counts.is_empty() {
+                page_payload.insert("tabCounts".into(), Value::Object(tab_counts));
+            }
+            if !summaries.is_empty() {
+                page_payload.insert("summaries".into(), Value::Object(summaries));
+            }
+            return AdminResponse::json(200, json!({ "data": Value::Object(page_payload) }));
         }
 
         AdminResponse::json(
@@ -1069,14 +1259,25 @@ fn is_endpoint_root(seg: &str) -> bool {
     matches!(
         seg,
         "form"
+            | "forms"
             | "action"
+            | "actions"
             | "modal"
             | "table"
+            | "tables"
+            | "cells"
             | "field"
+            | "select-options"
+            | "select-create"
+            | "relation-search"
+            | "relation-create"
+            | "daterange-ranges"
             | "live-region"
+            | "data"
             | "stat"
             | "chart"
             | "upload"
+            | "uploads"
     )
 }
 

@@ -1,15 +1,84 @@
 mod pages;
 
+use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use laravel::http::header::HeaderName;
+use laravel::http::{HeaderMap, HeaderValue, Request, Response, StatusCode};
 use laravel::prelude::*;
 use tbtop_admin::{
     AuthUser, InMemoryNotificationStore, Notification, PanelConfig, TabletopAdmin,
-    TabletopServiceProvider,
+    TabletopServiceProvider, vite_dev_tags, vite_manifest_tags,
 };
 
 use crate::pages::{DashboardPage, PostsPage, seed_driver};
+
+fn resolve_vite_head() -> String {
+    if let Ok(dev_server) = std::env::var("VITE_DEV_SERVER")
+        && !dev_server.trim().is_empty()
+    {
+        return vite_dev_tags(&dev_server, "src/client.tsx");
+    }
+
+    let manifest =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("public/build/.vite/manifest.json");
+    match vite_manifest_tags(&manifest, "src/client.tsx", "/build/") {
+        Ok(tags) => tags,
+        Err(_) => vite_dev_tags("http://localhost:5174", "src/client.tsx"),
+    }
+}
+
+fn content_type_for(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("js" | "mjs") => "application/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("woff2") => "font/woff2",
+        Some("woff") => "font/woff",
+        Some("map") => "application/json; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+async fn serve_build_asset(request: Request) -> Response {
+    let rel = request
+        .path()
+        .strip_prefix("/build/")
+        .unwrap_or("")
+        .trim_start_matches('/');
+    let rel_path = Path::new(rel);
+    if rel.is_empty()
+        || rel_path.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+    {
+        return Response::new((StatusCode::NOT_FOUND, "Not found"));
+    }
+
+    let base_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("public/build");
+    let full = base_dir.join(rel_path);
+    match std::fs::read(&full) {
+        Ok(bytes) => {
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                HeaderName::from_static("content-type"),
+                HeaderValue::from_static(content_type_for(&full)),
+            );
+            headers.insert(
+                HeaderName::from_static("cache-control"),
+                HeaderValue::from_static("public, max-age=31536000, immutable"),
+            );
+            Response::new((StatusCode::OK, headers, bytes))
+        }
+        Err(_) => Response::new((StatusCode::NOT_FOUND, "Not found")),
+    }
+}
 
 fn build_admin() -> TabletopAdmin {
     let driver = seed_driver();
@@ -24,9 +93,10 @@ fn build_admin() -> TabletopAdmin {
     });
 
     let config = PanelConfig::new("admin", "/admin")
-        .brand_name("Tabletop Rust Demo")
+        .brand_name("tbtop · rust")
         .locales(["en", "uk"])
-        .content_locales(["en", "uk"]);
+        .content_locales(["en", "uk"])
+        .head_html(resolve_vite_head());
 
     TabletopAdmin::new(config)
         .driver(driver.clone())
@@ -54,6 +124,7 @@ fn main() -> ExitCode {
         .with_routing(|routing, _| {
             routing.web(|route| {
                 route.get("/", || async { Redirect::to("/admin") });
+                route.get("/build/{*path}", serve_build_asset);
             });
         })
         .run()

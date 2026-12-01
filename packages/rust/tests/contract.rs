@@ -330,7 +330,7 @@ async fn end_to_end_admin_contract_endpoints() {
         Some("true")
     );
     let payload = res.as_json().unwrap();
-    assert_eq!(payload["component"], "tbtop/AdminPage");
+    assert_eq!(payload["component"], "admin/page");
     let validator = load_validator();
     assert!(validator.is_valid(&payload["props"]["structure"]));
 
