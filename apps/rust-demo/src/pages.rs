@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 use tbtop_admin::{
-    BadgeSpec, Breakpoints, Column, Cond, Effects, FieldOption, FormChild, InMemoryDriver,
-    IntoNode, ListItem, Node, Page, Rule, S, SectionOpts, Summary, Tab,
+    BadgeSpec, Breakpoints, Column, Cond, Effects, FieldOption, InMemoryDriver, ListItem, Node,
+    Page, Rule, S, SectionOpts, Summary, Tab,
 };
 
 /// Seeds sample posts into an [`InMemoryDriver`].
@@ -104,52 +104,46 @@ impl Page for DashboardPage {
                 ])
             }));
 
-        s.stack([
+        s.stack((
             s.display_text("Tabletop Admin — Laravel for Rust")
-                .variant("heading")
-                .into_node(),
+                .variant("heading"),
             s.display_text("Contract-first Rust DSL rendered over Inertia.")
-                .variant("muted")
-                .into_node(),
+                .variant("muted"),
             s.grid(
                 Breakpoints::new().sm(1).md(3),
                 [
-                    stat_total.into_node(),
+                    stat_total,
                     s.stat("Published")
                         .value(published_count)
                         .delta("+12%", "up")
-                        .icon("check")
-                        .into_node(),
+                        .icon("check"),
                     s.stat("Drafts")
                         .value(posts.len().saturating_sub(published_count))
-                        .icon("pencil")
-                        .into_node(),
+                        .icon("pencil"),
                 ],
             ),
             s.section(
                 SectionOpts::new()
                     .title("Traffic overview")
                     .description("Monthly page views across published posts."),
-                [chart_views.into_node()],
+                chart_views,
             ),
             s.section(
                 SectionOpts::new().title("Recent posts"),
-                [s.list("recentPosts")
-                    .items(posts.iter().take(5).map(|p| {
-                        let title = p.get("title").and_then(Value::as_str).unwrap_or("Untitled");
-                        let status = p.get("status").and_then(Value::as_str).unwrap_or("draft");
-                        ListItem::new(title)
-                            .meta(status)
-                            .color(if status == "published" {
-                                "success"
-                            } else {
-                                "warning"
-                            })
-                            .url("/admin/posts")
-                    }))
-                    .into_node()],
+                s.list("recentPosts").items(posts.iter().take(5).map(|p| {
+                    let title = p.get("title").and_then(Value::as_str).unwrap_or("Untitled");
+                    let status = p.get("status").and_then(Value::as_str).unwrap_or("draft");
+                    ListItem::new(title)
+                        .meta(status)
+                        .color(if status == "published" {
+                            "success"
+                        } else {
+                            "warning"
+                        })
+                        .url("/admin/posts")
+                })),
             ),
-        ])
+        ))
     }
 }
 
@@ -187,63 +181,48 @@ impl Page for PostsPage {
         let create_form = s
             .form(
                 "createPost",
-                vec![
-                    FormChild::Field(
-                        s.text("title")
-                            .label("Title")
-                            .required()
-                            .rules([Rule::Min(3.0), Rule::Max(200.0)]),
-                    ),
-                    FormChild::Field(
-                        s.slug("slug")
-                            .label("Slug")
-                            .from_field("title")
-                            .required()
-                            .rule(Rule::Regex("/^[a-z0-9-]+$/".into())),
-                    ),
-                    FormChild::Field(
-                        s.select("status")
-                            .label("Status")
-                            .default_value("draft")
-                            .options([
-                                FieldOption::new("draft", "Draft"),
-                                FieldOption::new("published", "Published"),
-                            ])
-                            .rules([
-                                Rule::Required,
-                                Rule::In(vec!["draft".into(), "published".into()]),
-                            ]),
-                    ),
-                    FormChild::Field(
-                        s.number("views")
-                            .label("Initial views")
-                            .default_value(0)
-                            .rules([Rule::Integer, Rule::Min(0.0)]),
-                    ),
-                    FormChild::LiveRegion(
-                        s.live_region("slugPreview")
-                            .depends_on(["title"])
-                            .render(|deps| {
-                                let title = deps
-                                    .get("title")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("Untitled");
-                                vec![
-                                    S::new()
-                                        .display_text(format!("Preview title: {title}"))
-                                        .variant("muted")
-                                        .into_node(),
-                                ]
-                            }),
-                    ),
-                    FormChild::Node(
-                        s.actions_row([s
-                            .action("submitPost")
-                            .label("Create post")
-                            .color("primary")
-                            .submit()]),
-                    ),
-                ],
+                (
+                    s.text("title")
+                        .label("Title")
+                        .required()
+                        .rules([Rule::Min(3.0), Rule::Max(200.0)]),
+                    s.slug("slug")
+                        .label("Slug")
+                        .from_field("title")
+                        .required()
+                        .rule(Rule::Regex("/^[a-z0-9-]+$/".into())),
+                    s.select("status")
+                        .label("Status")
+                        .default_value("draft")
+                        .options([
+                            FieldOption::new("draft", "Draft"),
+                            FieldOption::new("published", "Published"),
+                        ])
+                        .rules([
+                            Rule::Required,
+                            Rule::In(vec!["draft".into(), "published".into()]),
+                        ]),
+                    s.number("views")
+                        .label("Initial views")
+                        .default_value(0)
+                        .rules([Rule::Integer, Rule::Min(0.0)]),
+                    s.live_region("slugPreview")
+                        .depends_on(["title"])
+                        .render(|deps| {
+                            let title = deps
+                                .get("title")
+                                .and_then(Value::as_str)
+                                .unwrap_or("Untitled");
+                            S::new()
+                                .display_text(format!("Preview title: {title}"))
+                                .variant("muted")
+                        }),
+                    s.actions_row([s
+                        .action("submitPost")
+                        .label("Create post")
+                        .color("primary")
+                        .submit()]),
+                ),
             )
             .on_submit(move |ctx| {
                 let next_id = driver_create.all_rows("posts").len() as i64 + 1;
@@ -345,16 +324,16 @@ impl Page for PostsPage {
 
         let table = s.register_table(table);
 
-        s.stack([
-            s.display_text("Posts").variant("heading").into_node(),
-            table.into_node(),
+        s.stack((
+            s.display_text("Posts").variant("heading"),
+            table,
             s.section(
                 SectionOpts::new()
                     .title("New post")
                     .description("Validated on the server with Rust-typed per-field rules.")
                     .collapsible(true),
-                [create_form.into_node()],
+                create_form,
             ),
-        ])
+        ))
     }
 }

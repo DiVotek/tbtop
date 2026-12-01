@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 
 use super::cond::Cond;
 use super::fields::FieldBuilder;
-use super::node::{IntoNode, Node, collect_children, icon_value};
+use super::node::{IntoNode, IntoNodes, Node, collect_children, icon_value};
 
 pub type StatValueFn = Arc<dyn Fn(&Map<String, Value>) -> Value + Send + Sync>;
 pub type ChartQueryFn = Arc<dyn Fn(&Map<String, Value>) -> Value + Send + Sync>;
@@ -323,11 +323,11 @@ impl LiveRegion {
         self
     }
 
-    pub fn render(
-        mut self,
-        f: impl Fn(&Map<String, Value>) -> Vec<Node> + Send + Sync + 'static,
-    ) -> Self {
-        self.render_fn = Some(Arc::new(f));
+    pub fn render<R>(mut self, f: impl Fn(&Map<String, Value>) -> R + Send + Sync + 'static) -> Self
+    where
+        R: IntoNodes,
+    {
+        self.render_fn = Some(Arc::new(move |deps| f(deps).into_nodes()));
         self
     }
 

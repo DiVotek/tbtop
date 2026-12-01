@@ -4,8 +4,8 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 use tbtop_admin::{
     AdminRequest, AuthUser, Column, DisabledRange, Effects, FIELD_KINDS, FieldBuilder, FieldOption,
-    FormChild, InMemoryDriver, InMemoryNotificationStore, IntoNode, Node, Notification, Page,
-    PanelConfig, Rule, S, Summary, Tab, TabletopAdmin,
+    InMemoryDriver, InMemoryNotificationStore, IntoNode, Node, Notification, Page, PanelConfig,
+    Rule, S, Summary, Tab, TabletopAdmin,
 };
 
 fn contracts_dir() -> PathBuf {
@@ -68,10 +68,7 @@ fn all_26_field_kinds_validate_against_structure_schema() {
         assert_eq!(field.kind, *expected_kind);
     }
 
-    let form = s.form(
-        "allFields",
-        all_fields.into_iter().map(FormChild::Field).collect(),
-    );
+    let form = s.form("allFields", all_fields);
     let tree = form.into_node().to_value();
 
     let errors: Vec<String> = validator
@@ -105,60 +102,50 @@ impl Page for TestPostsPage {
         let form = s
             .form(
                 "postForm",
-                vec![
-                    FormChild::Field(
-                        s.text("title")
-                            .label("Title")
-                            .required()
-                            .rules([Rule::Min(3.0), Rule::Max(100.0)]),
-                    ),
-                    FormChild::Field(
-                        s.slug("slug")
-                            .from_field("title")
-                            .required()
-                            .rule(Rule::Regex("/^[a-z0-9-]+$/".into())),
-                    ),
-                    FormChild::Field(
-                        s.select("category")
-                            .query(|search, _| {
-                                let all = vec![
-                                    FieldOption::new("rust", "Rust"),
-                                    FieldOption::new("php", "PHP"),
-                                ];
-                                all.into_iter()
-                                    .filter(|o| {
-                                        search.is_empty()
-                                            || o.label
-                                                .to_lowercase()
-                                                .contains(&search.to_lowercase())
-                                    })
-                                    .collect()
-                            })
-                            .creatable(
-                                [s.text("name").required()],
-                                |v| json!({ "value": v["name"], "label": v["name"] }),
-                            ),
-                    ),
-                    FormChild::Field(s.daterange("window").disabled_ranges(|deps| {
+                (
+                    s.text("title")
+                        .label("Title")
+                        .required()
+                        .rules([Rule::Min(3.0), Rule::Max(100.0)]),
+                    s.slug("slug")
+                        .from_field("title")
+                        .required()
+                        .rule(Rule::Regex("/^[a-z0-9-]+$/".into())),
+                    s.select("category")
+                        .query(|search, _| {
+                            let all = vec![
+                                FieldOption::new("rust", "Rust"),
+                                FieldOption::new("php", "PHP"),
+                            ];
+                            all.into_iter()
+                                .filter(|o| {
+                                    search.is_empty()
+                                        || o.label.to_lowercase().contains(&search.to_lowercase())
+                                })
+                                .collect()
+                        })
+                        .creatable(
+                            [s.text("name").required()],
+                            |v| json!({ "value": v["name"], "label": v["name"] }),
+                        ),
+                    s.daterange("window").disabled_ranges(|deps| {
                         let start = if deps.get("title").and_then(Value::as_str) == Some("VIP") {
                             "2026-12-01"
                         } else {
                             "2026-11-01"
                         };
                         vec![DisabledRange::new(Some(start), None)]
-                    })),
-                    FormChild::Field(
-                        s.repeater("sections")
-                            .rules([Rule::Array])
-                            .fields([s.text("heading").required()]),
-                    ),
-                    FormChild::LiveRegion(s.live_region("preview").depends_on(["title"]).render(
-                        |deps| {
+                    }),
+                    s.repeater("sections")
+                        .rules([Rule::Array])
+                        .fields([s.text("heading").required()]),
+                    s.live_region("preview")
+                        .depends_on(["title"])
+                        .render(|deps| {
                             let t = deps.get("title").and_then(Value::as_str).unwrap_or("Empty");
-                            vec![S::new().display_text(format!("Live: {t}")).into_node()]
-                        },
-                    )),
-                ],
+                            S::new().display_text(format!("Live: {t}"))
+                        }),
+                ),
             )
             .on_submit(move |ctx| {
                 let mut row = ctx.data.clone();
@@ -246,12 +233,7 @@ impl Page for TestPostsPage {
             ]);
         let table = s.register_table(table);
 
-        s.stack([
-            stat.into_node(),
-            chart.into_node(),
-            table.into_node(),
-            form.into_node(),
-        ])
+        s.stack((stat, chart, table, form))
     }
 }
 

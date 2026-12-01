@@ -4,11 +4,16 @@ use futures::future::BoxFuture;
 use serde_json::{Map, Value};
 
 use super::action::ActionBuilder;
+use super::blocks::{
+    AlertBlock, DisplayImageBlock, DisplayKeyValueBlock, DisplayRichtextBlock, DisplayValueBlock,
+    HtmlBlock, MarkdownBlock, TextBlock,
+};
 use super::context::AuthUser;
 use super::effects::Effects;
 use super::fields::FieldBuilder;
 use super::node::{IntoNode, Node};
-use super::widgets::LiveRegion;
+use super::table::TableBuilder;
+use super::widgets::{ChartBuilder, ListBuilder, LiveRegion, Stat};
 
 /// Payload passed to form submit handlers.
 #[derive(Debug, Clone, Default)]
@@ -53,6 +58,116 @@ impl From<Node> for FormChild {
     }
 }
 
+macro_rules! impl_form_child_from_node_builder {
+    ($($ty:ty),+ $(,)?) => {
+        $(
+            impl From<$ty> for FormChild {
+                fn from(b: $ty) -> Self {
+                    Self::Node(b.into_node())
+                }
+            }
+        )+
+    };
+}
+
+impl_form_child_from_node_builder!(
+    TextBlock,
+    HtmlBlock,
+    MarkdownBlock,
+    AlertBlock,
+    DisplayValueBlock,
+    DisplayImageBlock,
+    DisplayRichtextBlock,
+    DisplayKeyValueBlock,
+    Stat,
+    ChartBuilder,
+    ListBuilder,
+    TableBuilder,
+);
+
+/// Converts a single child, array, `Vec`, or heterogeneous tuple of `impl Into<FormChild>`
+/// into `Vec<FormChild>`, removing `FormChild::Field(...)` / `FormChild::Node(...)` boilerplate.
+pub trait IntoFormChildren {
+    fn into_form_children(self) -> Vec<FormChild>;
+}
+
+impl IntoFormChildren for () {
+    fn into_form_children(self) -> Vec<FormChild> {
+        Vec::new()
+    }
+}
+
+impl<T: Into<FormChild>> IntoFormChildren for Vec<T> {
+    fn into_form_children(self) -> Vec<FormChild> {
+        self.into_iter().map(Into::into).collect()
+    }
+}
+
+impl<T: Into<FormChild>, const N: usize> IntoFormChildren for [T; N] {
+    fn into_form_children(self) -> Vec<FormChild> {
+        self.into_iter().map(Into::into).collect()
+    }
+}
+
+macro_rules! impl_single_form_child {
+    ($($ty:ty),+ $(,)?) => {
+        $(
+            impl IntoFormChildren for $ty {
+                fn into_form_children(self) -> Vec<FormChild> {
+                    vec![self.into()]
+                }
+            }
+        )+
+    };
+}
+
+impl_single_form_child!(
+    FormChild,
+    FieldBuilder,
+    LiveRegion,
+    ActionBuilder,
+    Node,
+    TextBlock,
+    HtmlBlock,
+    MarkdownBlock,
+    AlertBlock,
+    DisplayValueBlock,
+    DisplayImageBlock,
+    DisplayRichtextBlock,
+    DisplayKeyValueBlock,
+    Stat,
+    ChartBuilder,
+    ListBuilder,
+    TableBuilder,
+);
+
+macro_rules! impl_into_form_children_tuples {
+    ($($name:ident : $idx:tt),+) => {
+        impl<$($name: Into<FormChild>),+> IntoFormChildren for ($($name,)+) {
+            fn into_form_children(self) -> Vec<FormChild> {
+                vec![$(self.$idx.into()),+]
+            }
+        }
+    };
+}
+
+impl_into_form_children_tuples!(T0: 0);
+impl_into_form_children_tuples!(T0: 0, T1: 1);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7, T8: 8);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7, T8: 8, T9: 9);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7, T8: 8, T9: 9, T10: 10);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7, T8: 8, T9: 9, T10: 10, T11: 11);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7, T8: 8, T9: 9, T10: 10, T11: 11, T12: 12);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7, T8: 8, T9: 9, T10: 10, T11: 11, T12: 12, T13: 13);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7, T8: 8, T9: 9, T10: 10, T11: 11, T12: 12, T13: 13, T14: 14);
+impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7, T8: 8, T9: 9, T10: 10, T11: 11, T12: 12, T13: 13, T14: 14, T15: 15);
+
 /// Fluent builder for a `form` node.
 #[derive(Clone)]
 pub struct FormBuilder {
@@ -74,15 +189,21 @@ impl std::fmt::Debug for FormBuilder {
 }
 
 impl FormBuilder {
-    pub fn new(name: impl Into<String>, children: Vec<FormChild>) -> Self {
+    pub fn new(name: impl Into<String>, children: impl IntoFormChildren) -> Self {
         Self {
             name: name.into(),
-            children,
+            children: children.into_form_children(),
             record: Map::new(),
             submit_handler: None,
             unsaved_guard: None,
             included: true,
         }
+    }
+
+    /// Appends another child (field, live region, action, or layout/display node) to the form.
+    pub fn add(mut self, child: impl Into<FormChild>) -> Self {
+        self.children.push(child.into());
+        self
     }
 
     pub fn record(mut self, record: Map<String, Value>) -> Self {

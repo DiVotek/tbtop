@@ -11,9 +11,9 @@ use super::blocks::{
 use super::context::RenderContext;
 use super::effects::Effects;
 use super::fields::FieldBuilder;
-use super::form::{FormBuilder, FormChild};
+use super::form::{FormBuilder, FormChild, IntoFormChildren};
 use super::layout::{self, FlexOpts, LayoutOpts, SectionOpts, TabSpec};
-use super::node::{ColumnsSpec, IntoNode, Node};
+use super::node::{ColumnsSpec, IntoNode, IntoNodes, Node};
 use super::table::TableBuilder;
 use super::widgets::{ChartBuilder, ListBuilder, ListItem, LiveRegion, Stat};
 
@@ -164,47 +164,31 @@ impl S {
 
     // --- Layout & Chrome ---
 
-    pub fn stack(&self, children: impl IntoIterator<Item = impl IntoNode>) -> Node {
+    pub fn stack(&self, children: impl IntoNodes) -> Node {
         layout::stack(children)
     }
 
-    pub fn stack_with(
-        &self,
-        children: impl IntoIterator<Item = impl IntoNode>,
-        opts: LayoutOpts,
-    ) -> Node {
+    pub fn stack_with(&self, children: impl IntoNodes, opts: LayoutOpts) -> Node {
         layout::stack_with(children, opts)
     }
 
-    pub fn row(&self, children: impl IntoIterator<Item = impl IntoNode>) -> Node {
+    pub fn row(&self, children: impl IntoNodes) -> Node {
         layout::row(children)
     }
 
-    pub fn row_with(
-        &self,
-        children: impl IntoIterator<Item = impl IntoNode>,
-        opts: LayoutOpts,
-    ) -> Node {
+    pub fn row_with(&self, children: impl IntoNodes, opts: LayoutOpts) -> Node {
         layout::row_with(children, opts)
     }
 
-    pub fn flex(&self, children: impl IntoIterator<Item = impl IntoNode>, opts: FlexOpts) -> Node {
+    pub fn flex(&self, children: impl IntoNodes, opts: FlexOpts) -> Node {
         layout::flex(children, opts)
     }
 
-    pub fn grid(
-        &self,
-        cols: impl Into<ColumnsSpec>,
-        children: impl IntoIterator<Item = impl IntoNode>,
-    ) -> Node {
+    pub fn grid(&self, cols: impl Into<ColumnsSpec>, children: impl IntoNodes) -> Node {
         layout::grid(cols, children)
     }
 
-    pub fn section(
-        &self,
-        opts: SectionOpts,
-        children: impl IntoIterator<Item = impl IntoNode>,
-    ) -> Node {
+    pub fn section(&self, opts: SectionOpts, children: impl IntoNodes) -> Node {
         layout::section(opts, children)
     }
 
@@ -212,12 +196,12 @@ impl S {
         &self,
         label: impl Into<String>,
         collapsed: bool,
-        children: impl IntoIterator<Item = impl IntoNode>,
+        children: impl IntoNodes,
     ) -> Node {
         layout::collapsible(label, collapsed, children)
     }
 
-    pub fn aside(&self, children: impl IntoIterator<Item = impl IntoNode>) -> Node {
+    pub fn aside(&self, children: impl IntoNodes) -> Node {
         layout::aside(children)
     }
 
@@ -329,7 +313,7 @@ impl S {
 
     // --- Interactive builders ---
 
-    pub fn form(&self, name: impl Into<String>, children: Vec<FormChild>) -> FormBuilder {
+    pub fn form(&self, name: impl Into<String>, children: impl IntoFormChildren) -> FormBuilder {
         FormBuilder::new(name, children)
     }
 

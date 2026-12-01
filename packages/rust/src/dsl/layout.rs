@@ -1,6 +1,6 @@
 use serde_json::{Map, Value};
 
-use super::node::{ColumnsSpec, IntoNode, Node, collect_children, icon_value};
+use super::node::{ColumnsSpec, IntoNode, IntoNodes, Node, collect_children, icon_value};
 
 /// Common layout options shared by containers (`stack`, `row`, `grid`, `aside`, `collapsible`).
 #[derive(Debug, Clone, Default)]
@@ -162,8 +162,8 @@ impl SectionOpts {
         self
     }
 
-    pub fn actions(mut self, actions: impl IntoIterator<Item = impl IntoNode>) -> Self {
-        self.actions = actions.into_iter().map(IntoNode::into_node).collect();
+    pub fn actions(mut self, actions: impl IntoNodes) -> Self {
+        self.actions = actions.into_nodes();
         self
     }
 
@@ -210,8 +210,8 @@ impl TabSpec {
         self
     }
 
-    pub fn children(mut self, children: impl IntoIterator<Item = impl IntoNode>) -> Self {
-        self.children = children.into_iter().map(IntoNode::into_node).collect();
+    pub fn children(mut self, children: impl IntoNodes) -> Self {
+        self.children = children.into_nodes();
         self
     }
 
@@ -275,29 +275,29 @@ fn apply_layout_opts(opts: &mut Map<String, Value>, layout: LayoutOpts) {
     }
 }
 
-pub fn stack(children: impl IntoIterator<Item = impl IntoNode>) -> Node {
+pub fn stack(children: impl IntoNodes) -> Node {
     stack_with(children, LayoutOpts::default())
 }
 
-pub fn stack_with(children: impl IntoIterator<Item = impl IntoNode>, layout: LayoutOpts) -> Node {
+pub fn stack_with(children: impl IntoNodes, layout: LayoutOpts) -> Node {
     let mut opts = Map::new();
     apply_layout_opts(&mut opts, layout);
     opts.insert("children".into(), Value::Array(collect_children(children)));
     Node::with_parts("stack", opts, None, Map::new())
 }
 
-pub fn row(children: impl IntoIterator<Item = impl IntoNode>) -> Node {
+pub fn row(children: impl IntoNodes) -> Node {
     row_with(children, LayoutOpts::default())
 }
 
-pub fn row_with(children: impl IntoIterator<Item = impl IntoNode>, layout: LayoutOpts) -> Node {
+pub fn row_with(children: impl IntoNodes, layout: LayoutOpts) -> Node {
     let mut opts = Map::new();
     apply_layout_opts(&mut opts, layout);
     opts.insert("children".into(), Value::Array(collect_children(children)));
     Node::with_parts("row", opts, None, Map::new())
 }
 
-pub fn flex(children: impl IntoIterator<Item = impl IntoNode>, flex_opts: FlexOpts) -> Node {
+pub fn flex(children: impl IntoNodes, flex_opts: FlexOpts) -> Node {
     let mut opts = Map::new();
     opts.insert(
         "direction".into(),
@@ -328,17 +328,14 @@ pub fn flex(children: impl IntoIterator<Item = impl IntoNode>, flex_opts: FlexOp
     Node::with_parts("flex", opts, None, Map::new())
 }
 
-pub fn grid(
-    cols: impl Into<ColumnsSpec>,
-    children: impl IntoIterator<Item = impl IntoNode>,
-) -> Node {
+pub fn grid(cols: impl Into<ColumnsSpec>, children: impl IntoNodes) -> Node {
     grid_with(cols, LayoutOpts::default(), children)
 }
 
 pub fn grid_with(
     cols: impl Into<ColumnsSpec>,
     layout: LayoutOpts,
-    children: impl IntoIterator<Item = impl IntoNode>,
+    children: impl IntoNodes,
 ) -> Node {
     let mut opts = Map::new();
     opts.insert("cols".into(), cols.into().to_value());
@@ -347,10 +344,7 @@ pub fn grid_with(
     Node::with_parts("grid", opts, None, Map::new())
 }
 
-pub fn section(
-    section_opts: SectionOpts,
-    children: impl IntoIterator<Item = impl IntoNode>,
-) -> Node {
+pub fn section(section_opts: SectionOpts, children: impl IntoNodes) -> Node {
     let mut opts = Map::new();
     if let Some(title) = section_opts.title {
         opts.insert("title".into(), Value::String(title));
@@ -403,11 +397,7 @@ pub fn section(
     Node::with_parts("section", opts, None, Map::new())
 }
 
-pub fn collapsible(
-    label: impl Into<String>,
-    collapsed: bool,
-    children: impl IntoIterator<Item = impl IntoNode>,
-) -> Node {
+pub fn collapsible(label: impl Into<String>, collapsed: bool, children: impl IntoNodes) -> Node {
     let mut opts = Map::new();
     opts.insert("collapsed".into(), Value::Bool(collapsed));
     opts.insert("label".into(), Value::String(label.into()));
@@ -415,7 +405,7 @@ pub fn collapsible(
     Node::with_parts("collapsible", opts, None, Map::new())
 }
 
-pub fn aside(children: impl IntoIterator<Item = impl IntoNode>) -> Node {
+pub fn aside(children: impl IntoNodes) -> Node {
     let mut opts = Map::new();
     opts.insert("children".into(), Value::Array(collect_children(children)));
     Node::with_parts("aside", opts, None, Map::new())
@@ -432,7 +422,7 @@ pub fn tabs(tabs_list: impl IntoIterator<Item = TabSpec>, name: Option<&str>) ->
 
 pub fn action_group(
     label: impl Into<String>,
-    actions: impl IntoIterator<Item = impl IntoNode>,
+    actions: impl IntoNodes,
     as_kind: Option<&str>,
 ) -> Node {
     let mut opts = Map::new();
@@ -444,17 +434,11 @@ pub fn action_group(
     Node::with_parts("actionGroup", opts, None, Map::new())
 }
 
-pub fn dropdown(
-    label: impl Into<String>,
-    actions: impl IntoIterator<Item = impl IntoNode>,
-) -> Node {
+pub fn dropdown(label: impl Into<String>, actions: impl IntoNodes) -> Node {
     action_group(label, actions, Some("dropdown"))
 }
 
-pub fn actions_row(
-    actions: impl IntoIterator<Item = impl IntoNode>,
-    variant: Option<&str>,
-) -> Node {
+pub fn actions_row(actions: impl IntoNodes, variant: Option<&str>) -> Node {
     let mut opts = Map::new();
     opts.insert("children".into(), Value::Array(collect_children(actions)));
     if let Some(v) = variant {
