@@ -4,7 +4,10 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
-use tbtop_admin::{Clause, QueryDriver, QueryResult, TableQuery};
+use tbtop_admin::{
+    Aggregate, Clause, DriverError, QueryDriver, QueryResult, SortDir, TableQuery,
+    aggregate_in_memory,
+};
 
 /// SQLite-backed store for the blog demo (`authors` + `posts`), also implementing [`QueryDriver`].
 #[derive(Clone)]
@@ -415,7 +418,7 @@ impl BlogStore {
 
 #[async_trait]
 impl QueryDriver for BlogStore {
-    async fn query(&self, _table: &str, q: &TableQuery) -> Result<QueryResult, String> {
+    async fn query(&self, _table: &str, q: &TableQuery) -> Result<QueryResult, DriverError> {
         let mut rows = self.all_posts();
 
         // Filter clauses
@@ -445,7 +448,7 @@ impl QueryDriver for BlogStore {
 
         // Sort
         if let Some(ref field) = q.sort_field {
-            let desc = q.sort_dir.eq_ignore_ascii_case("desc");
+            let desc = q.sort_dir == SortDir::Desc;
             rows.sort_by(|a, b| {
                 let ord = cmp_values(a.get(field), b.get(field));
                 if desc { ord.reverse() } else { ord }
@@ -467,8 +470,8 @@ impl QueryDriver for BlogStore {
         _table: &str,
         key: &Value,
         patch: &Map<String, Value>,
-    ) -> Result<(), String> {
-        let id = value_as_i64(key).ok_or_else(|| "invalid row key".to_string())?;
+    ) -> Result<(), DriverError> {
+        let id = value_as_i64(key).ok_or_else(|| DriverError::record_not_found("posts", key))?;
         self.update_post(id, patch);
         Ok(())
     }
@@ -478,17 +481,29 @@ impl QueryDriver for BlogStore {
         _table: &str,
         _order_column: &str,
         ordered_keys: &[Value],
-    ) -> Result<(), String> {
+    ) -> Result<(), DriverError> {
         let conn = self.conn.lock().expect("sqlite lock");
         for (idx, k) in ordered_keys.iter().enumerate() {
             if let Some(id) = value_as_i64(k) {
-                let _ = conn.execute(
+                conn.execute(
                     "UPDATE posts SET sort_order = ?1 WHERE id = ?2",
                     params![idx as i64 + 1, id],
-                );
+                )
+                .map_err(DriverError::backend)?;
             }
         }
         Ok(())
+    }
+
+    async fn aggregate(
+        &self,
+        table: &str,
+        q: &TableQuery,
+        func: Aggregate,
+        field: &str,
+    ) -> Result<Value, DriverError> {
+        // The demo table is small and filtered in memory anyway.
+        aggregate_in_memory(self, table, q, func, field).await
     }
 }
 

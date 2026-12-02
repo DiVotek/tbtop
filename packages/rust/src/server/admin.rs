@@ -1,120 +1,211 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::auth::RequestAuth;
 use crate::dsl::form::rule_entries_of;
-use crate::dsl::{ActionCtx, AuthUser, FormSubmitCtx, RenderContext, S};
+use crate::dsl::{
+    ActionCtx, AuthUser, Effects, FormSubmitCtx, IntoNode, RenderContext, S, SortDir,
+};
 use crate::error::AdminError;
-use crate::validation::{HostRule, HostRules, ValidationFailure, Validator};
+use crate::validation::{HostRule, HostRules, Validator};
 
-use super::driver::{Clause, InMemoryDriver, QueryDriver, TableQuery, compute_aggregate};
+use super::driver::{Aggregate, Clause, InMemoryDriver, QueryDriver, TableQuery};
+use super::export;
 use super::media::{InMemoryMediaLibrary, MediaLibrary, MediaListQuery};
 use super::panel::{
     AbilityConfigurer, Disk, InMemoryDisk, InMemoryNotificationStore, NavItem, NotificationStore,
-    Page, PanelConfig, UserResolver,
+    Page, PanelConfig, StoredFile,
 };
-use super::xlsx::encode_xlsx;
+use super::signing::UrlSigner;
+
+/// Session key the provider stores flashed effects + errors under.
+pub const FLASH_SESSION_KEY: &str = "tbtop.flash";
+/// Session key the provider stores the chosen UI locale under.
+pub const LOCALE_SESSION_KEY: &str = "tbtop.locale";
+
+/// Effects and validation errors flashed to the next page load (Inertia's `flash` / `errors`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Flash {
+    #[serde(default)]
+    pub effects: Vec<Value>,
+    #[serde(default)]
+    pub errors: Map<String, Value>,
+}
+
+impl Flash {
+    pub fn is_empty(&self) -> bool {
+        self.effects.is_empty() && self.errors.is_empty()
+    }
+}
+
+/// A file from a multipart request (`file` field).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UploadedPart {
+    pub filename: String,
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
 
 /// Framework-agnostic HTTP request envelope handled by [`TabletopAdmin`].
-#[derive(Debug, Clone)]
+///
+/// [`TabletopServiceProvider`](crate::TabletopServiceProvider) builds it from a Laravel for
+/// Rust request: the user comes from the host's guard (`auth`), `flash` and `locale` from the
+/// session, `signer` from the application key. Nothing here is read from a client header
+/// that could impersonate a user.
+#[derive(Clone)]
 pub struct AdminRequest {
     pub method: String,
     pub path: String,
     pub query: HashMap<String, String>,
+    /// The query string as sent, for repeated keys (`columns[]=a&columns[]=b`).
+    pub raw_query: Option<String>,
     pub headers: HashMap<String, String>,
     pub body: Option<Value>,
-    pub raw_body: Option<Vec<u8>>,
+    /// The multipart `file` field, already read by the framework.
+    pub file: Option<UploadedPart>,
+    /// A user the host authenticated out of band (tests, non-session hosts). Takes precedence
+    /// over `auth`.
     pub user: Option<AuthUser>,
+    /// The host's guard for this request.
+    pub auth: Option<Arc<dyn RequestAuth>>,
+    /// Effects/errors flashed by the previous request.
+    pub flash: Flash,
+    /// UI locale stored in the session by `POST {prefix}/locale`.
+    pub locale: Option<String>,
+    /// Signs private-upload preview URLs; `None` when the app has no key.
+    pub signer: Option<UrlSigner>,
+}
+
+impl std::fmt::Debug for AdminRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AdminRequest")
+            .field("method", &self.method)
+            .field("path", &self.path)
+            .field("query", &self.query)
+            .field("user", &self.user)
+            .field("has_auth", &self.auth.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl AdminRequest {
-    pub fn get(path: impl Into<String>) -> Self {
+    pub fn new(method: impl Into<String>, path: impl Into<String>) -> Self {
         Self {
-            method: "GET".into(),
+            method: method.into().to_ascii_uppercase(),
             path: path.into(),
             query: HashMap::new(),
+            raw_query: None,
             headers: HashMap::new(),
             body: None,
-            raw_body: None,
+            file: None,
             user: None,
+            auth: None,
+            flash: Flash::default(),
+            locale: None,
+            signer: None,
         }
+    }
+
+    pub fn get(path: impl Into<String>) -> Self {
+        Self::new("GET", path)
     }
 
     pub fn post(path: impl Into<String>, body: Value) -> Self {
-        Self {
-            method: "POST".into(),
-            path: path.into(),
-            query: HashMap::new(),
-            headers: HashMap::new(),
-            body: Some(body),
-            raw_body: None,
-            user: None,
-        }
+        Self::new("POST", path).with_body(body)
     }
 
-    pub fn post_raw(
-        path: impl Into<String>,
-        content_type: impl Into<String>,
-        bytes: Vec<u8>,
-    ) -> Self {
-        let mut headers = HashMap::new();
-        headers.insert("content-type".into(), content_type.into());
-        Self {
-            method: "POST".into(),
-            path: path.into(),
-            query: HashMap::new(),
-            headers,
-            body: None,
-            raw_body: Some(bytes),
-            user: None,
-        }
+    /// A multipart `POST` carrying one `file` field plus text `fields`.
+    pub fn post_file(path: impl Into<String>, file: UploadedPart, fields: Value) -> Self {
+        let mut req = Self::new("POST", path).with_body(fields);
+        req.file = Some(file);
+        req
     }
 
     pub fn patch(path: impl Into<String>, body: Value) -> Self {
-        Self {
-            method: "PATCH".into(),
-            path: path.into(),
-            query: HashMap::new(),
-            headers: HashMap::new(),
-            body: Some(body),
-            raw_body: None,
-            user: None,
-        }
+        Self::new("PATCH", path).with_body(body)
     }
 
     pub fn delete(path: impl Into<String>) -> Self {
-        Self {
-            method: "DELETE".into(),
-            path: path.into(),
-            query: HashMap::new(),
-            headers: HashMap::new(),
-            body: None,
-            raw_body: None,
-            user: None,
-        }
+        Self::new("DELETE", path)
     }
 
+    #[must_use]
+    pub fn with_body(mut self, body: Value) -> Self {
+        self.body = Some(body);
+        self
+    }
+
+    #[must_use]
     pub fn with_header(mut self, k: impl Into<String>, v: impl Into<String>) -> Self {
         self.headers.insert(k.into().to_lowercase(), v.into());
         self
     }
 
+    #[must_use]
     pub fn with_query(mut self, k: impl Into<String>, v: impl Into<String>) -> Self {
         self.query.insert(k.into(), v.into());
         self
     }
 
+    #[must_use]
     pub fn with_user(mut self, user: AuthUser) -> Self {
         self.user = Some(user);
+        self
+    }
+
+    #[must_use]
+    pub fn with_auth(mut self, auth: Arc<dyn RequestAuth>) -> Self {
+        self.auth = Some(auth);
+        self
+    }
+
+    #[must_use]
+    pub fn with_flash(mut self, flash: Flash) -> Self {
+        self.flash = flash;
+        self
+    }
+
+    #[must_use]
+    pub fn with_signer(mut self, signer: UrlSigner) -> Self {
+        self.signer = Some(signer);
         self
     }
 
     pub fn is_inertia(&self) -> bool {
         self.headers
             .get("x-inertia")
-            .map(|v| v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false)
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+    }
+
+    /// A JSON client (`fetch` from the table/select/upload code), not a page visit.
+    pub fn wants_json(&self) -> bool {
+        !self.is_inertia()
+            && (self
+                .headers
+                .get("accept")
+                .is_some_and(|a| a.contains("/json") || a.contains("+json"))
+                || self
+                    .headers
+                    .get("x-requested-with")
+                    .is_some_and(|v| v.eq_ignore_ascii_case("XMLHttpRequest")))
+    }
+
+    /// Every value of a repeated query key, in order (falls back to `query`).
+    pub fn query_values(&self, name: &str) -> Vec<String> {
+        match &self.raw_query {
+            Some(raw) => url::form_urlencoded::parse(raw.as_bytes())
+                .filter(|(k, _)| k == name)
+                .map(|(_, v)| v.into_owned())
+                .collect(),
+            None => self.query.get(name).cloned().into_iter().collect(),
+        }
+    }
+
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name).map(String::as_str)
     }
 }
 
@@ -124,6 +215,10 @@ pub struct AdminResponse {
     pub status: u16,
     pub headers: HashMap<String, String>,
     pub body: AdminBody,
+    /// Effects/errors to flash to the next request (stored in the session by the provider).
+    pub flash: Option<Flash>,
+    /// UI locale to remember in the session.
+    pub locale: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -131,173 +226,151 @@ pub enum AdminBody {
     Json(Value),
     Text(String),
     Bytes(Vec<u8>),
+    Empty,
 }
 
 impl AdminResponse {
-    pub fn json(status: u16, value: Value) -> Self {
+    fn with_body(status: u16, content_type: Option<&str>, body: AdminBody) -> Self {
         let mut headers = HashMap::new();
-        headers.insert("content-type".into(), "application/json".into());
+        if let Some(ct) = content_type {
+            headers.insert("content-type".into(), ct.to_string());
+        }
         Self {
             status,
             headers,
-            body: AdminBody::Json(value),
+            body,
+            flash: None,
+            locale: None,
         }
+    }
+
+    pub fn json(status: u16, value: Value) -> Self {
+        Self::with_body(status, Some("application/json"), AdminBody::Json(value))
+    }
+
+    /// Serializes `value` as a JSON response; a serialization failure is our bug (`500`).
+    pub fn json_of(status: u16, value: &impl Serialize) -> Self {
+        match serde_json::to_value(value) {
+            Ok(v) => Self::json(status, v),
+            Err(err) => Self::from_error(AdminError::internal(err)),
+        }
+    }
+
+    pub fn no_content() -> Self {
+        Self::with_body(204, None, AdminBody::Empty)
     }
 
     pub fn inertia(page_object: Value) -> Self {
-        let mut headers = HashMap::new();
-        headers.insert("content-type".into(), "application/json".into());
-        headers.insert("x-inertia".into(), "true".into());
-        headers.insert("vary".into(), "X-Inertia".into());
-        Self {
-            status: 200,
-            headers,
-            body: AdminBody::Json(page_object),
-        }
+        Self::json(200, page_object)
+            .with_header("x-inertia", "true")
+            .with_header("vary", "X-Inertia")
     }
 
     pub fn html(html: String) -> Self {
-        let mut headers = HashMap::new();
-        headers.insert("content-type".into(), "text/html; charset=utf-8".into());
-        Self {
-            status: 200,
-            headers,
-            body: AdminBody::Text(html),
-        }
-    }
-
-    pub fn csv(filename: &str, csv: String) -> Self {
-        let mut headers = HashMap::new();
-        headers.insert("content-type".into(), "text/csv; charset=utf-8".into());
-        headers.insert(
-            "content-disposition".into(),
-            format!("attachment; filename=\"{filename}.csv\""),
-        );
-        Self {
-            status: 200,
-            headers,
-            body: AdminBody::Text(csv),
-        }
-    }
-
-    pub fn xlsx(filename: &str, bytes: Vec<u8>) -> Self {
-        let mut headers = HashMap::new();
-        headers.insert(
-            "content-type".into(),
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".into(),
-        );
-        headers.insert(
-            "content-disposition".into(),
-            format!("attachment; filename=\"{filename}.xlsx\""),
-        );
-        Self {
-            status: 200,
-            headers,
-            body: AdminBody::Bytes(bytes),
-        }
+        Self::with_body(200, Some("text/html; charset=utf-8"), AdminBody::Text(html))
     }
 
     pub fn redirect(location: impl Into<String>) -> Self {
-        let mut headers = HashMap::new();
-        headers.insert("location".into(), location.into());
-        Self {
-            status: 302,
-            headers,
-            body: AdminBody::Text(String::new()),
-        }
+        Self::with_body(302, None, AdminBody::Empty).with_header("location", location)
     }
 
     pub fn see_other(location: impl Into<String>) -> Self {
-        let mut headers = HashMap::new();
-        headers.insert("location".into(), location.into());
-        Self {
-            status: 303,
-            headers,
-            body: AdminBody::Text(String::new()),
-        }
+        Self::with_body(303, None, AdminBody::Empty).with_header("location", location)
     }
 
     pub fn bytes(content_type: impl Into<String>, filename: Option<&str>, bytes: Vec<u8>) -> Self {
-        let mut headers = HashMap::new();
-        headers.insert("content-type".into(), content_type.into());
-        if let Some(name) = filename {
-            headers.insert(
-                "content-disposition".into(),
-                format!("attachment; filename=\"{name}\""),
-            );
-        }
-        Self {
-            status: 200,
-            headers,
-            body: AdminBody::Bytes(bytes),
+        let ct = content_type.into();
+        let res = Self::with_body(200, Some(&ct), AdminBody::Bytes(bytes));
+        match filename {
+            Some(name) => res.with_header("content-disposition", export::attachment(name)),
+            None => res,
         }
     }
 
     pub fn from_error(err: AdminError) -> Self {
-        match err {
-            AdminError::Validation(errors) => Self::json(
-                422,
-                json!({ "message": "The given data was invalid.", "errors": errors }),
-            ),
-            AdminError::NotFound(msg) => Self::json(404, json!({ "message": msg })),
-            AdminError::Forbidden(msg) => Self::json(403, json!({ "message": msg })),
-            AdminError::BadRequest(msg) => Self::json(400, json!({ "message": msg })),
-            AdminError::Internal(e) => Self::json(500, json!({ "message": e.to_string() })),
-        }
+        Self::json(err.status_code(), err.to_body())
     }
 
+    #[must_use]
     pub fn with_header(mut self, k: impl Into<String>, v: impl Into<String>) -> Self {
         self.headers.insert(k.into().to_lowercase(), v.into());
+        self
+    }
+
+    #[must_use]
+    pub fn with_status(mut self, status: u16) -> Self {
+        self.status = status;
+        self
+    }
+
+    #[must_use]
+    pub fn with_flash(mut self, flash: Flash) -> Self {
+        self.flash = (!flash.is_empty()).then_some(flash);
         self
     }
 
     pub fn as_json(&self) -> Option<&Value> {
         match &self.body {
             AdminBody::Json(v) => Some(v),
-            AdminBody::Text(_) | AdminBody::Bytes(_) => None,
+            _ => None,
         }
     }
 
     pub fn as_text(&self) -> Option<&str> {
         match &self.body {
             AdminBody::Text(s) => Some(s),
-            AdminBody::Json(_) | AdminBody::Bytes(_) => None,
+            _ => None,
         }
     }
 
     pub fn as_bytes(&self) -> Option<&[u8]> {
         match &self.body {
             AdminBody::Bytes(b) => Some(b),
-            AdminBody::Json(_) | AdminBody::Text(_) => None,
+            _ => None,
         }
     }
 }
 
+impl From<AdminError> for AdminResponse {
+    fn from(err: AdminError) -> Self {
+        Self::from_error(err)
+    }
+}
+
 /// Core Tabletop admin panel runtime, shared as a singleton in the Laravel for Rust container.
+///
+/// Backends are explicit: [`TabletopAdmin::new`] starts with none, and an endpoint whose
+/// backend is missing answers `404` (media, notifications, uploads) or `500` (tables) and
+/// logs why. [`TabletopAdmin::in_memory`] wires in-memory backends for tests and prototypes.
 #[derive(Clone)]
 pub struct TabletopAdmin {
     pub config: PanelConfig,
     pages: Vec<Arc<dyn Page>>,
-    driver: Arc<dyn QueryDriver>,
-    notifications: Arc<dyn NotificationStore>,
-    disk: Arc<dyn Disk>,
-    media: Arc<dyn MediaLibrary>,
-    user_resolver: Option<UserResolver>,
+    driver: Option<Arc<dyn QueryDriver>>,
+    notifications: Option<Arc<dyn NotificationStore>>,
+    disk: Option<Arc<dyn Disk>>,
+    media: Option<Arc<dyn MediaLibrary>>,
     ability_configurer: Option<AbilityConfigurer>,
-    logout_handler: Option<Arc<dyn Fn(&AdminRequest) + Send + Sync>>,
+    logout_handler: Option<LogoutHandler>,
     host_rules: HostRules,
 }
 
+type LogoutHandler = Arc<dyn Fn(&AdminRequest) + Send + Sync>;
+type RouteParams = HashMap<String, String>;
+/// A matched page: the page, its route params, the matched slug, and the endpoint segments.
+type PageMatch = (Arc<dyn Page>, RouteParams, String, Vec<String>);
+
 impl TabletopAdmin {
+    /// A panel with no data backends; add them with [`driver`](Self::driver),
+    /// [`notifications`](Self::notifications), [`disk`](Self::disk), [`media`](Self::media).
     pub fn new(config: PanelConfig) -> Self {
         Self {
             config,
             pages: Vec::new(),
-            driver: Arc::new(InMemoryDriver::new()),
-            notifications: Arc::new(InMemoryNotificationStore::new()),
-            disk: Arc::new(InMemoryDisk::new()),
-            media: Arc::new(InMemoryMediaLibrary::new()),
-            user_resolver: None,
+            driver: None,
+            notifications: None,
+            disk: None,
+            media: None,
             ability_configurer: None,
             logout_handler: None,
             host_rules: HostRules::default(),
@@ -306,61 +379,73 @@ impl TabletopAdmin {
 
     /// Registers a validation [`HostRule`] answering to the Laravel rule `name`; a rule
     /// with neither a built-in check nor a registration fails validation with a `500`.
+    #[must_use]
     pub fn host_rule(mut self, name: impl Into<String>, rule: impl HostRule + 'static) -> Self {
         self.host_rules.insert(name, rule);
         self
     }
 
     fn validator(&self) -> Validator<'_> {
-        Validator::new()
-            .driver(self.driver.as_ref())
-            .host_rules(self.host_rules.clone())
+        let validator = Validator::new().host_rules(self.host_rules.clone());
+        match self.driver.as_deref() {
+            Some(driver) => validator.driver(driver),
+            None => validator,
+        }
     }
 
-    /// Registers a host callback invoked on `POST {prefix}/logout` (e.g. to clear session/cookies).
+    /// A panel on in-memory backends (data lost on restart). For tests and prototypes only.
+    pub fn in_memory(config: PanelConfig) -> Self {
+        Self::new(config)
+            .driver(Arc::new(InMemoryDriver::new()))
+            .notifications(Arc::new(InMemoryNotificationStore::new()))
+            .disk(Arc::new(InMemoryDisk::new()))
+            .media(Arc::new(InMemoryMediaLibrary::new()))
+    }
+
+    /// Registers a host callback invoked on `POST {prefix}/logout`, after the guard signed out.
+    #[must_use]
     pub fn on_logout(mut self, f: impl Fn(&AdminRequest) + Send + Sync + 'static) -> Self {
         self.logout_handler = Some(Arc::new(f));
         self
     }
 
+    #[must_use]
     pub fn page(mut self, page: impl Page + 'static) -> Self {
         self.pages.push(Arc::new(page));
         self
     }
 
+    #[must_use]
     pub fn pages(mut self, pages: Vec<Arc<dyn Page>>) -> Self {
         self.pages.extend(pages);
         self
     }
 
+    #[must_use]
     pub fn driver(mut self, driver: Arc<dyn QueryDriver>) -> Self {
-        self.driver = driver;
+        self.driver = Some(driver);
         self
     }
 
+    #[must_use]
     pub fn notifications(mut self, store: Arc<dyn NotificationStore>) -> Self {
-        self.notifications = store;
+        self.notifications = Some(store);
         self
     }
 
+    #[must_use]
     pub fn disk(mut self, disk: Arc<dyn Disk>) -> Self {
-        self.disk = disk;
+        self.disk = Some(disk);
         self
     }
 
+    #[must_use]
     pub fn media(mut self, media: Arc<dyn MediaLibrary>) -> Self {
-        self.media = media;
+        self.media = Some(media);
         self
     }
 
-    pub fn resolve_user(
-        mut self,
-        f: impl Fn(&HashMap<String, String>) -> Option<AuthUser> + Send + Sync + 'static,
-    ) -> Self {
-        self.user_resolver = Some(Arc::new(f));
-        self
-    }
-
+    #[must_use]
     pub fn configure_abilities(
         mut self,
         f: impl Fn(&RenderContext) + Send + Sync + 'static,
@@ -373,60 +458,115 @@ impl TabletopAdmin {
         &self.config.prefix
     }
 
+    fn query_driver(&self) -> Result<&dyn QueryDriver, AdminError> {
+        self.driver.as_deref().ok_or_else(|| {
+            AdminError::internal_message("no QueryDriver configured: call TabletopAdmin::driver()")
+        })
+    }
+
     /// Dispatches an incoming HTTP request to the matching panel or page-scoped endpoint.
     pub async fn handle(&self, req: AdminRequest) -> AdminResponse {
-        let user = req.user.clone().or_else(|| {
-            self.user_resolver
-                .as_ref()
-                .and_then(|resolver| resolver(&req.headers))
-        });
+        let auth = req.auth.clone();
+        crate::auth::with_auth(auth, self.dispatch(req)).await
+    }
+
+    async fn current_user(&self, req: &AdminRequest) -> Result<Option<AuthUser>, AdminError> {
+        if let Some(user) = &req.user {
+            return Ok(Some(user.clone()));
+        }
+        match &req.auth {
+            Some(auth) => auth.user().await,
+            None => Ok(None),
+        }
+    }
+
+    /// The guest response when the panel requires auth: `401` for JSON clients, else a
+    /// redirect to the login page.
+    fn deny_guest(&self, req: &AdminRequest, user: Option<&AuthUser>) -> Option<AdminResponse> {
+        if !self.config.require_auth || user.is_some() {
+            return None;
+        }
+        let unauthenticated = || AdminResponse::json(401, json!({ "message": "Unauthenticated." }));
+        if req.wants_json() {
+            return Some(unauthenticated());
+        }
+        Some(match self.config.login_url {
+            Some(ref login) => AdminResponse::redirect(login.clone()),
+            None => unauthenticated(),
+        })
+    }
+
+    fn home_href(&self, ctx: &RenderContext) -> Option<String> {
+        self.navigation(ctx)
+            .into_iter()
+            .next()
+            .map(|item| item.href)
+    }
+
+    async fn dispatch(&self, req: AdminRequest) -> AdminResponse {
+        let user = match self.current_user(&req).await {
+            Ok(user) => user,
+            Err(err) => return AdminResponse::from_error(err),
+        };
 
         let prefix = self.config.prefix.trim_end_matches('/');
         let rel = req
             .path
             .strip_prefix(prefix)
             .unwrap_or(&req.path)
-            .trim_start_matches('/');
+            .trim_matches('/')
+            .to_string();
 
-        // Panel-owned endpoints (`/_tbtop/...`, `/api/notifications`, `/locale`, `/logout`)
-        if let Some(panel_sub) = rel.strip_prefix("_tbtop/") {
-            return self.handle_panel_endpoint(panel_sub, &req, user).await;
-        }
+        // Panel-owned endpoints (`/api/notifications`, `/api/media`, `/locale`, `/logout`)
         if rel == "api/notifications" || rel.starts_with("api/notifications/") {
-            let sub = rel.strip_prefix("api/").unwrap_or(rel);
-            return self.handle_panel_endpoint(sub, &req, user).await;
+            if let Some(res) = self.deny_guest(&req, user.as_ref()) {
+                return res;
+            }
+            let sub = rel
+                .trim_start_matches("api/notifications")
+                .trim_matches('/');
+            return self.handle_notifications(sub, &req, user.as_ref()).await;
         }
         if rel == "api/media" || rel.starts_with("api/media/") {
-            let sub = rel
-                .strip_prefix("api/media")
-                .unwrap_or("")
-                .trim_matches('/');
+            if let Some(res) = self.deny_guest(&req, user.as_ref()) {
+                return res;
+            }
+            let ctx = self.build_context(user, &req);
+            if let Some(ref gate) = self.config.media_gate
+                && !ctx.allows(gate, &[])
+            {
+                return AdminResponse::json(
+                    403,
+                    json!({ "message": "This action is unauthorized." }),
+                );
+            }
+            let sub = rel.trim_start_matches("api/media").trim_matches('/');
             return self.handle_media_endpoint(sub, &req).await;
         }
-        if req.method.eq_ignore_ascii_case("POST") && (rel == "locale" || rel == "logout") {
-            return self.handle_panel_endpoint(rel, &req, user).await;
+        if req.method == "POST" && (rel == "locale" || rel == "logout") {
+            return self.handle_panel_endpoint(&rel, &req).await;
         }
 
-        // Match page + route params + optional sub-endpoint
-        let (page, params, matched_slug, sub_segments) = match self.match_page(rel) {
-            Some(found) => found,
-            None => {
-                if self.config.require_auth && user.is_none() {
-                    if let Some(ref login) = self.config.login_url {
-                        return AdminResponse::redirect(login.clone());
-                    }
-                    return AdminResponse::json(401, json!({ "message": "Unauthenticated." }));
-                }
-                return AdminResponse::json(404, json!({ "message": "Admin page not found." }));
+        let Some((page, params, matched_slug, sub_segments)) = self.match_page(&rel) else {
+            if let Some(res) = self.deny_guest(&req, user.as_ref()) {
+                return res;
             }
+            let ctx = self.build_context(user, &req);
+            // `GET {prefix}/` → the panel's home page (the logo link target).
+            if rel.is_empty()
+                && req.method == "GET"
+                && let Some(home) = self.home_href(&ctx)
+            {
+                return AdminResponse::redirect(home);
+            }
+            return self.render_not_found(&ctx, &req);
         };
 
         // Auth guard check (host owns login; public auth pages bypass require_auth)
-        if self.config.require_auth && !page.is_public() && user.is_none() {
-            if let Some(ref login) = self.config.login_url {
-                return AdminResponse::redirect(login.clone());
-            }
-            return AdminResponse::json(401, json!({ "message": "Unauthenticated." }));
+        if !page.is_public()
+            && let Some(res) = self.deny_guest(&req, user.as_ref())
+        {
+            return res;
         }
 
         let mut ctx = self.build_context(user, &req);
@@ -442,9 +582,7 @@ impl TabletopAdmin {
             Err(err) => return AdminResponse::from_error(err),
         };
 
-        if sub_segments.is_empty()
-            && (req.method.eq_ignore_ascii_case("GET") || req.method.eq_ignore_ascii_case("HEAD"))
-        {
+        if sub_segments.is_empty() && (req.method == "GET" || req.method == "HEAD") {
             return self.render_page(
                 page.as_ref(),
                 &matched_slug,
@@ -455,7 +593,7 @@ impl TabletopAdmin {
             );
         }
 
-        self.handle_page_endpoint(&s, &sub_segments, &req, &ctx)
+        self.handle_page_endpoint(&s, &matched_slug, &sub_segments, &req, &ctx)
             .await
     }
 
@@ -463,6 +601,8 @@ impl TabletopAdmin {
         let locale = req
             .query
             .get("locale")
+            .or(req.locale.as_ref())
+            .filter(|l| self.config.locales.contains(l))
             .cloned()
             .unwrap_or_else(|| self.config.default_locale.clone());
         let mut ctx = RenderContext::default();
@@ -475,10 +615,7 @@ impl TabletopAdmin {
         ctx
     }
 
-    fn match_page(
-        &self,
-        rel: &str,
-    ) -> Option<(Arc<dyn Page>, HashMap<String, String>, String, Vec<String>)> {
+    fn match_page(&self, rel: &str) -> Option<PageMatch> {
         let rel = rel.trim_matches('/');
         let rel_segs: Vec<&str> = if rel.is_empty() {
             Vec::new()
@@ -487,13 +624,7 @@ impl TabletopAdmin {
         };
 
         // Best match scored by (matched_seg_count, static_seg_count), highest wins.
-        let mut best: Option<(
-            (usize, usize),
-            Arc<dyn Page>,
-            HashMap<String, String>,
-            String,
-            Vec<String>,
-        )> = None;
+        let mut best: Option<((usize, usize), PageMatch)> = None;
 
         for page in &self.pages {
             let p = page.path().trim_matches('/');
@@ -505,19 +636,13 @@ impl TabletopAdmin {
                     let segs = rest.split('/').map(String::from).collect();
                     best = Some((
                         (0, 1),
-                        Arc::clone(page),
-                        HashMap::new(),
-                        String::new(),
-                        segs,
+                        (Arc::clone(page), HashMap::new(), String::new(), segs),
                     ));
                 } else if best.is_none() && is_endpoint_root(rel_segs[0]) {
                     let segs = rel_segs.iter().map(|s| (*s).to_string()).collect();
                     best = Some((
                         (0, 0),
-                        Arc::clone(page),
-                        HashMap::new(),
-                        String::new(),
-                        segs,
+                        (Arc::clone(page), HashMap::new(), String::new(), segs),
                     ));
                 }
                 continue;
@@ -556,11 +681,11 @@ impl TabletopAdmin {
             let score = (pat_segs.len(), static_count);
             let matched_slug = rel_segs[..pat_segs.len()].join("/");
             if best.as_ref().map(|(s, ..)| score > *s).unwrap_or(true) {
-                best = Some((score, Arc::clone(page), params, matched_slug, rest));
+                best = Some((score, (Arc::clone(page), params, matched_slug, rest)));
             }
         }
 
-        best.map(|(_, page, params, slug, segs)| (page, params, slug, segs))
+        best.map(|(_, found)| found)
     }
 
     fn navigation(&self, ctx: &RenderContext) -> Vec<NavItem> {
@@ -678,26 +803,8 @@ impl TabletopAdmin {
         })
     }
 
-    fn render_page(
-        &self,
-        page: &dyn Page,
-        matched_slug: &str,
-        s: &S,
-        structure: Value,
-        ctx: &RenderContext,
-        req: &AdminRequest,
-    ) -> AdminResponse {
-        let (flashed_effects, flashed_errors, had_flash) = read_flash_cookie(req);
-        let nav = self.navigation(ctx);
-        let nav_groups = self.navigation_groups(ctx);
-
-        let mut form_data = Map::new();
-        if let Ok(forms) = s.registry.forms.read() {
-            for (name, form) in forms.iter() {
-                form_data.insert(name.clone(), Value::Object(form.record.clone()));
-            }
-        }
-
+    /// Props every panel page shares: chrome (`tbtop`), panel, navigation, auth, flash.
+    fn shared_props(&self, ctx: &RenderContext, req: &AdminRequest) -> Map<String, Value> {
         let env_wire = self
             .config
             .environment
@@ -705,14 +812,12 @@ impl TabletopAdmin {
             .map(|e| json!({ "label": e.label, "color": e.color }))
             .unwrap_or(Value::Null);
 
-        let chrome_wire = self.serialize_chrome();
-
         let tbtop = json!({
             "panel": self.config.id,
             "user": ctx.user.as_ref().map(AuthUser::to_value),
-            "nav": nav_groups,
+            "nav": self.navigation_groups(ctx),
             "userMenuItems": self.config.user_menu_items,
-            "chrome": chrome_wire,
+            "chrome": self.serialize_chrome(),
             "brand": self.config.brand.name,
             "brandLogo": self.config.brand.logo,
             "favicon": self.config.brand.favicon,
@@ -730,66 +835,104 @@ impl TabletopAdmin {
             "palette": { "hotkey": "mod+k" },
         });
 
+        let mut props = Map::new();
+        props.insert("tbtop".into(), tbtop);
+        props.insert("panel".into(), self.config.to_prop_value());
+        props.insert("navigation".into(), json!(self.navigation(ctx)));
+        props.insert(
+            "auth".into(),
+            json!({ "user": ctx.user.as_ref().map(AuthUser::to_value) }),
+        );
+        props.insert("locale".into(), json!(ctx.locale));
+        props.insert("errors".into(), Value::Object(req.flash.errors.clone()));
+        props.insert("flash".into(), json!({ "effects": req.flash.effects }));
+        props
+    }
+
+    fn render_page(
+        &self,
+        page: &dyn Page,
+        matched_slug: &str,
+        s: &S,
+        structure: Value,
+        ctx: &RenderContext,
+        req: &AdminRequest,
+    ) -> AdminResponse {
+        let mut form_data = Map::new();
+        if let Ok(forms) = s.registry.forms.read() {
+            for (name, form) in forms.iter() {
+                form_data.insert(name.clone(), Value::Object(form.record.clone()));
+            }
+        }
+
         let params_map: Map<String, Value> = ctx
             .params
             .iter()
             .map(|(k, v)| (k.clone(), Value::String(v.clone())))
             .collect();
 
+        let mut props = Map::new();
+        props.insert("slug".into(), json!(matched_slug));
+        props.insert("title".into(), json!(page.title()));
+        props.insert("layout".into(), json!(page.layout()));
+        props.insert("structure".into(), structure);
+        props.insert("data".into(), Value::Object(form_data));
+        props.insert("params".into(), Value::Object(params_map));
+        props.insert(
+            "page".into(),
+            json!({ "title": page.title(), "path": matched_slug }),
+        );
+        props.extend(self.shared_props(ctx, req));
+
+        self.respond_page(
+            &self.config.inertia_component,
+            page.title(),
+            props,
+            ctx,
+            req,
+        )
+    }
+
+    /// The panel's 404: Inertia page `admin/error` inside the chrome, or JSON for JSON clients.
+    fn render_not_found(&self, ctx: &RenderContext, req: &AdminRequest) -> AdminResponse {
+        let message = "The page you are looking for could not be found.";
+        if req.wants_json() {
+            return AdminResponse::json(404, json!({ "message": "Not Found" }));
+        }
+        let mut props = Map::new();
+        props.insert("status".into(), json!(404));
+        props.insert("title".into(), json!("Not Found"));
+        props.insert("message".into(), json!(message));
+        props.extend(self.shared_props(ctx, req));
+        self.respond_page("admin/error", "Not Found", props, ctx, req)
+            .with_status(404)
+    }
+
+    fn respond_page(
+        &self,
+        component: &str,
+        title: &str,
+        props: Map<String, Value>,
+        ctx: &RenderContext,
+        req: &AdminRequest,
+    ) -> AdminResponse {
         let page_object = json!({
-            "component": self.config.inertia_component,
+            "component": component,
             "url": req.path,
             "version": self.config.inertia_version,
-            "props": {
-                "slug": matched_slug,
-                "title": page.title(),
-                "layout": page.layout(),
-                "structure": structure,
-                "data": form_data,
-                "params": Value::Object(params_map),
-                "tbtop": tbtop,
-                "page": {
-                    "title": page.title(),
-                    "path": matched_slug,
-                },
-                "panel": self.config.to_prop_value(),
-                "navigation": nav,
-                "auth": {
-                    "user": ctx.user.as_ref().map(AuthUser::to_value),
-                },
-                "locale": ctx.locale,
-                "errors": flashed_errors,
-                "flash": { "effects": flashed_effects },
-            }
+            "props": props,
         });
 
-        let clear_flash = |res: AdminResponse| {
-            if had_flash {
-                res.with_header("set-cookie", "tbtop_flash=; Path=/; Max-Age=0")
-            } else {
-                res
-            }
-        };
-
         if req.is_inertia() {
-            return clear_flash(AdminResponse::inertia(page_object));
+            return AdminResponse::inertia(page_object);
         }
 
-        let json_payload = serde_json::to_string(&page_object)
-            .unwrap_or_else(|_| "{}".into())
-            .replace('<', "\\u003c");
-        let title = page
-            .title()
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;");
-        let brand = self
-            .config
-            .brand
-            .name
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;");
+        let json_payload = match serde_json::to_string(&page_object) {
+            Ok(payload) => payload.replace('<', "\\u003c"),
+            Err(err) => return AdminResponse::from_error(AdminError::internal(err)),
+        };
+        let title = escape_html(title);
+        let brand = escape_html(&self.config.brand.name);
         let head_extra = self.config.head_html.as_deref().unwrap_or("");
         let style_class = self.config.appearance.style_preset_class();
         let default_theme = &self.config.appearance.default_theme;
@@ -816,10 +959,14 @@ impl TabletopAdmin {
              </body></html>",
             ctx.locale.replace('_', "-")
         );
-        clear_flash(AdminResponse::html(html))
+        AdminResponse::html(html)
     }
 
     async fn handle_media_endpoint(&self, sub: &str, req: &AdminRequest) -> AdminResponse {
+        let Some(media) = self.media.as_deref() else {
+            tracing::warn!("media request without a MediaLibrary: call TabletopAdmin::media()");
+            return AdminResponse::json(404, json!({ "message": "Media library is not enabled." }));
+        };
         let segs: Vec<&str> = if sub.is_empty() {
             Vec::new()
         } else {
@@ -831,6 +978,16 @@ impl TabletopAdmin {
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
+        let not_found = || AdminResponse::json(404, json!({ "message": "Media not found." }));
+        let folder_not_found =
+            || AdminResponse::json(404, json!({ "message": "Folder not found." }));
+        let int_field = |key: &str| {
+            body_map.get(key).and_then(|v| match v {
+                Value::Number(n) => n.as_i64(),
+                Value::String(s) => s.parse().ok(),
+                _ => None,
+            })
+        };
 
         match (req.method.as_str(), segs.as_slice()) {
             ("GET", []) => {
@@ -859,67 +1016,34 @@ impl TabletopAdmin {
                     per_page: req
                         .query
                         .get("perPage")
-                        .and_then(|s| s.parse().ok())
-                        .unwrap_or(24),
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .unwrap_or(24)
+                        .clamp(1, 200),
                 };
-                let res = self.media.list(&query).await;
-                AdminResponse::json(200, serde_json::to_value(res).unwrap_or(Value::Null))
+                AdminResponse::json_of(200, &media.list(&query).await)
             }
             ("POST", ["upload"]) => {
-                let (name, mime, bytes, folder_id) = if let Some(mp) = parse_multipart_file(req) {
-                    let fid = mp
-                        .fields
-                        .get("folderId")
-                        .or_else(|| mp.fields.get("folder_id"))
-                        .and_then(|s| s.parse::<i64>().ok());
-                    (mp.filename, mp.content_type, mp.bytes, fid)
-                } else {
-                    let name = body_map
-                        .get("name")
-                        .or_else(|| body_map.get("filename"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("file.bin")
-                        .to_string();
-                    let mime = body_map
-                        .get("mime")
-                        .and_then(Value::as_str)
-                        .unwrap_or("application/octet-stream")
-                        .to_string();
-                    let bytes = body_map
-                        .get("content")
-                        .and_then(Value::as_str)
-                        .map(|s| s.as_bytes().to_vec())
-                        .unwrap_or_default();
-                    let fid = body_map
-                        .get("folderId")
-                        .or_else(|| body_map.get("folder_id"))
-                        .and_then(Value::as_i64);
-                    (name, mime, bytes, fid)
+                let Some(file) = req.file.clone() else {
+                    return AdminResponse::json(
+                        422,
+                        json!({ "message": "The file field is required.", "errors": { "file": ["The file field is required."] } }),
+                    );
                 };
-                let size = if !bytes.is_empty() {
-                    bytes.len() as u64
-                } else {
-                    body_map.get("size").and_then(Value::as_u64).unwrap_or(0)
-                };
-                let url = body_map
-                    .get("url")
-                    .and_then(Value::as_str)
-                    .map(String::from)
-                    .unwrap_or_else(|| format!("/storage/media/{name}"));
-                let item = self
-                    .media
-                    .create_item(name, mime, size, url, folder_id)
+                let name = safe_file_name(&file.filename);
+                let url = format!("/storage/media/{name}");
+                let size = file.bytes.len() as u64;
+                let item = media
+                    .create_item(name, file.content_type, size, url, int_field("folderId"))
                     .await;
-                if !bytes.is_empty() {
-                    self.media.store_bytes(item.id, bytes).await;
-                }
-                AdminResponse::json(201, serde_json::to_value(item).unwrap_or(Value::Null))
+                media.store_bytes(item.id, file.bytes).await;
+                AdminResponse::json_of(201, &item)
             }
             ("POST", ["import-url"]) => {
                 let Some(url) = body_map
                     .get("url")
                     .and_then(Value::as_str)
-                    .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+                    .and_then(|u| url::Url::parse(u).ok())
+                    .filter(|u| matches!(u.scheme(), "http" | "https"))
                 else {
                     return AdminResponse::json(
                         422,
@@ -929,78 +1053,59 @@ impl TabletopAdmin {
                 let name = body_map
                     .get("name")
                     .and_then(Value::as_str)
-                    .map(String::from)
+                    .map(safe_file_name)
                     .unwrap_or_else(|| {
-                        url.split('/')
-                            .next_back()
-                            .filter(|s| !s.is_empty())
-                            .unwrap_or("imported.bin")
-                            .split('?')
-                            .next()
-                            .unwrap_or("imported.bin")
-                            .to_string()
+                        safe_file_name(
+                            url.path_segments()
+                                .and_then(|mut segs| segs.next_back())
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or("imported.bin"),
+                        )
                     });
-                let mime = body_map
-                    .get("mime")
-                    .and_then(Value::as_str)
-                    .unwrap_or("application/octet-stream")
+                let mime = mime_guess::from_path(&name)
+                    .first_or_octet_stream()
+                    .essence_str()
                     .to_string();
-                let size = body_map.get("size").and_then(Value::as_u64).unwrap_or(0);
-                let folder_id = body_map
-                    .get("folderId")
-                    .or_else(|| body_map.get("folder_id"))
-                    .and_then(Value::as_i64);
-                let item = self
-                    .media
-                    .create_item(name, mime, size, url.to_string(), folder_id)
+                let item = media
+                    .create_item(name, mime, 0, url.to_string(), int_field("folderId"))
                     .await;
-                AdminResponse::json(201, serde_json::to_value(item).unwrap_or(Value::Null))
+                AdminResponse::json_of(201, &item)
             }
             ("GET", [id_str, "download"]) => {
                 let Ok(id) = id_str.parse::<i64>() else {
-                    return AdminResponse::json(404, json!({ "message": "Media not found." }));
+                    return not_found();
                 };
-                let Some(item) = self.media.get(id).await else {
-                    return AdminResponse::json(404, json!({ "message": "Media not found." }));
+                let Some(item) = media.get(id).await else {
+                    return not_found();
                 };
-                let bytes = self.media.get_bytes(id).await.unwrap_or_default();
-                AdminResponse::bytes(item.mime, Some(&item.name), bytes)
+                match media.get_bytes(id).await {
+                    Some(bytes) => AdminResponse::bytes(item.mime, Some(&item.name), bytes)
+                        .with_header("x-content-type-options", "nosniff"),
+                    None => not_found(),
+                }
             }
             ("POST", [id_str, "replace"]) => {
                 let Ok(id) = id_str.parse::<i64>() else {
-                    return AdminResponse::json(404, json!({ "message": "Media not found." }));
+                    return not_found();
                 };
-                let (name, mime, bytes) = if let Some(mp) = parse_multipart_file(req) {
-                    (mp.filename, mp.content_type, mp.bytes)
-                } else {
-                    let name = body_map
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("file.bin")
-                        .to_string();
-                    let mime = body_map
-                        .get("mime")
-                        .and_then(Value::as_str)
-                        .unwrap_or("application/octet-stream")
-                        .to_string();
-                    let bytes = body_map
-                        .get("content")
-                        .and_then(Value::as_str)
-                        .map(|s| s.as_bytes().to_vec())
-                        .unwrap_or_default();
-                    (name, mime, bytes)
+                let Some(file) = req.file.clone() else {
+                    return AdminResponse::json(
+                        422,
+                        json!({ "message": "The file field is required.", "errors": { "file": ["The file field is required."] } }),
+                    );
                 };
-                match self.media.replace_item(id, name, mime, bytes).await {
-                    Some(item) => {
-                        AdminResponse::json(200, serde_json::to_value(item).unwrap_or(Value::Null))
-                    }
-                    None => AdminResponse::json(404, json!({ "message": "Media not found." })),
+                let name = safe_file_name(&file.filename);
+                match media
+                    .replace_item(id, name, file.content_type, file.bytes)
+                    .await
+                {
+                    Some(item) => AdminResponse::json_of(200, &item),
+                    None => not_found(),
                 }
             }
             ("GET", ["folders"]) => {
                 let parent = req.query.get("parent").and_then(|s| s.parse::<i64>().ok());
-                let folders = self.media.list_folders(parent).await;
-                AdminResponse::json(200, json!({ "data": folders }))
+                AdminResponse::json_of(200, &media.list_folders(parent).await)
             }
             ("POST", ["folders"]) => {
                 let name = body_map
@@ -1008,142 +1113,136 @@ impl TabletopAdmin {
                     .and_then(Value::as_str)
                     .unwrap_or("Untitled")
                     .to_string();
-                let parent_id = body_map
-                    .get("parentId")
-                    .or_else(|| body_map.get("parent_id"))
-                    .and_then(Value::as_i64);
-                let folder = self.media.create_folder(name, parent_id).await;
-                AdminResponse::json(201, serde_json::to_value(folder).unwrap_or(Value::Null))
+                let parent_id = int_field("parentId").or_else(|| int_field("parent_id"));
+                AdminResponse::json_of(201, &media.create_folder(name, parent_id).await)
             }
             ("PATCH", ["folders", id_str]) => {
                 let Ok(id) = id_str.parse::<i64>() else {
-                    return AdminResponse::json(400, json!({ "message": "Invalid folder id." }));
+                    return folder_not_found();
                 };
                 let name = body_map
                     .get("name")
                     .and_then(Value::as_str)
                     .unwrap_or("Untitled")
                     .to_string();
-                match self.media.update_folder(id, name).await {
-                    Some(f) => {
-                        AdminResponse::json(200, serde_json::to_value(f).unwrap_or(Value::Null))
-                    }
-                    None => AdminResponse::json(404, json!({ "message": "Folder not found." })),
+                match media.update_folder(id, name).await {
+                    Some(f) => AdminResponse::json_of(200, &f),
+                    None => folder_not_found(),
                 }
             }
-            ("DELETE", ["folders", id_str]) => {
-                let Ok(id) = id_str.parse::<i64>() else {
-                    return AdminResponse::json(400, json!({ "message": "Invalid folder id." }));
-                };
-                if self.media.delete_folder(id).await {
-                    AdminResponse::json(200, json!({ "ok": true }))
-                } else {
-                    AdminResponse::json(404, json!({ "message": "Folder not found." }))
-                }
-            }
-            ("GET", [id_str]) => {
-                let Ok(id) = id_str.parse::<i64>() else {
-                    return AdminResponse::json(404, json!({ "message": "Media not found." }));
-                };
-                match self.media.get(id).await {
-                    Some(item) => {
-                        AdminResponse::json(200, serde_json::to_value(item).unwrap_or(Value::Null))
-                    }
-                    None => AdminResponse::json(404, json!({ "message": "Media not found." })),
-                }
-            }
-            ("PATCH", [id_str]) => {
-                let Ok(id) = id_str.parse::<i64>() else {
-                    return AdminResponse::json(404, json!({ "message": "Media not found." }));
-                };
-                match self.media.update_item(id, &body_map).await {
-                    Some(item) => {
-                        AdminResponse::json(200, serde_json::to_value(item).unwrap_or(Value::Null))
-                    }
-                    None => AdminResponse::json(404, json!({ "message": "Media not found." })),
-                }
-            }
-            ("DELETE", [id_str]) => {
-                let Ok(id) = id_str.parse::<i64>() else {
-                    return AdminResponse::json(404, json!({ "message": "Media not found." }));
-                };
-                if self.media.delete_item(id).await {
-                    AdminResponse::json(200, json!({ "ok": true }))
-                } else {
-                    AdminResponse::json(404, json!({ "message": "Media not found." }))
-                }
-            }
+            ("DELETE", ["folders", id_str]) => match id_str.parse::<i64>() {
+                Ok(id) if media.delete_folder(id).await => AdminResponse::no_content(),
+                _ => folder_not_found(),
+            },
+            ("GET", [id_str]) => match id_str.parse::<i64>() {
+                Ok(id) => match media.get(id).await {
+                    Some(item) => AdminResponse::json_of(200, &item),
+                    None => not_found(),
+                },
+                Err(_) => not_found(),
+            },
+            ("PATCH", [id_str]) => match id_str.parse::<i64>() {
+                Ok(id) => match media.update_item(id, &body_map).await {
+                    Some(item) => AdminResponse::json_of(200, &item),
+                    None => not_found(),
+                },
+                Err(_) => not_found(),
+            },
+            ("DELETE", [id_str]) => match id_str.parse::<i64>() {
+                Ok(id) if media.delete_item(id).await => AdminResponse::no_content(),
+                _ => not_found(),
+            },
             _ => AdminResponse::json(404, json!({ "message": "Media endpoint not found." })),
         }
     }
 
-    async fn handle_panel_endpoint(
+    /// `{prefix}/api/notifications/*` — `{data, unreadCount}` and `204` mutations.
+    async fn handle_notifications(
         &self,
         sub: &str,
         req: &AdminRequest,
-        user: Option<AuthUser>,
+        user: Option<&AuthUser>,
     ) -> AdminResponse {
+        let Some(store) = self.notifications.as_deref() else {
+            return AdminResponse::json(
+                404,
+                json!({ "message": "Notifications are not enabled." }),
+            );
+        };
         let segs: Vec<&str> = sub.split('/').filter(|s| !s.is_empty()).collect();
         match (req.method.as_str(), segs.as_slice()) {
-            ("GET", ["notifications"]) => {
-                let items = self.notifications.list(user.as_ref()).await;
+            ("GET", []) => {
+                let items = store.list(user).await;
                 let unread = items.iter().filter(|n| !n.read).count();
-                AdminResponse::json(
-                    200,
-                    json!({
-                        "data": items,
-                        "notifications": items,
-                        "unread": unread,
-                        "unreadCount": unread,
-                    }),
-                )
+                match serde_json::to_value(&items) {
+                    Ok(data) => {
+                        AdminResponse::json(200, json!({ "data": data, "unreadCount": unread }))
+                    }
+                    Err(err) => AdminResponse::from_error(AdminError::internal(err)),
+                }
             }
-            ("POST", ["notifications", "read"]) | ("POST", ["notifications", "read-all"]) => {
-                let id = req
-                    .body
-                    .as_ref()
-                    .and_then(|b| b.get("id"))
-                    .and_then(Value::as_str);
-                self.notifications.mark_read(user.as_ref(), id).await;
-                AdminResponse::json(200, json!({ "ok": true }))
+            ("POST", [id, "read"]) => {
+                store.mark_read(user, Some(*id)).await;
+                AdminResponse::no_content()
             }
-            ("POST", ["notifications", id, "read"]) => {
-                self.notifications.mark_read(user.as_ref(), Some(*id)).await;
-                AdminResponse::json(200, json!({ "ok": true }))
+            ("DELETE", []) => {
+                store.clear(user).await;
+                AdminResponse::no_content()
             }
-            ("DELETE", ["notifications"]) => {
-                self.notifications.clear(user.as_ref()).await;
-                AdminResponse::json(200, json!({ "ok": true }))
+            ("DELETE", [id]) => {
+                store.delete(user, id).await;
+                AdminResponse::no_content()
             }
-            ("DELETE", ["notifications", id]) => {
-                self.notifications.delete(user.as_ref(), id).await;
-                AdminResponse::json(200, json!({ "ok": true }))
-            }
-            ("POST", ["logout"]) => {
+            _ => AdminResponse::json(
+                404,
+                json!({ "message": "Notification endpoint not found." }),
+            ),
+        }
+    }
+
+    /// `POST {prefix}/locale` and `POST {prefix}/logout`.
+    async fn handle_panel_endpoint(&self, sub: &str, req: &AdminRequest) -> AdminResponse {
+        let back = || {
+            req.header("referer")
+                .map(String::from)
+                .unwrap_or_else(|| self.config.prefix.clone())
+        };
+        match sub {
+            "logout" => {
+                if let Some(auth) = &req.auth
+                    && let Err(err) = auth.logout().await
+                {
+                    return AdminResponse::from_error(err);
+                }
                 if let Some(ref handler) = self.logout_handler {
                     handler(req);
                 }
-                let target = self
-                    .config
-                    .login_url
-                    .clone()
-                    .unwrap_or_else(|| self.config.prefix.clone());
-                AdminResponse::redirect(target)
+                AdminResponse::redirect(self.config.prefix.clone())
             }
-            ("POST", ["locale"]) => {
+            "locale" => {
                 let locale = req
                     .body
                     .as_ref()
                     .and_then(|b| b.get("locale"))
                     .and_then(Value::as_str)
-                    .unwrap_or(&self.config.default_locale);
+                    .unwrap_or_default();
                 if !self.config.locales.iter().any(|l| l == locale) {
-                    return AdminResponse::json(
-                        422,
-                        json!({ "errors": { "locale": ["Unsupported locale."] } }),
-                    );
+                    let errors = json!({ "locale": ["Unsupported locale."] });
+                    if req.wants_json() {
+                        return AdminResponse::json(
+                            422,
+                            json!({ "message": "Unsupported locale.", "errors": errors }),
+                        );
+                    }
+                    let flash = Flash {
+                        effects: Vec::new(),
+                        errors: errors.as_object().cloned().unwrap_or_default(),
+                    };
+                    return AdminResponse::redirect(back()).with_flash(flash);
                 }
-                AdminResponse::json(200, json!({ "locale": locale }))
+                let mut res = AdminResponse::redirect(back());
+                res.locale = Some(locale.to_string());
+                res
             }
             _ => AdminResponse::json(404, json!({ "message": "Panel endpoint not found." })),
         }
@@ -1152,6 +1251,7 @@ impl TabletopAdmin {
     async fn handle_page_endpoint(
         &self,
         s: &S,
+        page_slug: &str,
         segs: &[String],
         req: &AdminRequest,
         ctx: &RenderContext,
@@ -1183,29 +1283,7 @@ impl TabletopAdmin {
                 let rules = form.field_rule_entries();
                 let validated = match self.validator().validate(&body_map, &rules).await {
                     Ok(validated) => validated,
-                    Err(ValidationFailure::Internal(err)) => {
-                        return AdminResponse::from_error(AdminError::internal(err));
-                    }
-                    Err(ValidationFailure::Invalid(errors)) => {
-                        if req.is_inertia()
-                            && let Some(referer) = req
-                                .headers
-                                .iter()
-                                .find(|(k, _)| k.eq_ignore_ascii_case("referer"))
-                                .map(|(_, v)| v.clone())
-                        {
-                            let cookie = encode_flash_cookie(
-                                &Value::Array(Vec::new()),
-                                &serde_json::to_value(&errors).unwrap_or(json!({})),
-                            );
-                            return AdminResponse::see_other(referer)
-                                .with_header("set-cookie", cookie);
-                        }
-                        return AdminResponse::json(
-                            422,
-                            json!({ "message": "The given data was invalid.", "errors": errors }),
-                        );
-                    }
+                    Err(failure) => return self.form_failed(req, failure.into()),
                 };
                 let Some(handler) = form.submit_handler else {
                     return AdminResponse::json(200, json!({ "effects": [] }));
@@ -1215,41 +1293,8 @@ impl TabletopAdmin {
                     user: ctx.user.clone(),
                 };
                 match handler(submit_ctx).await {
-                    Ok(effects) => {
-                        let effects_val = effects.to_value();
-                        if req.is_inertia() {
-                            let mut redirect_target: Option<String> = None;
-                            let mut non_redirect: Vec<Value> = Vec::new();
-                            if let Some(arr) = effects_val.as_array() {
-                                for e in arr {
-                                    if e.get("kind").and_then(Value::as_str) == Some("redirect") {
-                                        if let Some(href) = e.get("href").and_then(Value::as_str) {
-                                            redirect_target = Some(href.to_string());
-                                        }
-                                    } else {
-                                        non_redirect.push(e.clone());
-                                    }
-                                }
-                            }
-                            let target = redirect_target
-                                .or_else(|| {
-                                    req.headers
-                                        .iter()
-                                        .find(|(k, _)| k.eq_ignore_ascii_case("referer"))
-                                        .map(|(_, v)| v.clone())
-                                })
-                                .unwrap_or_else(|| self.config.prefix.clone());
-                            let mut res = AdminResponse::see_other(target);
-                            if !non_redirect.is_empty() {
-                                let cookie =
-                                    encode_flash_cookie(&Value::Array(non_redirect), &json!({}));
-                                res = res.with_header("set-cookie", cookie);
-                            }
-                            return res;
-                        }
-                        AdminResponse::json(200, json!({ "effects": effects_val }))
-                    }
-                    Err(err) => AdminResponse::from_error(err),
+                    Ok(effects) => self.form_succeeded(req, effects.to_value()),
+                    Err(err) => self.form_failed(req, err),
                 }
             }
 
@@ -1395,7 +1440,7 @@ impl TabletopAdmin {
                 };
                 let Some(col) = table.reorder_column else {
                     return AdminResponse::json(
-                        400,
+                        422,
                         json!({ "message": "Table is not reorderable." }),
                     );
                 };
@@ -1405,16 +1450,23 @@ impl TabletopAdmin {
                     .cloned()
                     .unwrap_or_default();
                 let source = table.table_source.as_deref().unwrap_or(&table.name);
-                match self.driver.reorder(source, &col, &ids).await {
-                    Ok(()) => AdminResponse::json(200, json!({ "ok": true })),
-                    Err(err) => AdminResponse::json(500, json!({ "message": err })),
+                let driver = match self.query_driver() {
+                    Ok(d) => d,
+                    Err(err) => return AdminResponse::from_error(err),
+                };
+                match driver.reorder(source, &col, &ids).await {
+                    Ok(()) => AdminResponse::json(
+                        200,
+                        json!({ "effects": Effects::make().refresh_table(&table.name).to_value() }),
+                    ),
+                    Err(err) => AdminResponse::from_error(err.into()),
                 }
             }
 
             // GET .../table/<name>/export or GET .../tables/<name>/export/<action>
-            ("GET", ["table", table_name, "export"])
-            | ("GET", ["tables", table_name, "export", _]) => {
-                self.handle_table_export(s, table_name, req).await
+            ("GET", ["tables", table_name, "export", action_name]) => {
+                self.handle_table_export(s, table_name, action_name, req)
+                    .await
             }
 
             // POST .../tables/<table>/filters/<filter>/options (P0 #6)
@@ -1486,7 +1538,7 @@ impl TabletopAdmin {
                     );
                 };
                 let option = handler(validated).await;
-                AdminResponse::json(200, json!({ "option": option }))
+                AdminResponse::json(200, option)
             }
 
             // POST .../field/<name>/disabled-ranges or POST .../daterange-ranges/<name>
@@ -1603,44 +1655,14 @@ impl TabletopAdmin {
                 AdminResponse::json(200, json!({ "data": data }))
             }
 
-            // POST .../uploads/<field> or POST .../upload/<field> (multipart or JSON)
-            ("POST", ["upload", field_name]) | ("POST", ["uploads", field_name]) => {
-                let (filename, bytes) = if let Some(mp) = parse_multipart_file(req) {
-                    (mp.filename, mp.bytes)
-                } else {
-                    let filename = body_map
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("upload.bin")
-                        .to_string();
-                    let content = body_map
-                        .get("content")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
-                    (filename, content.as_bytes().to_vec())
-                };
-                match self.disk.put(field_name, &filename, bytes).await {
-                    Ok(stored) => AdminResponse::json(200, json!(stored)),
-                    Err(err) => AdminResponse::json(500, json!({ "message": err })),
-                }
+            // POST .../uploads/<field> (multipart `file`)
+            ("POST", ["uploads", field_name]) => {
+                self.handle_upload(s, page_slug, field_name, req).await
             }
 
-            // GET .../uploads/<field>/view?path=... (signed private upload viewer)
-            ("GET", ["uploads", _field_name, "view"])
-            | ("GET", ["upload", _field_name, "view"]) => {
-                let Some(path) = req.query.get("path") else {
-                    return AdminResponse::json(
-                        400,
-                        json!({ "message": "Missing path parameter." }),
-                    );
-                };
-                match self.disk.get(path).await {
-                    Some(bytes) => {
-                        let ct = guess_mime(path);
-                        AdminResponse::bytes(ct, None, bytes)
-                    }
-                    None => AdminResponse::json(404, json!({ "message": "File not found." })),
-                }
+            // GET .../uploads/<field>/view?path=…&expires=…&signature=… (signed private viewer)
+            ("GET", ["uploads", field_name, "view"]) => {
+                self.handle_upload_view(s, field_name, req).await
             }
 
             _ => AdminResponse::json(404, json!({ "message": "Endpoint not found." })),
@@ -1758,9 +1780,13 @@ impl TabletopAdmin {
             });
         }
 
-        let res = match self.driver.query(source, &tq).await {
+        let driver = match self.query_driver() {
+            Ok(d) => d,
+            Err(err) => return AdminResponse::from_error(err),
+        };
+        let res = match driver.query(source, &tq).await {
             Ok(r) => r,
-            Err(err) => return AdminResponse::json(500, json!({ "message": err })),
+            Err(err) => return AdminResponse::from_error(err.into()),
         };
 
         // Enrich rows with recordUrl and column link hrefs
@@ -1787,10 +1813,7 @@ impl TabletopAdmin {
                 let val = if let Some(ref custom) = sum.custom_fn {
                     custom(&rows)
                 } else {
-                    self.driver
-                        .aggregate(source, &tq, &sum.kind, &col.name)
-                        .await
-                        .unwrap_or_else(|_| compute_aggregate(&rows, &sum.kind, &col.name))
+                    summary_value(driver, source, &tq, sum.kind.as_str(), &col.name).await
                 };
                 if envelope {
                     col_sums.push(val);
@@ -1816,8 +1839,12 @@ impl TabletopAdmin {
                         value: val.clone(),
                     });
                 }
-                let cnt = self.driver.count(source, &tab_q).await.unwrap_or(0);
-                tab_counts.insert(tab.name.clone(), Value::Number((cnt as u64).into()));
+                match driver.count(source, &tab_q).await {
+                    Ok(cnt) => {
+                        tab_counts.insert(tab.name.clone(), Value::from(cnt));
+                    }
+                    Err(err) => return AdminResponse::from_error(err.into()),
+                }
             }
         }
 
@@ -1894,27 +1921,33 @@ impl TabletopAdmin {
         let source = table.table_source.as_deref().unwrap_or(&table.name);
         let mut patch = Map::new();
         patch.insert(col_name.to_string(), value.clone());
-        if let Err(err) = self.driver.update_row(source, id, &patch).await {
-            return AdminResponse::json(500, json!({ "message": err }));
+        let driver = match self.query_driver() {
+            Ok(d) => d,
+            Err(err) => return AdminResponse::from_error(err),
+        };
+        if let Err(err) = driver.update_row(source, id, &patch).await {
+            return AdminResponse::from_error(err.into());
         }
 
         let effects = if let Some(ref on_save) = col.on_save_fn {
             match on_save(id.clone(), value).await {
                 Ok(Some(e)) => e.to_value(),
                 Ok(None) => Value::Array(Vec::new()),
-                Err(err) => return AdminResponse::json(500, json!({ "message": err })),
+                Err(err) => return AdminResponse::from_error(AdminError::internal_message(err)),
             }
         } else {
             Value::Array(Vec::new())
         };
 
-        AdminResponse::json(200, json!({ "ok": true, "effects": effects }))
+        AdminResponse::json(200, json!({ "effects": effects }))
     }
 
+    /// `GET …/tables/{table}/export/{action}` — CSV or XLSX of the table's current query.
     async fn handle_table_export(
         &self,
         s: &S,
         table_name: &str,
+        action_name: &str,
         req: &AdminRequest,
     ) -> AdminResponse {
         let table = s
@@ -1927,20 +1960,68 @@ impl TabletopAdmin {
         let Some(table) = table else {
             return AdminResponse::json(404, json!({ "message": "Table not found." }));
         };
-
-        let source = table.table_source.as_deref().unwrap_or(&table.name);
-        let mut tq = build_table_query(&table, &req.query);
-        tq.page = 1;
-        tq.per_page = 50_000;
-
-        let res = match self.driver.query(source, &tq).await {
-            Ok(r) => r,
-            Err(err) => return AdminResponse::json(500, json!({ "message": err })),
+        let Some(params) = table
+            .header_actions
+            .iter()
+            .chain(&table.bulk_actions)
+            .filter(|a| a.name == action_name)
+            .find_map(|a| export_params(a.clone().into_node().to_value()))
+        else {
+            return AdminResponse::json(404, json!({ "message": "Export action not found." }));
         };
 
+        let requested = req.query.get("format").map_or("csv", String::as_str);
+        let Some(format) = export::ExportFormat::parse(requested).filter(|f| {
+            params
+                .formats
+                .iter()
+                .any(|offered| offered.eq_ignore_ascii_case(f.extension()))
+        }) else {
+            return AdminResponse::json(
+                422,
+                json!({ "message": format!("Export format \"{requested}\" is not offered.") }),
+            );
+        };
+
+        let driver = match self.query_driver() {
+            Ok(d) => d,
+            Err(err) => return AdminResponse::from_error(err),
+        };
+        let source = table.table_source.as_deref().unwrap_or(&table.name);
+        let mut tq = build_table_query(&table, &req.query);
+        let ids: Vec<Value> = req
+            .query_values("ids[]")
+            .into_iter()
+            .map(Value::String)
+            .collect();
+        if !ids.is_empty() {
+            tq.clauses.push(Clause::In {
+                field: driver.key_name().to_string(),
+                values: ids,
+            });
+        }
+        let total = match driver.count(source, &tq).await {
+            Ok(n) => n,
+            Err(err) => return AdminResponse::from_error(err.into()),
+        };
+        if total > params.max_rows {
+            return AdminResponse::json(
+                422,
+                json!({ "message": format!("The export is limited to {} rows; narrow the table first.", params.max_rows) }),
+            );
+        }
+        tq.page = 1;
+        tq.per_page = total.max(1);
+        let res = match driver.query(source, &tq).await {
+            Ok(r) => r,
+            Err(err) => return AdminResponse::from_error(err.into()),
+        };
+
+        let picked = req.query_values("columns[]");
         let export_cols: Vec<(&str, String)> = table
             .columns
             .iter()
+            .filter(|c| picked.is_empty() || picked.iter().any(|p| p == &c.name))
             .filter(|c| {
                 c.export_opts
                     .as_ref()
@@ -1960,56 +2041,315 @@ impl TabletopAdmin {
                 (c.name.as_str(), header)
             })
             .collect();
+        let headers: Vec<String> = export_cols.iter().map(|(_, h)| h.clone()).collect();
+        let rows: Vec<Vec<export::Cell>> = res
+            .rows
+            .iter()
+            .map(|row| {
+                export_cols
+                    .iter()
+                    .map(|(k, _)| export::Cell::from_value(row.get(*k).unwrap_or(&Value::Null)))
+                    .collect()
+            })
+            .collect();
 
-        let format = req
-            .query
-            .get("format")
-            .map(|s| s.to_lowercase())
-            .unwrap_or_else(|| "csv".into());
-        if format == "xlsx" {
-            let headers: Vec<String> = export_cols.iter().map(|(_, h)| h.clone()).collect();
-            let rows: Vec<Vec<Value>> = res
-                .rows
-                .iter()
-                .map(|row| {
-                    export_cols
-                        .iter()
-                        .map(|(k, _)| row.get(*k).cloned().unwrap_or(Value::Null))
-                        .collect()
-                })
-                .collect();
-            let bytes = encode_xlsx(&headers, &rows);
-            return AdminResponse::xlsx(&table.name, bytes);
-        }
-
-        let mut csv = String::new();
-        let headers: Vec<String> = export_cols.iter().map(|(_, h)| csv_escape(h)).collect();
-        csv.push_str(&headers.join(","));
-        csv.push('\n');
-
-        for row in &res.rows {
-            let line: Vec<String> = export_cols
-                .iter()
-                .map(|(col, _)| {
-                    let s = match row.get(*col) {
-                        None | Some(Value::Null) => String::new(),
-                        Some(Value::String(s)) => s.clone(),
-                        Some(other) => other.to_string(),
-                    };
-                    csv_escape(&s)
-                })
-                .collect();
-            csv.push_str(&line.join(","));
-            csv.push('\n');
-        }
-
-        let filename = req
-            .query
-            .get("filename")
-            .map(String::as_str)
-            .unwrap_or(table_name);
-        AdminResponse::csv(filename, csv)
+        let bytes = match format {
+            export::ExportFormat::Xlsx => {
+                export::encode_xlsx(&headers, &rows).map_err(AdminError::internal)
+            }
+            _ => export::encode_csv(&headers, &rows).map_err(AdminError::internal),
+        };
+        let bytes = match bytes {
+            Ok(b) => b,
+            Err(err) => return AdminResponse::from_error(err),
+        };
+        let stem = params
+            .filename
+            .unwrap_or_else(|| format!("{table_name}-{}", chrono::Utc::now().format("%Y-%m-%d")));
+        let filename = format!("{stem}.{}", format.extension());
+        AdminResponse::bytes(format.content_type(), Some(&filename), bytes)
+            .with_header("cache-control", "no-store")
+            .with_header("x-content-type-options", "nosniff")
     }
+
+    /// `POST …/uploads/{field}` — stores the `file` part in the field's directory.
+    async fn handle_upload(
+        &self,
+        s: &S,
+        page_slug: &str,
+        field_name: &str,
+        req: &AdminRequest,
+    ) -> AdminResponse {
+        let Some(config) = upload_config(s, field_name) else {
+            return AdminResponse::json(
+                404,
+                json!({ "message": format!("Upload field \"{field_name}\" is not defined on this page.") }),
+            );
+        };
+        let Some(disk) = self.disk.as_deref() else {
+            tracing::warn!("upload without a Disk: call TabletopAdmin::disk()");
+            return AdminResponse::json(404, json!({ "message": "Uploads are not enabled." }));
+        };
+        let Some(file) = req.file.as_ref() else {
+            return AdminResponse::json(
+                422,
+                json!({ "message": "The file field is required.", "errors": { "file": ["The file field is required."] } }),
+            );
+        };
+        // Never trust the client's name for the stored path: random stem, sanitized extension.
+        let ext = std::path::Path::new(&file.filename)
+            .extension()
+            .and_then(|e| e.to_str())
+            .filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric()) && e.len() <= 10)
+            .map(|e| format!(".{}", e.to_ascii_lowercase()))
+            .unwrap_or_default();
+        let path = format!(
+            "{}/{}{ext}",
+            config.directory,
+            uuid::Uuid::new_v4().simple()
+        );
+        if let Err(err) = disk.put(&path, file.bytes.clone()).await {
+            return AdminResponse::from_error(err.into());
+        }
+        let url = if config.private {
+            let Some(signer) = req.signer.as_ref() else {
+                return AdminResponse::from_error(AdminError::internal_message(
+                    "private uploads need an application key to sign their URLs",
+                ));
+            };
+            signer.sign_upload_view(&self.upload_view_path(page_slug, field_name), &path)
+        } else {
+            disk.url(&path)
+        };
+        AdminResponse::json_of(200, &json!({ "data": StoredFile { path, url } }))
+    }
+
+    fn upload_view_path(&self, page_slug: &str, field_name: &str) -> String {
+        let base = [
+            self.config.prefix.trim_end_matches('/'),
+            page_slug.trim_matches('/'),
+        ]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("/");
+        format!("{base}/uploads/{field_name}/view")
+    }
+
+    /// `GET …/uploads/{field}/view` — streams a private file behind a signed URL, inside the
+    /// field's own directory only.
+    async fn handle_upload_view(
+        &self,
+        s: &S,
+        field_name: &str,
+        req: &AdminRequest,
+    ) -> AdminResponse {
+        let forbidden =
+            || AdminResponse::json(403, json!({ "message": "This action is unauthorized." }));
+        let Some(config) = upload_config(s, field_name).filter(|c| c.private) else {
+            return AdminResponse::json(404, json!({ "message": "Not Found" }));
+        };
+        let path = req.query.get("path").map_or("", String::as_str);
+        let Some(signer) = req.signer.as_ref() else {
+            return forbidden();
+        };
+        let url_path = req.path.trim_end_matches('/');
+        if let Err(err) = signer.verify_upload_view(
+            url_path,
+            path,
+            req.query.get("expires").map(String::as_str),
+            req.query.get("signature").map(String::as_str),
+        ) {
+            tracing::debug!(%err, path, "refused upload view");
+            return forbidden();
+        }
+        let in_zone = path
+            .strip_prefix(&format!("{}/", config.directory))
+            .is_some_and(|rest| !rest.is_empty())
+            && super::panel::ensure_relative_path(path).is_ok();
+        if !in_zone {
+            return forbidden();
+        }
+        let Some(disk) = self.disk.as_deref() else {
+            return AdminResponse::json(404, json!({ "message": "Not Found" }));
+        };
+        match disk.get(path).await {
+            Ok(Some(bytes)) => {
+                let mime = mime_guess::from_path(path).first_or_octet_stream();
+                AdminResponse::bytes(mime.essence_str(), None, bytes)
+                    .with_header("x-content-type-options", "nosniff")
+            }
+            Ok(None) => AdminResponse::json(404, json!({ "message": "File not found." })),
+            Err(err) => AdminResponse::from_error(err.into()),
+        }
+    }
+
+    /// A form submission succeeded: Inertia gets a redirect (the first `redirect` effect, else
+    /// back) with the other effects flashed; a JSON client gets `{effects}`.
+    fn form_succeeded(&self, req: &AdminRequest, effects: Value) -> AdminResponse {
+        if !req.is_inertia() {
+            return AdminResponse::json(200, json!({ "effects": effects }));
+        }
+        let mut redirect_target: Option<String> = None;
+        let mut flashed: Vec<Value> = Vec::new();
+        for effect in effects.as_array().into_iter().flatten() {
+            match effect.get("kind").and_then(Value::as_str) {
+                Some("redirect") if redirect_target.is_none() => {
+                    redirect_target = effect.get("href").and_then(Value::as_str).map(String::from);
+                }
+                _ => flashed.push(effect.clone()),
+            }
+        }
+        let target = redirect_target
+            .or_else(|| req.header("referer").map(String::from))
+            .unwrap_or_else(|| self.config.prefix.clone());
+        AdminResponse::see_other(target).with_flash(Flash {
+            effects: flashed,
+            errors: Map::new(),
+        })
+    }
+
+    /// A form submission failed. Validation errors go back to the form (Inertia: redirect back
+    /// with the errors flashed; JSON: `422`). Anything else is the error's own response.
+    fn form_failed(&self, req: &AdminRequest, err: AdminError) -> AdminResponse {
+        let AdminError::Validation(errors) = err else {
+            return AdminResponse::from_error(err);
+        };
+        if !req.is_inertia() {
+            return AdminResponse::from_error(AdminError::Validation(errors));
+        }
+        let back = req
+            .header("referer")
+            .map(String::from)
+            .unwrap_or_else(|| self.config.prefix.clone());
+        let errors: Map<String, Value> = errors
+            .into_iter()
+            .map(|(field, messages)| {
+                (
+                    field,
+                    messages
+                        .into_iter()
+                        .next()
+                        .map_or(Value::Null, Value::String),
+                )
+            })
+            .collect();
+        AdminResponse::see_other(back).with_flash(Flash {
+            effects: Vec::new(),
+            errors,
+        })
+    }
+}
+
+/// Upload field storage settings (PHP `UploadFieldConfig`).
+struct UploadConfig {
+    directory: String,
+    private: bool,
+}
+
+fn upload_config(s: &S, field_name: &str) -> Option<UploadConfig> {
+    let field = s
+        .registry
+        .fields
+        .read()
+        .expect("fields lock")
+        .get(field_name)
+        .cloned()
+        .filter(|f| f.kind == "upload")?;
+    let options = field.into_node().options;
+    let directory = options
+        .get("directory")
+        .and_then(Value::as_str)
+        .map(|d| d.trim_matches('/').to_string())
+        .filter(|d| super::panel::ensure_relative_path(d).is_ok())
+        .unwrap_or_else(|| "uploads".into());
+    let private = options.get("visibility").and_then(Value::as_str) == Some("private");
+    Some(UploadConfig { directory, private })
+}
+
+/// The `tbtop.export` params of a serialized action node, when it is an export action.
+struct ExportParams {
+    formats: Vec<String>,
+    max_rows: usize,
+    filename: Option<String>,
+}
+
+fn export_params(node: Value) -> Option<ExportParams> {
+    let spec = node.pointer("/options/spec")?;
+    if spec.get("handler").and_then(Value::as_str) != Some("tbtop.export") {
+        return None;
+    }
+    let params = spec.get("params")?;
+    Some(ExportParams {
+        formats: params
+            .get("formats")
+            .and_then(Value::as_array)
+            .map(|f| {
+                f.iter()
+                    .filter_map(Value::as_str)
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_else(|| vec!["csv".into()]),
+        max_rows: params
+            .get("maxRows")
+            .and_then(Value::as_u64)
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(50_000),
+        filename: params
+            .get("filename")
+            .and_then(Value::as_str)
+            .filter(|f| !f.is_empty())
+            .map(String::from),
+    })
+}
+
+/// A summary cell: the driver's aggregate, or `null` (logged) when it cannot compute one.
+async fn summary_value(
+    driver: &dyn QueryDriver,
+    source: &str,
+    query: &TableQuery,
+    kind: &str,
+    field: &str,
+) -> Value {
+    let Ok(func) = kind.parse::<Aggregate>() else {
+        tracing::warn!(kind, field, "unknown summary aggregate");
+        return Value::Null;
+    };
+    match driver.aggregate(source, query, func, field).await {
+        Ok(v) => v,
+        Err(err) => {
+            tracing::warn!(%err, source, field, "summary aggregate failed");
+            Value::Null
+        }
+    }
+}
+
+/// A display-safe file name: path separators and control characters replaced.
+fn safe_file_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '"' | '<' | '>') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(200)
+        .collect();
+    match cleaned.trim_matches('.') {
+        "" => "file".to_string(),
+        _ => cleaned,
+    }
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn is_endpoint_root(seg: &str) -> bool {
@@ -2053,10 +2393,17 @@ fn build_table_query(
 
     if let Some(sort) = query.get("sort") {
         tq.sort_field = Some(sort.clone());
-        tq.sort_dir = query.get("dir").cloned().unwrap_or_else(|| "asc".into());
+        tq.sort_dir = match query.get("dir").map(String::as_str) {
+            Some(d) if d.eq_ignore_ascii_case("desc") => SortDir::Desc,
+            _ => SortDir::Asc,
+        };
     } else if let Some((field, dir)) = table.default_sort_spec() {
         tq.sort_field = Some(field);
-        tq.sort_dir = dir;
+        tq.sort_dir = if dir.eq_ignore_ascii_case("desc") {
+            SortDir::Desc
+        } else {
+            SortDir::Asc
+        };
     }
 
     let mut bracket_in: HashMap<String, Vec<Value>> = HashMap::new();
@@ -2129,159 +2476,12 @@ fn unwrap_payload(body: &Map<String, Value>) -> &Map<String, Value> {
         .unwrap_or(body)
 }
 
-struct MultipartFile {
-    filename: String,
-    content_type: String,
-    bytes: Vec<u8>,
-    fields: HashMap<String, String>,
-}
-
-fn parse_multipart_file(req: &AdminRequest) -> Option<MultipartFile> {
-    let ct = req.headers.get("content-type")?;
-    if !ct.to_lowercase().contains("multipart/form-data") {
-        return None;
-    }
-    let boundary = ct
-        .split(';')
-        .find_map(|p| p.trim().strip_prefix("boundary="))?
-        .trim_matches('"');
-    let raw = req.raw_body.as_deref()?;
-    let delim = format!("--{boundary}").into_bytes();
-
-    let mut filename: Option<String> = None;
-    let mut file_ct = "application/octet-stream".to_string();
-    let mut file_bytes: Vec<u8> = Vec::new();
-    let mut fields: HashMap<String, String> = HashMap::new();
-
-    let mut pos = 0;
-    while let Some(rel_start) = find_subslice(&raw[pos..], &delim) {
-        let part_start = pos + rel_start + delim.len();
-        if part_start + 2 <= raw.len() && &raw[part_start..part_start + 2] == b"--" {
-            break;
-        }
-        let part_start = if raw.get(part_start..part_start + 2) == Some(b"\r\n") {
-            part_start + 2
-        } else {
-            part_start
-        };
-        let next_delim = match find_subslice(&raw[part_start..], &delim) {
-            Some(off) => part_start + off,
-            None => raw.len(),
-        };
-        let mut part = &raw[part_start..next_delim];
-        if part.ends_with(b"\r\n") {
-            part = &part[..part.len() - 2];
-        }
-        if let Some(hdr_end) = find_subslice(part, b"\r\n\r\n") {
-            let hdr_str = String::from_utf8_lossy(&part[..hdr_end]);
-            let body = &part[hdr_end + 4..];
-            let mut part_name = None;
-            let mut part_filename = None;
-            let mut part_ct = None;
-            for line in hdr_str.lines() {
-                let lower = line.to_lowercase();
-                if lower.starts_with("content-disposition:") {
-                    for seg in line.split(';') {
-                        let seg = seg.trim();
-                        if let Some(v) = seg.strip_prefix("name=") {
-                            part_name = Some(v.trim_matches('"').to_string());
-                        } else if let Some(v) = seg.strip_prefix("filename=") {
-                            part_filename = Some(v.trim_matches('"').to_string());
-                        }
-                    }
-                } else if lower.starts_with("content-type:") {
-                    part_ct = Some(line["content-type:".len()..].trim().to_string());
-                }
-            }
-            if let Some(fname) = part_filename {
-                filename = Some(fname);
-                if let Some(ct_val) = part_ct {
-                    file_ct = ct_val;
-                }
-                file_bytes = body.to_vec();
-            } else if let Some(name) = part_name {
-                fields.insert(name, String::from_utf8_lossy(body).to_string());
-            }
-        }
-        pos = next_delim;
-    }
-
-    Some(MultipartFile {
-        filename: filename?,
-        content_type: file_ct,
-        bytes: file_bytes,
-        fields,
-    })
-}
-
-fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || needle.len() > haystack.len() {
-        return None;
-    }
-    haystack.windows(needle.len()).position(|w| w == needle)
-}
-
-fn guess_mime(path: &str) -> &'static str {
-    match path.rsplit('.').next().map(|s| s.to_lowercase()).as_deref() {
-        Some("png") => "image/png",
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("webp") => "image/webp",
-        Some("gif") => "image/gif",
-        Some("svg") => "image/svg+xml",
-        Some("pdf") => "application/pdf",
-        Some("txt") => "text/plain; charset=utf-8",
-        Some("json") => "application/json",
-        Some("csv") => "text/csv; charset=utf-8",
-        _ => "application/octet-stream",
-    }
-}
-
-fn encode_flash_cookie(effects: &Value, errors: &Value) -> String {
-    let payload = json!({ "effects": effects, "errors": errors });
-    let raw = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into());
-    let encoded: String = url::form_urlencoded::byte_serialize(raw.as_bytes()).collect();
-    format!("tbtop_flash={encoded}; Path=/; HttpOnly; SameSite=Lax")
-}
-
-fn read_flash_cookie(req: &AdminRequest) -> (Value, Value, bool) {
-    let Some(cookie_hdr) = req.headers.get("cookie") else {
-        return (Value::Array(Vec::new()), json!({}), false);
-    };
-    for pair in cookie_hdr.split(';') {
-        if let Some(val) = pair.trim().strip_prefix("tbtop_flash=")
-            && !val.is_empty()
-        {
-            let decoded: String = url::form_urlencoded::parse(format!("v={val}").as_bytes())
-                .next()
-                .map(|(_, v)| v.into_owned())
-                .unwrap_or_default();
-            if let Ok(parsed) = serde_json::from_str::<Value>(&decoded) {
-                let effects = parsed
-                    .get("effects")
-                    .cloned()
-                    .unwrap_or_else(|| Value::Array(Vec::new()));
-                let errors = parsed.get("errors").cloned().unwrap_or_else(|| json!({}));
-                return (effects, errors, true);
-            }
-        }
-    }
-    (Value::Array(Vec::new()), json!({}), false)
-}
-
 fn query_to_map(query: &HashMap<String, String>) -> Map<String, Value> {
     let mut m = Map::new();
     for (k, v) in query {
         m.insert(k.clone(), Value::String(v.clone()));
     }
     m
-}
-
-fn csv_escape(s: &str) -> String {
-    if s.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
 }
 
 fn assert_no_server_actions_in_chrome(value: &Value, area: &str) {

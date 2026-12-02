@@ -14,8 +14,9 @@ pub use async_trait::async_trait;
 pub use auth::*;
 pub use dsl::*;
 pub use error::AdminError;
+pub use error::{DriverError, StorageError};
 pub use laravel;
-pub use provider::{PanelRegistry, TabletopServiceProvider, serve_vite_asset};
+pub use provider::{PanelRegistry, TabletopServiceProvider, UserMapper, serve_vite_asset};
 pub use server::*;
 pub use validation::{
     HostRule, HostRuleInput, HostRules, RuleOutcome, ValidationEngineError, ValidationErrors,

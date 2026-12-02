@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::dsl::rules::{IntoRules, Rule};
+use crate::error::DriverError;
 use crate::server::{InMemoryDriver, QueryResult, TableQuery};
 
 fn obj(value: Value) -> Map<String, Value> {
@@ -699,12 +700,17 @@ struct FailingDriver;
 
 #[async_trait]
 impl QueryDriver for FailingDriver {
-    async fn query(&self, _source: &str, _query: &TableQuery) -> Result<QueryResult, String> {
-        Err("connection refused".into())
+    async fn query(&self, _source: &str, _query: &TableQuery) -> Result<QueryResult, DriverError> {
+        Err(DriverError::Unsupported("connection refused".into()))
     }
 
-    async fn update_row(&self, _: &str, _: &Value, _: &Map<String, Value>) -> Result<(), String> {
-        Err("read-only".into())
+    async fn update_row(
+        &self,
+        _: &str,
+        _: &Value,
+        _: &Map<String, Value>,
+    ) -> Result<(), DriverError> {
+        Err(DriverError::Unsupported("read-only".into()))
     }
 }
 
@@ -717,14 +723,14 @@ async fn driver_errors_are_internal_not_a_pass() {
             .validate(&obj(json!({ "title": "x" })), &entries(&[("title", rule)]))
             .await;
         let Err(ValidationFailure::Internal(ValidationEngineError::Driver {
-            message, table, ..
+            source, table, ..
         })) = outcome
         else {
             panic!("{rule}: expected a driver error, got {outcome:?}");
         };
         assert_eq!(
-            (message.as_str(), table.as_str()),
-            ("connection refused", "posts")
+            (source.to_string(), table.as_str()),
+            ("unsupported query: connection refused".to_string(), "posts")
         );
     }
     let as_admin_error: AdminError =

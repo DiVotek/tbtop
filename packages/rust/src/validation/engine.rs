@@ -214,11 +214,11 @@ async fn lookup(
         .query(table, &query)
         .await
         .map(|result| result.rows)
-        .map_err(|message| ValidationEngineError::Driver {
+        .map_err(|source| ValidationEngineError::Driver {
             rule: rule.name().to_string(),
             key: input.key.to_string(),
             table: table.to_string(),
-            message,
+            source,
         })
 }
 

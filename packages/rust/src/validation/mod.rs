@@ -82,12 +82,12 @@ pub enum ValidationEngineError {
     MalformedRule { key: String, source: RuleError },
     #[error("validation rule \"{rule}\" (on \"{key}\") needs a query driver")]
     MissingDriver { rule: String, key: String },
-    #[error("validation rule \"{rule}\" (on \"{key}\") could not query \"{table}\": {message}")]
+    #[error("validation rule \"{rule}\" (on \"{key}\") could not query \"{table}\": {source}")]
     Driver {
         rule: String,
         key: String,
         table: String,
-        message: String,
+        source: crate::error::DriverError,
     },
     #[error("regex on \"{key}\" could not be evaluated: {source}")]
     Regex {
