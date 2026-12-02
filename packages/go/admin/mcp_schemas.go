@@ -42,11 +42,17 @@ stays stored, as a browser upload does);
 every error is JSON {message, errors?}. Returns the effects the UI would show; a redirect (form
 ` + "`" + `redirect` + "`" + `, or a ` + "`" + `redirect` + "`" + ` effect) carries the ` + "`" + `page` + "`" + `/` + "`" + `params` + "`" + ` it opens so you can search() it next.`
 
-func mcpStr(description string) map[string]any { return map[string]any{"type": "string", "description": description} }
+func mcpStr(description string) map[string]any {
+	return map[string]any{"type": "string", "description": description}
+}
 
-func mcpObj(description string) map[string]any { return map[string]any{"type": "object", "description": description} }
+func mcpObj(description string) map[string]any {
+	return map[string]any{"type": "object", "description": description}
+}
 
-func mcpInt(description string) map[string]any { return map[string]any{"type": "integer", "description": description} }
+func mcpInt(description string) map[string]any {
+	return map[string]any{"type": "integer", "description": description}
+}
 
 func mcpToolList() []any {
 	return []any{
