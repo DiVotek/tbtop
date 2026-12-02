@@ -254,7 +254,7 @@ impl MediaLibrary for SqlMediaLibrary {
             .order_by(order)
             .order_by(col("id").desc())
             .limit(per_page as u64)
-            .offset(((page - 1) * per_page) as u64)
+            .offset(page.saturating_sub(1).saturating_mul(per_page) as u64)
             .get()
             .await
             .unwrap_or_default();
@@ -373,12 +373,14 @@ impl MediaLibrary for SqlMediaLibrary {
             tracing::warn!(id, error = %e, "media.store_failed");
             return;
         }
+        // The row's size is the stored bytes', whatever the caller declared.
+        let mut values = Values::new().set("size", bytes.len() as i64);
         if let Some((width, height)) = super::dimensions::of(&bytes) {
-            let values = Values::new()
+            values = values
                 .set("width", i64::from(width))
                 .set("height", i64::from(height));
-            self.update(MEDIA, id, values).await;
         }
+        self.update(MEDIA, id, values).await;
     }
 
     async fn get_bytes(&self, id: i64) -> Option<Vec<u8>> {
@@ -448,16 +450,22 @@ impl MediaLibrary for SqlMediaLibrary {
     async fn delete_folder(&self, id: i64) -> bool {
         let Some(db) = self.db() else { return false };
         let to_root = |column: &'static str| Values::new().set(column, None::<i64>);
-        let _ = db
+        // A failed move keeps the folder: deleting it then would hide the failure.
+        let moved = db
             .table(MEDIA)
             .filter(col("folder_id").eq(id))
             .update(to_root("folder_id"))
-            .await;
-        let _ = db
-            .table(FOLDERS)
-            .filter(col("parent_id").eq(id))
-            .update(to_root("parent_id"))
-            .await;
+            .await
+            .and(
+                db.table(FOLDERS)
+                    .filter(col("parent_id").eq(id))
+                    .update(to_root("parent_id"))
+                    .await,
+            );
+        if let Err(e) = moved {
+            tracing::warn!(id, error = %e, "media.folder_move_failed");
+            return false;
+        }
         db.table(FOLDERS)
             .filter(col("id").eq(id))
             .delete()
@@ -529,6 +537,31 @@ mod tests {
             stored.url
         );
         assert_eq!(media.get_bytes(item.id).await, Some(png(640, 480)));
+    }
+
+    #[tokio::test]
+    async fn the_stored_bytes_set_the_size_and_a_huge_page_is_empty() {
+        let media = library().await;
+        let item = media
+            .create_item(
+                "a.txt".into(),
+                "text/plain".into(),
+                999,
+                String::new(),
+                None,
+            )
+            .await;
+        media.store_bytes(item.id, b"abc".to_vec()).await;
+        assert_eq!(media.get(item.id).await.expect("stored").size, 3);
+
+        let query = MediaListQuery {
+            page: usize::MAX,
+            per_page: 50,
+            sort: "name".into(),
+            dir: "asc".into(),
+            ..MediaListQuery::default()
+        };
+        assert!(media.list(&query).await.data.is_empty());
     }
 
     #[tokio::test]
