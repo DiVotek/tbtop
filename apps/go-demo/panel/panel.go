@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/DiVotek/tbtop/packages/go/admin"
+	"github.com/DiVotek/tbtop/packages/go/admin/mcp"
 	"go.laravel.com/auth"
 	"go.laravel.com/web"
 
@@ -58,17 +59,6 @@ func Admin() *admin.Panel {
 		Driver:        admin.SQLDriver{},
 		HostRules:     admin.DatabaseHostRules(),
 		Notifications: &admin.Notifications{Store: Notifications},
-		// Agents reach the panel over MCP at POST /api/admin/mcp with a token
-		// from `go run . admin:mcp-token admin@admin.com`.
-		MCP: &admin.MCP{
-			Authenticate: func(r *web.Request) any {
-				return models.UserByToken(r.Context(), r.BearerToken())
-			},
-			WithUser: func(ctx context.Context, user any) context.Context {
-				return auth.WithUser(ctx, user.(*models.User))
-			},
-			FetchRemote: func(ctx context.Context, url string) (*http.Response, error) { return FetchRemote(ctx, url) },
-		},
 		Pages: []*admin.Page{
 			dashboardPage(),
 			postsPage(),
@@ -93,5 +83,19 @@ func Admin() *admin.Panel {
 			uploadDemoPage(),
 			apiTokensPage(),
 		},
+	}
+}
+
+// MCP is the panel's MCP server: agents reach it at POST /api/admin/mcp with a
+// token from `go run . admin:mcp-token admin@admin.com`.
+func MCP() mcp.Config {
+	return mcp.Config{
+		Authenticate: func(r *web.Request) any {
+			return models.UserByToken(r.Context(), r.BearerToken())
+		},
+		WithUser: func(ctx context.Context, user any) context.Context {
+			return auth.WithUser(ctx, user.(*models.User))
+		},
+		FetchRemote: func(ctx context.Context, url string) (*http.Response, error) { return FetchRemote(ctx, url) },
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/DiVotek/tbtop/packages/go/admin/internal/agent"
 	"go.laravel.com/web"
 )
 
@@ -108,7 +109,7 @@ func stripPrefix(pathname, prefix string) (string, bool) {
 // user is the signed-in user, nil for a guest (a typed nil counts as a guest).
 // An MCP call acts as the user its Authenticate returned.
 func (p *Panel) user(r *web.Request) any {
-	if agent := r.Context().Value(mcpUserKey{}); !isNil(agent) {
+	if agent := agent.User(r.Context()); !isNil(agent) {
 		return agent
 	}
 	if p.User == nil {

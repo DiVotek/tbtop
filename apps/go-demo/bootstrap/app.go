@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"github.com/DiVotek/tbtop/packages/go/admin"
+	"github.com/DiVotek/tbtop/packages/go/admin/mcp"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -24,10 +25,16 @@ import (
 )
 
 func Options() laravel.Options {
+	adminPanel := panel.Admin()
+
 	return laravel.Options{
 		// The admin panel: its pages are named routes (admin.posts.edit), its
-		// endpoints one catch-all under /admin, all in the web group.
-		Packages: []laravel.Package{admin.New(panel.Admin())},
+		// endpoints one catch-all under /admin, all in the web group. Its MCP
+		// server answers POST /api/admin/mcp in the API group.
+		Packages: []laravel.Package{
+			admin.New(adminPanel),
+			mcp.New(adminPanel, panel.MCP()),
+		},
 		Routes: laravel.Routes{
 			Web:      routes.Web,
 			API:      routes.API,

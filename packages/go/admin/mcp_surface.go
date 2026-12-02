@@ -232,7 +232,7 @@ func (c *endpointCtx) formShape(form *FormBuilder) (map[string]Field, map[string
 
 func (c *endpointCtx) describeForm(form *FormBuilder, withValues bool) (map[string]any, error) {
 	fields, rules := c.formShape(form)
-	described, excluded, _, err := c.describeFields(fields, rules, c.panel.mcpFiles())
+	described, excluded, _, err := c.describeFields(fields, rules, mcpFiles(c.r.Context()))
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +268,7 @@ func (c *endpointCtx) unfillableReason(form *FormBuilder, validated bool) string
 		return ""
 	}
 	fields, rules := c.formShape(form)
-	described, excluded, required, err := c.describeFields(fields, rules, c.panel.mcpFiles())
+	described, excluded, required, err := c.describeFields(fields, rules, mcpFiles(c.r.Context()))
 	if err != nil {
 		return "the form failed to build"
 	}
@@ -307,7 +307,7 @@ func (c *endpointCtx) describeFields(fields map[string]Field, rules map[string][
 		if excludesKind(kind, files) {
 			reason := kind + " fields cannot be filled over MCP"
 			if kind == "upload" {
-				reason = "upload fields need the host's MCP.FetchRemote to be filled over MCP"
+				reason = "upload fields need the MCP server's FetchRemote to be filled over MCP"
 			}
 			excluded = append(excluded, map[string]any{"name": name, "kind": kind, "reason": reason})
 			if mandatory && isRequiredKey(name, rules) {
@@ -460,7 +460,7 @@ func isServed(field Field) bool {
 
 // assertSendable refuses a changed file field: an agent may only echo its stored value.
 func (c *endpointCtx) assertSendable(form *FormBuilder, input map[string]any) error {
-	files := c.panel.mcpFiles()
+	files := mcpFiles(c.r.Context())
 	stored := form.RecordData(c.ctx())
 	fields, _ := c.formShape(form)
 	changed := []string{}

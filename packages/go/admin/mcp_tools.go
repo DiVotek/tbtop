@@ -142,7 +142,7 @@ func (p *Panel) mcpListed(r *web.Request, page *Page) map[string]any {
 			return out
 		}
 	}
-	p.MCP.report(err)
+	reportAgentFailure(r.Context(), err)
 
 	return map[string]any{"page": page.Path, "error": "This page failed to build; see the application log."}
 }

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"github.com/DiVotek/tbtop/packages/go/admin/internal/agent"
 	"bytes"
 	"context"
 	"errors"
@@ -25,7 +26,6 @@ const maxRemotePerCall = 20
 // policy: refuse private and loopback addresses, follow redirects with the same check.
 type FetchRemote func(ctx context.Context, url string) (*http.Response, error)
 
-func (p *Panel) mcpFiles() bool { return p.MCP != nil && p.MCP.FetchRemote != nil }
 
 // excludesKind is whether a field of kind stays out of MCP: a file field, unless
 // the host fetches URLs and it is an upload.
@@ -76,7 +76,7 @@ type remoteTarget struct {
 // fetchInto replaces every {url} in the form's upload fields by the stored path,
 // issued to this call so the upload rule passes.
 func (c *endpointCtx) fetchInto(form *FormBuilder, input map[string]any) error {
-	if !c.panel.mcpFiles() {
+	if !mcpFiles(c.r.Context()) {
 		return nil
 	}
 	fields, _ := c.formShape(form)
@@ -263,9 +263,9 @@ func (c *endpointCtx) fetchRemote(at remoteTarget, ref map[string]any, cfg uploa
 	if err != nil || (link.Scheme != "http" && link.Scheme != "https") || link.Host == "" {
 		return nil, "", "", refuse("blocked_url")
 	}
-	res, err := c.panel.MCP.FetchRemote(c.r.Context(), link.String())
+	res, err := agent.SettingsOf(c.r.Context()).FetchRemote(c.r.Context(), link.String())
 	if err != nil {
-		c.panel.MCP.report(err)
+		reportAgentFailure(c.r.Context(), err)
 
 		return nil, "", "", refuse("download_failed")
 	}

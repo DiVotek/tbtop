@@ -1,4 +1,4 @@
-package admin
+package mcp
 
 import (
 	"context"
@@ -68,7 +68,7 @@ var publicOnlyClient = &http.Client{
 }
 
 // PublicOnlyFetch is a FetchRemote that reaches only public addresses, for
-// MCP.FetchRemote: loopback, private, link-local, CGNAT and reserved ranges are refused.
+// Config.FetchRemote: loopback, private, link-local, CGNAT and reserved ranges are refused.
 func PublicOnlyFetch(ctx context.Context, url string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

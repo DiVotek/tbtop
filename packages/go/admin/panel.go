@@ -169,8 +169,6 @@ type Panel struct {
 	Driver QueryDriver
 	// Notifications turns on the header bell and its API under {prefix}/api/notifications.
 	Notifications *Notifications
-	// MCP turns on the panel's MCP server; mount it with MCPRoutes.
-	MCP *MCP
 	// HostRules are rules only the host can check (unique, exists).
 	HostRules map[string]HostRule
 	// TrimExcept names more keys TrimStrings leaves alone; DisableTrim turns trimming off.

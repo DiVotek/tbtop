@@ -1,4 +1,4 @@
-package admin
+package mcp
 
 import (
 	"net/netip"
