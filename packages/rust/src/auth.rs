@@ -1,7 +1,7 @@
 //! Reusable authentication & profile DSL base pages (mirrors `packages/php/src/Auth/`).
 //!
 //! Host applications own authentication guards and password/token verification;
-//! these pages provide the standard Tabletop auth screens (`layout: "auth"` for
+//! these pages provide the standard Tabletop auth screens (`layout: "center"` for
 //! guest flows, `layout: "admin"` for profile) wired to host callbacks.
 
 use std::future::Future;
@@ -97,7 +97,7 @@ async fn gate_allows(user: &AuthUser) -> Result<bool, AdminError> {
 
 const FAILED_LOGIN: &str = "These credentials do not match our records.";
 
-/// Email + password sign-in page (`/admin/login`, `layout: "auth"`).
+/// Email + password sign-in page (`/admin/login`, `layout: "center"`).
 ///
 /// Submitting checks the credentials against the host's guard ([`current_auth`]): a match
 /// signs the user in and redirects to [`LoginPage::redirect_to`] (default: the panel home,
@@ -187,7 +187,7 @@ impl Page for LoginPage {
     }
 
     fn layout(&self) -> &str {
-        "auth"
+        "center"
     }
 
     fn in_nav(&self) -> bool {
@@ -230,7 +230,7 @@ impl Page for LoginPage {
     }
 }
 
-/// Password-reset request page (`/admin/forgot-password`, `layout: "auth"`).
+/// Password-reset request page (`/admin/forgot-password`, `layout: "center"`).
 pub struct ForgotPasswordPage {
     path: String,
     login_url: Option<String>,
@@ -266,7 +266,7 @@ impl Page for ForgotPasswordPage {
     }
 
     fn layout(&self) -> &str {
-        "auth"
+        "center"
     }
 
     fn in_nav(&self) -> bool {
@@ -307,7 +307,7 @@ impl Page for ForgotPasswordPage {
     }
 }
 
-/// Password-reset confirmation page (`/admin/reset-password/{token}`, `layout: "auth"`).
+/// Password-reset confirmation page (`/admin/reset-password/{token}`, `layout: "center"`).
 pub struct ResetPasswordPage {
     path: String,
     on_submit: AuthSubmitHandler,
@@ -336,7 +336,7 @@ impl Page for ResetPasswordPage {
     }
 
     fn layout(&self) -> &str {
-        "auth"
+        "center"
     }
 
     fn in_nav(&self) -> bool {
@@ -385,7 +385,7 @@ impl Page for ResetPasswordPage {
     }
 }
 
-/// Email verification prompt page (`/admin/verify-email`, `layout: "auth"`).
+/// Email verification prompt page (`/admin/verify-email`, `layout: "center"`).
 pub struct EmailVerificationPage {
     path: String,
     on_resend: AuthSubmitHandler,
@@ -414,7 +414,7 @@ impl Page for EmailVerificationPage {
     }
 
     fn layout(&self) -> &str {
-        "auth"
+        "center"
     }
 
     fn in_nav(&self) -> bool {
@@ -444,7 +444,7 @@ impl Page for EmailVerificationPage {
     }
 }
 
-/// Two-factor TOTP / recovery-code challenge page (`/admin/two-factor-challenge`, `layout: "auth"`).
+/// Two-factor TOTP / recovery-code challenge page (`/admin/two-factor-challenge`, `layout: "center"`).
 pub struct TwoFactorChallengePage {
     path: String,
     on_verify: AuthSubmitHandler,
@@ -473,7 +473,7 @@ impl Page for TwoFactorChallengePage {
     }
 
     fn layout(&self) -> &str {
-        "auth"
+        "center"
     }
 
     fn in_nav(&self) -> bool {

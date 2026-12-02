@@ -658,11 +658,11 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
 
     let app = support::app([admin]);
 
-    // Guest can reach public LoginPage even with require_auth enabled; layout == "auth"
+    // Guest can reach public LoginPage even with require_auth enabled; layout == "center", as in PHP
     let login_res = app.get("/admin/login").inertia().await;
     login_res.assert_ok();
     let login_json = login_res.json();
-    assert_eq!(login_json["props"]["layout"], "auth");
+    assert_eq!(login_json["props"]["layout"], "center");
     assert!(schema.validate(&login_json["props"]["structure"]).is_ok());
     assert_typed(&login_json["props"]["structure"]);
     let chrome: tbtop_admin::wire::Chrome =

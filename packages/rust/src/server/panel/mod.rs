@@ -70,7 +70,7 @@ pub trait Page: Any + Send + Sync {
         Ok(None)
     }
 
-    /// Shell layout name sent to `@tbtop/inertia-admin` (`"admin"` or `"auth"`).
+    /// Shell layout name sent to `@tbtop/inertia-admin` (`"admin"` or `"center"` (the sign-in pages)).
     fn layout(&self) -> &str {
         "admin"
     }
