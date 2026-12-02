@@ -146,6 +146,10 @@ type Chrome struct {
 	SidebarItems func(s *S, defaults []any) []any
 }
 
+// Abilities are named authorize() checks: the user (nil for a guest) and the
+// builder's arguments.
+type Abilities map[string]func(user any, args ...any) bool
+
 // Panel is one admin panel: its prefix, pages, auth, locales and shell.
 type Panel struct {
 	// ID is unique among the host's panels and starts its route names; default "admin".
@@ -184,8 +188,17 @@ type Panel struct {
 	UserLocale           func(user any) string
 	OnLocaleChange       func(r *web.Request, user any, locale string) error
 	Timezone             *time.Location
-	// Can answers authorize() checks; nil falls back to DefineAbility.
-	Can                 func(user any, ability string, args ...any) bool
+	// Abilities answer the authorize() checks of builders by name, like Laravel's
+	// Gate::define: Abilities{"edit-post": func(user any, args ...any) bool {…}}.
+	// An ability the map lacks is denied.
+	Abilities Abilities
+	// Can answers every authorize() check instead of Abilities, for a host with
+	// its own gate.
+	Can func(user any, ability string, args ...any) bool
+	// Fields are custom field kinds by name, for s.Field("rating", "score"); the
+	// client half is defineFieldClient. A Go page may call the constructor
+	// directly instead: Fields only serves pages that name kinds as strings.
+	Fields              map[string]func(name string) Field
 	DisableUnsavedGuard bool
 
 	// Navigation is sidebar (default), topbar, topbar-sidebar or rail-sidebar.

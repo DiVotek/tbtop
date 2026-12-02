@@ -32,9 +32,16 @@ func (p *Panel) requestCtx(r *web.Request) *Ctx {
 		ctx.Timezone = p.Timezone
 	}
 	ctx.UnsavedGuard = !p.DisableUnsavedGuard
-	if p.Can != nil {
-		user := ctx.User
+	user := ctx.User
+	switch {
+	case p.Can != nil:
 		ctx.Can = func(ability string, args ...any) bool { return p.Can(user, ability, args...) }
+	case p.Abilities != nil:
+		ctx.Can = func(ability string, args ...any) bool {
+			check := p.Abilities[ability]
+
+			return check != nil && check(user, args...)
+		}
 	}
 
 	return ctx

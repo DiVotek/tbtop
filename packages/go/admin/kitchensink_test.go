@@ -17,7 +17,6 @@ const contracts = "../../contracts"
 
 // kitchenSink is a line-for-line port of packages/php/tests/Fixtures/KitchenSinkPage.php.
 func kitchenSink(s *admin.S) any {
-	admin.DefineAbility("kitchen-sink-edit", func(any, ...any) bool { return true })
 
 	return s.Stack(
 		s.DisplayText("Kitchen sink").Variant("heading"),
@@ -296,6 +295,7 @@ func modalActions(s *admin.S) []*admin.ActionBuilder {
 func wireKitchenSink(t *testing.T) any {
 	t.Helper()
 	ctx := admin.NewCtx(nil)
+	ctx.Can = func(ability string, _ ...any) bool { return ability == "kitchen-sink-edit" }
 	wired, err := admin.Materialize(ctx, kitchenSink(admin.NewS(ctx)))
 	if err != nil {
 		t.Fatalf("wire: %v", err)

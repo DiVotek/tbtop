@@ -180,3 +180,26 @@ func TestPanelURLFillsParams(t *testing.T) {
 		}
 	}
 }
+
+func TestAbilitiesAndFieldKindsBelongToThePanel(t *testing.T) {
+	page := &admin.Page{Path: "posts", View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		return s.Stack(
+			s.Form("post", s.Field("rating", "score")),
+			s.Action("publish").URL("/p").Authorize("publish"),
+			s.Action("purge").URL("/q").Authorize("purge"),
+		), nil
+	}}
+	panel := &admin.Panel{Prefix: "/admin", AllowGuests: true, Pages: []*admin.Page{page},
+		Abilities: admin.Abilities{"publish": func(any, ...any) bool { return true }},
+		Fields:    map[string]func(string) admin.Field{"rating": func(name string) admin.Field { return admin.NewCustomField("rating", name) }},
+	}
+	other := &admin.Panel{ID: "other", Prefix: "/other", AllowGuests: true, Pages: []*admin.Page{page}}
+	client := install(t, panel, other)
+
+	res := inertiaGet(client, "/admin/posts").AssertOK().AssertSee(`"kind":"rating"`).AssertSee(`"publish"`)
+	if strings.Contains(res.Body, `"purge"`) {
+		t.Error("an ability the panel does not define must deny")
+	}
+	// The other panel declares neither: the kind is unknown there, and the page fails.
+	inertiaGet(client, "/other/posts").AssertServerError()
+}

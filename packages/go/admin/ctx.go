@@ -20,7 +20,7 @@ type Ctx struct {
 	UnsavedGuard bool
 	// Timezone is the zone the server formats dates in.
 	Timezone *time.Location
-	// Can answers an authorize() check; nil falls back to the abilities from DefineAbility.
+	// Can answers an authorize() check; nil denies every ability.
 	Can  func(ability string, args ...any) bool
 	User any
 	// Locale is the UI locale of this request.
@@ -64,14 +64,7 @@ func (c *Ctx) DefaultLocale() string {
 }
 
 func (c *Ctx) can(ability string, args []any) bool {
-	if c.Can != nil {
-		return c.Can(ability, args...)
-	}
-	abilitiesMu.RLock()
-	check := abilities[ability]
-	abilitiesMu.RUnlock()
-
-	return check != nil && check(c.User, args...)
+	return c.Can != nil && c.Can(ability, args...)
 }
 
 func (c *Ctx) location() *time.Location {
@@ -82,17 +75,6 @@ func (c *Ctx) location() *time.Location {
 	return c.Timezone
 }
 
-var (
-	abilitiesMu sync.RWMutex
-	abilities   = map[string]func(user any, args ...any) bool{}
-)
-
-// DefineAbility registers a named ability that authorize() checks against the signed-in user.
-func DefineAbility(name string, check func(user any, args ...any) bool) {
-	abilitiesMu.Lock()
-	defer abilitiesMu.Unlock()
-	abilities[name] = check
-}
 
 //go:embed lang/*.json
 var langFiles embed.FS

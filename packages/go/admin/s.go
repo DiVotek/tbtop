@@ -3,7 +3,6 @@ package admin
 import (
 	"fmt"
 	"slices"
-	"sync"
 )
 
 // Registry kinds: a name is unique per kind on one page.
@@ -60,32 +59,17 @@ func register[T includer](s *S, kind string, registry map[string]T, name string,
 	return builder
 }
 
-// Field instantiates a registered custom kind (RegisterField), e.g. s.Field("rating", "score").
+// Field instantiates a custom kind from Panel.Fields, e.g. s.Field("rating", "score").
 func (s *S) Field(kind, name string) Field {
-	customMu.RLock()
-	factory, ok := customKinds[kind]
-	customMu.RUnlock()
-	if !ok {
-		panic(fmt.Sprintf("admin: unknown field kind %q", kind))
+	var factory func(string) Field
+	if s.ctx != nil && s.ctx.panel != nil {
+		factory = s.ctx.panel.Fields[kind]
+	}
+	if factory == nil {
+		panic(fmt.Sprintf("admin: unknown field kind %q: declare it in Panel.Fields", kind))
 	}
 
 	return factory(name)
-}
-
-var (
-	customMu    sync.RWMutex
-	customKinds = map[string]func(name string) Field{}
-)
-
-// RegisterField registers a custom field kind (from init or startup); the client
-// half is defineFieldClient. Registering a kind twice panics.
-func RegisterField(kind string, factory func(name string) Field) {
-	customMu.Lock()
-	defer customMu.Unlock()
-	if _, taken := customKinds[kind]; taken {
-		panic(fmt.Sprintf("admin: field kind %q is already registered", kind))
-	}
-	customKinds[kind] = factory
 }
 
 // CustomField is a field of a host-registered kind with no methods of its own.
@@ -93,7 +77,7 @@ type CustomField struct {
 	FieldBase[*CustomField]
 }
 
-// NewCustomField builds a field of a custom kind, for RegisterField factories.
+// NewCustomField builds a field of a custom kind, for Panel.Fields or a constructor of the host's own.
 func NewCustomField(kind, name string) *CustomField {
 	f := &CustomField{}
 
@@ -233,14 +217,17 @@ var builtInKinds = []string{
 	"slug", "tags", "text", "textarea", "time", "togglebuttons", "upload",
 }
 
-// IsFieldKind is true for a wire kind that is a form field: built in or registered.
-func IsFieldKind(kind string) bool {
-	if slices.Contains(builtInKinds, kind) {
-		return true
-	}
-	customMu.RLock()
-	defer customMu.RUnlock()
-	_, ok := customKinds[kind]
+// structuralKinds are the wire kinds that are not form fields.
+var structuralKinds = []string{
+	"action", "actionGroup", "aside", "badge", "chart", "collapsible", "displayAlert", "displayHtml",
+	"displayImage", "displayKeyValue", "displayRichtext", "displayText", "displayValue", "divider",
+	"dropdown", "flex", "form", "grid", "group", "icon", "list", "liveRegion", "localeSwitcher", "logo",
+	"markdown", "mediaLibrary", "money", "navMenu", "notifications", "row", "section", "spacer", "stack",
+	"stat", "table", "tabs", "unsavedIndicator", "userMenu",
+}
 
-	return ok
+// IsFieldKind is true for a wire kind that is a form field: built in, or any
+// kind that is not a layout, display or widget kind (a Panel.Fields kind).
+func IsFieldKind(kind string) bool {
+	return slices.Contains(builtInKinds, kind) || !slices.Contains(structuralKinds, kind)
 }
