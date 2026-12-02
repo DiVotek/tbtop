@@ -13,6 +13,7 @@ use super::walk::Interactive;
 use crate::server::{QueryDriver, TableSource};
 
 mod column;
+mod related;
 mod summary;
 mod tab;
 
@@ -350,6 +351,18 @@ impl TableBuilder {
             .for_each(|f| add(f));
         self.groups_column().into_iter().for_each(&mut add);
         self.uses.iter().for_each(|f| add(f));
+        fields
+    }
+
+    /// The related values the table's visible relation columns read, once per row key.
+    #[must_use]
+    pub fn related_fields(&self) -> Vec<crate::server::RelatedField> {
+        let mut fields: Vec<crate::server::RelatedField> = Vec::new();
+        for field in self.value_columns().filter_map(Column::related_field) {
+            if !fields.iter().any(|f| f.key() == field.key()) {
+                fields.push(field.clone());
+            }
+        }
         fields
     }
 

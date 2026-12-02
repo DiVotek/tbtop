@@ -18,7 +18,8 @@ use crate::dsl::fields::{FieldOption, num_value};
 use crate::dsl::node::{Icon, IconPosition, IntoNode};
 use crate::dsl::rules::{IntoRules, Rule, append_rules, to_constraints};
 
-use super::Summary;
+use super::{Summary, SummaryKind};
+use crate::server::RelatedField;
 
 /// A table row as the driver returns it.
 pub type Row = Map<String, Value>;
@@ -166,6 +167,8 @@ pub struct Column {
     pub(crate) affixes: Map<String, Value>,
     /// Extra row fields this column's closures read ([`Column::uses`]).
     pub(crate) uses: Vec<String>,
+    /// The related value the column shows ([`Column::related`]); such a column is read-only.
+    pub(crate) related: Option<RelatedField>,
 }
 
 impl std::fmt::Debug for Column {
@@ -229,6 +232,7 @@ impl Column {
             kind_meta: Map::new(),
             affixes: Map::new(),
             uses: Vec::new(),
+            related: None,
         }
     }
 
@@ -467,8 +471,24 @@ impl Column {
     }
 
     /// Summaries under the column, in the footer and at the end of each row group.
+    ///
+    /// # Panics
+    /// When a [`related`](Self::related) column asks for `sum`/`avg`/`min`/`max`: those
+    /// aggregate a column of the table's own source; use [`Summary::using`] instead.
     pub fn summarize(mut self, summaries: impl IntoIterator<Item = Summary>) -> Self {
         self.summaries = summaries.into_iter().collect();
+        let aggregated = self
+            .summaries
+            .iter()
+            .find(|s| !matches!(s.kind, SummaryKind::Count | SummaryKind::Custom));
+        if let (Some(_), Some(summary)) = (&self.related, aggregated) {
+            panic!(
+                "Column [{}]: Summary::{}() needs a column of the table's own source — use \
+                 Summary::using() for a relation value",
+                self.name,
+                summary.kind.as_str()
+            );
+        }
         self
     }
 
@@ -616,6 +636,7 @@ impl Column {
 
     /// An inline boolean toggle (`kind: boolean`).
     pub fn toggle(mut self) -> Self {
+        self.assert_writable("toggle");
         self.kind = Some("boolean".into());
         self.editable_as = Some("boolean".into());
         self
@@ -623,6 +644,7 @@ impl Column {
 
     /// An inline text input (`kind: text` unless a kind is set).
     pub fn text_input(mut self) -> Self {
+        self.assert_writable("text_input");
         self.kind.get_or_insert_with(|| "text".into());
         self.editable_as = Some("text".into());
         self
@@ -631,6 +653,7 @@ impl Column {
     /// An inline select (`kind: select` unless a kind is set). Options alone validate
     /// nothing: add `Rule::In` through [`rules`](Self::rules).
     pub fn select_column(mut self) -> Self {
+        self.assert_writable("select_column");
         self.kind.get_or_insert_with(|| "select".into());
         self.editable_as = Some("select".into());
         self
@@ -638,6 +661,7 @@ impl Column {
 
     /// An inline number input (`kind: number` unless a kind is set); cells stay raw.
     pub fn number_input(mut self) -> Self {
+        self.assert_writable("number_input");
         self.kind.get_or_insert_with(|| "number".into());
         self.editable_as = Some("number".into());
         self

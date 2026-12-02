@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::relation::RelatedField;
 use super::source::TableSource;
 use crate::dsl::SortDir;
 use crate::error::DriverError;
@@ -35,6 +36,12 @@ pub struct TableQuery {
     /// driver should select only these, so a column no table shows (a password hash) never
     /// leaves the database. A name that is not a column of the source is ignored.
     pub select: Option<Vec<String>>,
+    /// The values the table reads through a relation of the source, each under its row key
+    /// (`author.name`). A sort, search field or clause naming one of these keys sorts or
+    /// filters by the related value; a driver loads each one into the rows it returns (when
+    /// [`select`](Self::select) asks for it). Empty unless the table has
+    /// `Column::related` columns.
+    pub related: Vec<RelatedField>,
 }
 
 impl Default for TableQuery {
@@ -54,7 +61,14 @@ impl TableQuery {
             page: 1,
             per_page: 25,
             select: None,
+            related: Vec::new(),
         }
+    }
+
+    /// The related value read under the row key `name`, when `name` is one.
+    #[must_use]
+    pub fn related_field(&self, name: &str) -> Option<&RelatedField> {
+        self.related.iter().find(|field| field.key() == name)
     }
 }
 
@@ -319,6 +333,34 @@ impl InMemoryDriver {
     }
 }
 
+impl InMemoryDriver {
+    /// Puts each related value under its row key, before filtering, so search, clauses and
+    /// sort read it like any field. A row without a related row gets `null`.
+    fn load_related(&self, related: &[RelatedField], rows: &mut [Row]) {
+        let tables = self.tables.read().expect("tables lock");
+        for field in related {
+            let link = field.link();
+            let targets = tables.get(link.table()).map(Vec::as_slice).unwrap_or(&[]);
+            for row in rows.iter_mut() {
+                let value = row
+                    .get(link.parent_key())
+                    .filter(|key| !key.is_null())
+                    .and_then(|key| {
+                        targets.iter().find(|target| {
+                            target
+                                .get(link.related_key())
+                                .is_some_and(|k| values_match(k, key))
+                        })
+                    })
+                    .and_then(|target| target.get(field.column()))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                row.insert(field.key().to_string(), value);
+            }
+        }
+    }
+}
+
 fn values_match(a: &Value, b: &Value) -> bool {
     if a == b {
         return true;
@@ -390,6 +432,7 @@ impl QueryDriver for InMemoryDriver {
         query: &TableQuery,
     ) -> Result<QueryResult, DriverError> {
         let mut rows = self.all_rows(source.name());
+        self.load_related(&query.related, &mut rows);
 
         // Apply clauses
         rows.retain(|r| query.clauses.iter().all(|c| row_matches_clause(r, c)));

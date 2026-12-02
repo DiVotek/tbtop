@@ -151,19 +151,26 @@ pub(super) fn float(value: f64) -> Value {
 /// MySQL keep booleans as `0`/`1`, and SQLite keeps JSON as text.
 pub(super) fn normalize(row: &mut Map<String, Value>, schema: &TableSchema) {
     for (name, value) in row.iter_mut() {
-        match (schema.columns.get(name), &*value) {
-            (Some(ColumnKind::Boolean), Value::Number(n)) => {
-                if let Some(int) = n.as_i64() {
-                    *value = Value::Bool(int != 0);
-                }
-            }
-            (Some(ColumnKind::Json), Value::String(text)) => {
-                // Text that isn't JSON stays as stored.
-                if let Ok(parsed) = serde_json::from_str::<Value>(text) {
-                    *value = parsed;
-                }
-            }
-            _ => {}
+        if let Some(kind) = schema.columns.get(name) {
+            normalize_cell(*kind, value);
         }
+    }
+}
+
+/// One cell of a `kind` column, as [`normalize`] gives it its declared type.
+pub(super) fn normalize_cell(kind: ColumnKind, value: &mut Value) {
+    match (kind, &*value) {
+        (ColumnKind::Boolean, Value::Number(n)) => {
+            if let Some(int) = n.as_i64() {
+                *value = Value::Bool(int != 0);
+            }
+        }
+        (ColumnKind::Json, Value::String(text)) => {
+            // Text that isn't JSON stays as stored.
+            if let Ok(parsed) = serde_json::from_str::<Value>(text) {
+                *value = parsed;
+            }
+        }
+        _ => {}
     }
 }

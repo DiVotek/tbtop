@@ -17,6 +17,7 @@ pub mod page_url;
 mod pages;
 pub mod panel;
 mod query;
+pub mod relation;
 mod respond;
 pub(crate) mod routes;
 mod session;
@@ -44,6 +45,7 @@ pub use panel::{
     PanelConfig, StorageDisk, StoredFile, UserMenuItem, json_map, vite_dev_tags,
     vite_manifest_tags,
 };
+pub use relation::{RelatedField, RelationKind, RelationLink};
 pub use signing::{SignatureError, UrlSigner};
 pub use source::TableSource;
 #[cfg(any(feature = "database", test))]

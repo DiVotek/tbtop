@@ -1,5 +1,6 @@
 //! `/admin/posts` — the posts table (as `PostsIndexPage.php`): search, filters, tabs,
-//! summaries, export, row and bulk actions, drag-reorder, inline toggle; and the users table.
+//! summaries, export, row and bulk actions, drag-reorder, inline toggle, the author through
+//! its relation; and the users table.
 
 use laravel::model::{create, update};
 use serde::Deserialize;
@@ -151,6 +152,12 @@ fn columns() -> Vec<Column> {
                 };
                 Ok(Some(Effects::new().notify(message).refresh_table("posts")))
             }),
+        // The author's name from `users`, loaded for each page in one query; sorting and
+        // searching it run as subqueries. Read-only, and nothing else of the user is read.
+        Column::related(Post::author, User::name)
+            .label("Author")
+            .sortable()
+            .searchable(),
         Column::new("status").label("Status").badge([
             ("published", BadgeSpec::new("Live", Color::Success)),
             ("draft", BadgeSpec::new("Draft", Color::Gray)),

@@ -48,6 +48,7 @@ impl TableParams {
     pub(crate) fn to_query(&self, table: &TableBuilder) -> Result<TableQuery, AdminError> {
         let mut tq = TableQuery::new();
         tq.search_fields = table.search_fields();
+        tq.related = table.related_fields();
         tq.search_text = self.search.clone();
         tq.page = positive("page", self.page.unwrap_or(1))?;
         tq.per_page = positive(

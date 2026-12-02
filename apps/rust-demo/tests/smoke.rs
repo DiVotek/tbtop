@@ -88,6 +88,17 @@ async fn the_posts_table_reads_the_database(app: Application) {
     let rows = rows.as_array().expect("rows");
     assert!(!rows.is_empty());
     assert!(rows.iter().all(|row| row["status"] == "published"));
+    // The author column reads `users.name` through `Post::author`, and only that.
+    assert!(rows.iter().all(|row| row["author.name"] == "Admin"));
+    assert!(!table.text().contains("password"));
+
+    let sorted = app
+        .get("/admin/posts/tables/posts?sort=author.name&dir=desc&search=admin")
+        .with_cookies_from(&session)
+        .await;
+    sorted.assert_ok();
+    let total = sorted.json()["data"]["total"].as_u64().expect("total");
+    assert!(total > 0, "searching the author's name finds the posts");
 
     let users = app
         .get("/admin/posts/tables/users")

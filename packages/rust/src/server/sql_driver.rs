@@ -7,6 +7,9 @@
 //! `database-postgres`, `database-mysql`), which forward to `laravel-rust`'s.
 
 mod bind;
+mod related;
+#[cfg(test)]
+mod related_tests;
 pub(crate) mod row;
 mod schema;
 #[cfg(test)]
@@ -21,9 +24,11 @@ use laravel::db::{self, AnyConnection, Builder, Condition, Value as DbValue, Val
 use serde_json::{Map, Value};
 
 use self::bind::{coerce, coerce_write, date_only};
+use self::related::Related;
 use self::row::{JsonRow, float, normalize};
 use self::schema::{ColumnKind, TableSchema, is_identifier, is_table_name};
 use super::driver::{Aggregate, Clause, QueryDriver, QueryResult, TableQuery};
+use super::relation::RelatedField;
 use super::source::TableSource;
 use crate::dsl::SortDir;
 use crate::error::DriverError;
@@ -155,6 +160,41 @@ impl SqlDriver {
         Ok((connection, schema))
     }
 
+    /// The related values `fields` name, checked against the real columns of each related
+    /// table and of the source: the relation's table, keys and column reach SQL only as
+    /// identifiers of those tables.
+    async fn related<'q>(
+        &self,
+        connection: &AnyConnection,
+        schema: &TableSchema,
+        fields: &'q [RelatedField],
+    ) -> Result<Vec<Related<'q>>, DriverError> {
+        let mut out = Vec::with_capacity(fields.len());
+        for field in fields {
+            let link = field.link();
+            if !is_table_name(link.table()) {
+                return Err(DriverError::UnknownSource(link.table().to_string()));
+            }
+            schema.column(link.parent_key())?;
+            let columns = self.columns(connection, link.table()).await?;
+            let kind_of = |column: &str| {
+                columns.get(column).copied().ok_or_else(|| {
+                    DriverError::Unsupported(format!(
+                        "column `{column}` is not queryable on table `{}` (relation column `{}`)",
+                        link.table(),
+                        field.key()
+                    ))
+                })
+            };
+            out.push(Related {
+                field,
+                kind: kind_of(field.column())?,
+                key_kind: kind_of(link.related_key())?,
+            });
+        }
+        Ok(out)
+    }
+
     /// The real columns of `table` on `connection`, read once and cached.
     async fn columns(
         &self,
@@ -195,11 +235,12 @@ impl SqlDriver {
     fn filtered(
         connection: &AnyConnection,
         schema: &TableSchema,
+        related: &[Related<'_>],
         query: &TableQuery,
     ) -> Result<Builder, DriverError> {
         let mut builder = schema.scoped(connection);
         for clause in &query.clauses {
-            if let Some(condition) = condition(schema, clause)? {
+            if let Some(condition) = condition(connection, schema, related, clause)? {
                 builder = builder.filter(condition);
             }
         }
@@ -211,8 +252,13 @@ impl SqlDriver {
         if !text.is_empty() && !query.search_fields.is_empty() {
             let mut any = Vec::with_capacity(query.search_fields.len());
             for field in &query.search_fields {
-                schema.column(field)?;
-                any.push(col(field).contains(text));
+                any.push(match find(related, field) {
+                    Some(r) => r.matches(connection, schema, col(r.column()).contains(text)),
+                    None => {
+                        schema.column(field)?;
+                        col(field).contains(text)
+                    }
+                });
             }
             builder = builder.filter(db::any(any));
         }
@@ -254,13 +300,19 @@ impl QueryDriver for SqlDriver {
         query: &TableQuery,
     ) -> Result<QueryResult, DriverError> {
         let (connection, schema) = self.resolve(source).await?;
-        let base = Self::filtered(&connection, &schema, query)?;
+        let related = self.related(&connection, &schema, &query.related).await?;
+        let base = Self::filtered(&connection, &schema, &related, query)?;
         let mut rows = base.clone();
         if let Some(field) = &query.sort_field {
-            schema.column(field)?;
-            rows = rows.order_by(match query.sort_dir {
-                SortDir::Asc => col(field).asc(),
-                SortDir::Desc => col(field).desc(),
+            rows = rows.order_by(match find(&related, field) {
+                Some(r) => r.order(&connection, &schema, query.sort_dir),
+                None => {
+                    schema.column(field)?;
+                    match query.sort_dir {
+                        SortDir::Asc => col(field).asc(),
+                        SortDir::Desc => col(field).desc(),
+                    }
+                }
             });
         }
         // A stable order, so a page boundary never repeats or skips a row.
@@ -273,17 +325,27 @@ impl QueryDriver for SqlDriver {
         let offset = (query.page.max(1) - 1).saturating_mul(per_page);
         let total = base.count().await.map_err(backend)?;
         // Only the columns the caller reads leave the database, and only the source's: a
-        // column no table shows (a password hash) stays out of the rows.
+        // column no table shows (a password hash) stays out of the rows. A related value read
+        // needs its relation's key.
+        let wanted = |name: &str| {
+            query
+                .select
+                .as_ref()
+                .is_none_or(|wanted| wanted.iter().any(|w| w == name))
+        };
+        let loaded: Vec<Related<'_>> = related
+            .iter()
+            .copied()
+            .filter(|r| wanted(r.field.key()))
+            .collect();
         let selected: Vec<&str> = schema
             .columns
             .keys()
             .map(String::as_str)
             .filter(|name| {
                 *name == schema.key
-                    || query
-                        .select
-                        .as_ref()
-                        .is_none_or(|wanted| wanted.iter().any(|w| w == name))
+                    || wanted(name)
+                    || loaded.iter().any(|r| r.field.link().parent_key() == *name)
             })
             .collect();
         let found: Vec<JsonRow> = rows
@@ -293,13 +355,14 @@ impl QueryDriver for SqlDriver {
             .get()
             .await
             .map_err(backend)?;
-        let rows = found
+        let mut rows: Vec<Map<String, Value>> = found
             .into_iter()
             .map(|JsonRow(mut row)| {
                 normalize(&mut row, &schema);
                 row
             })
             .collect();
+        related::load(&connection, &schema, &loaded, &mut rows).await?;
         Ok(QueryResult {
             rows,
             total: usize::try_from(total).map_err(DriverError::backend)?,
@@ -308,7 +371,8 @@ impl QueryDriver for SqlDriver {
 
     async fn count(&self, source: &TableSource, query: &TableQuery) -> Result<usize, DriverError> {
         let (connection, schema) = self.resolve(source).await?;
-        let total = Self::filtered(&connection, &schema, query)?
+        let related = self.related(&connection, &schema, &query.related).await?;
+        let total = Self::filtered(&connection, &schema, &related, query)?
             .count()
             .await
             .map_err(backend)?;
@@ -385,6 +449,7 @@ impl QueryDriver for SqlDriver {
             return Ok(Value::from(self.count(source, query).await?));
         }
         let (connection, schema) = self.resolve(source).await?;
+        let related = self.related(&connection, &schema, &query.related).await?;
         schema.column(field)?;
         let expr = match func {
             Aggregate::Sum => col(field).sum(),
@@ -398,7 +463,7 @@ impl QueryDriver for SqlDriver {
                 )));
             }
         };
-        let row: Option<JsonRow> = Self::filtered(&connection, &schema, query)?
+        let row: Option<JsonRow> = Self::filtered(&connection, &schema, &related, query)?
             .select([expr.alias("aggregate")])
             .first()
             .await
@@ -417,32 +482,50 @@ impl QueryDriver for SqlDriver {
     }
 }
 
-/// One [`Clause`] as a builder condition; `None` when it filters nothing.
-fn condition(schema: &TableSchema, clause: &Clause) -> Result<Option<Condition>, DriverError> {
-    let driver = schema.driver;
-    Ok(match clause {
-        Clause::Eq { field, value } => {
-            let kind = schema.column(field)?;
-            Some(match value {
-                Value::Null => col(field).is_null(),
-                value => coerce(kind, driver, value).map_or_else(never, |v| col(field).eq(v)),
-            })
-        }
-        Clause::In { field, values } => {
-            let kind = schema.column(field)?;
-            in_condition(field, kind, driver, values)
-        }
-        Clause::Contains { field, text } => {
-            schema.column(field)?;
-            Some(col(field).contains(text))
-        }
-        Clause::Gte { field, value } => {
-            let kind = schema.column(field)?;
-            (!value.is_null())
-                .then(|| coerce(kind, driver, value).map_or_else(never, |v| col(field).ge(v)))
-        }
-        Clause::Lte { field, value } => {
-            let kind = schema.column(field)?;
+/// The related value read under `name`, when the query reads one there.
+fn find<'a, 'q>(related: &'a [Related<'q>], name: &str) -> Option<&'a Related<'q>> {
+    related.iter().find(|r| r.field.key() == name)
+}
+
+/// One [`Clause`] as a builder condition; `None` when it filters nothing. A clause on a
+/// related value holds for rows with a related row meeting it.
+fn condition(
+    connection: &AnyConnection,
+    schema: &TableSchema,
+    related: &[Related<'_>],
+    clause: &Clause,
+) -> Result<Option<Condition>, DriverError> {
+    let field = match clause {
+        Clause::Eq { field, .. }
+        | Clause::In { field, .. }
+        | Clause::Contains { field, .. }
+        | Clause::Gte { field, .. }
+        | Clause::Lte { field, .. } => field,
+    };
+    Ok(match find(related, field) {
+        Some(r) => predicate(&r.column(), r.kind, schema.driver, clause)
+            .map(|inner| r.matches(connection, schema, inner)),
+        None => predicate(field, schema.column(field)?, schema.driver, clause),
+    })
+}
+
+/// `clause` on the column `field` of kind `kind`.
+fn predicate(
+    field: &str,
+    kind: ColumnKind,
+    driver: db::Driver,
+    clause: &Clause,
+) -> Option<Condition> {
+    match clause {
+        Clause::Eq { value, .. } => Some(match value {
+            Value::Null => col(field).is_null(),
+            value => coerce(kind, driver, value).map_or_else(never, |v| col(field).eq(v)),
+        }),
+        Clause::In { values, .. } => in_condition(field, kind, driver, values),
+        Clause::Contains { text, .. } => Some(col(field).contains(text)),
+        Clause::Gte { value, .. } => (!value.is_null())
+            .then(|| coerce(kind, driver, value).map_or_else(never, |v| col(field).ge(v))),
+        Clause::Lte { value, .. } => {
             // A day bound on a date-time column keeps that whole day, as Laravel's `whereDate`.
             let day = kind
                 .is_temporal()
@@ -455,7 +538,7 @@ fn condition(schema: &TableSchema, clause: &Clause) -> Result<Option<Condition>,
                     .then(|| coerce(kind, driver, value).map_or_else(never, |v| col(field).le(v))),
             }
         }
-    })
+    }
 }
 
 /// `field IN (..)`, with a `null` in the list matching NULL cells; an empty list filters nothing.
