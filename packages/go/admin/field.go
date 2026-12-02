@@ -82,6 +82,25 @@ func (c *fieldCore) LabelText() string {
 // Option reads one wire option.
 func (c *fieldCore) Option(key string) any { return c.opts[key] }
 
+// TranslatableFlag is the field's own Translatable() setting, a container's
+// included: a translatable repeater makes its row fields translatable.
+func (c *fieldCore) TranslatableFlag() bool {
+	return c.translatable != nil && *c.translatable
+}
+
+// Rename gives f a new name and returns it: a package that places another
+// package's fields in its own form under prefixed keys (a page editor that
+// shows each block's fields as block_{id}_{field}) renames them. It changes f
+// in place, so rename a field built for that form only.
+func Rename(f Field, name string) Field {
+	if name == "" {
+		panic("admin: Rename needs a non-empty name")
+	}
+	f.core().name = name
+
+	return f
+}
+
 // IsTranslatable reports a per-locale value: translatable and not a container field.
 func (c *fieldCore) IsTranslatable() bool {
 	return c.translatable != nil && *c.translatable && len(c.childFields()) == 0
