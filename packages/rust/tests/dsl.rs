@@ -157,3 +157,75 @@ fn form_rules_include_fields_nested_in_layout() {
     // The rule-less repeater itself gets the `nullable` baseline.
     assert_eq!(paths, ["name", "email", "links", "links.*.url"]);
 }
+
+#[test]
+fn a_renamed_field_keeps_everything_but_its_name() {
+    let s = S::new();
+    let field = s
+        .text("title")
+        .label("Title")
+        .translatable()
+        .required()
+        .renamed("block_7_title");
+    let node = field.clone().into_node().to_value();
+    assert_eq!(field.name(), "block_7_title");
+    assert_eq!(node["name"], json!("block_7_title"));
+    assert_eq!(node["options"]["label"], json!("Title"));
+    assert_eq!(node["options"]["translatable"], json!(true));
+    assert!(!field.field_rules().is_empty());
+}
+
+#[tokio::test]
+async fn a_custom_field_answers_its_own_options() {
+    let field = FieldBuilder::custom("link", "target").options_using(|search, _| async move {
+        Ok(vec![FieldOption::new("1", format!("found {search}"))])
+    });
+    let options = field.options_query.as_ref().expect("options closure");
+    let found = options((String::from("home"), serde_json::Map::new()))
+        .await
+        .unwrap();
+    assert_eq!(found[0].label, "found home");
+}
+
+#[test]
+fn a_select_with_server_options_is_marked_async_on_the_wire() {
+    let s = S::new();
+    let using = s
+        .select("tag")
+        .options_using(|_, _| async { Ok(vec![]) })
+        .into_node();
+    let erased: FieldBuilder = s.select("tag").multiple().into();
+    let erased = erased
+        .options_using(|_, _| async { Ok(vec![]) })
+        .into_node();
+    let fixed = s
+        .select("tag")
+        .options([FieldOption::new("a", "A")])
+        .into_node();
+    let custom = FieldBuilder::custom("link", "target")
+        .options_using(|_, _| async { Ok(vec![]) })
+        .into_node();
+    assert_eq!(using.options.get("async"), Some(&serde_json::json!(true)));
+    assert_eq!(erased.options.get("async"), Some(&serde_json::json!(true)));
+    assert_eq!(fixed.options.get("async"), None);
+    assert_eq!(
+        custom.options.get("async"),
+        None,
+        "a custom kind fetches on its own terms"
+    );
+}
+
+#[tokio::test]
+async fn a_custom_field_resolves_its_stored_values_on_load() {
+    let field = FieldBuilder::custom("link", "target").on_load(|values, _| async move {
+        Ok(values
+            .iter()
+            .map(|v| FieldOption::new(v.to_string(), "Home"))
+            .collect())
+    });
+    let load = field.options_load.as_ref().expect("load closure");
+    let found = load((vec![json!(1)], serde_json::Map::new()))
+        .await
+        .unwrap();
+    assert_eq!(found[0].label, "Home");
+}
