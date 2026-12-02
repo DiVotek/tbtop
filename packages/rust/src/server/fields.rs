@@ -122,7 +122,8 @@ pub(crate) async fn live_region(
         .live_region(&route.region)
         .ok_or_else(|| AdminError::not_found("Live region not found."))?;
     let DepsRequest { deps } = serde_json::from_value(Value::Object(body))?;
-    Ok(Json(json!({ "nodes": region.render_nodes(&deps) })).into_response())
+    let nodes = region.render_for(deps).await?;
+    Ok(Json(json!({ "nodes": nodes })).into_response())
 }
 
 /// `GET …/data/{tbtopData}` — a chart's `query()` or a stat's value, with the query string.

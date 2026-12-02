@@ -69,6 +69,34 @@ impl Page for StatusPage {
     }
 }
 
+struct GreetingPage;
+
+#[async_trait]
+impl Page for GreetingPage {
+    fn path(&self) -> &str {
+        "greeting"
+    }
+
+    fn title(&self) -> &str {
+        "Greeting"
+    }
+
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
+        let region = s.live_region("card").depends_on(["name"]).render_async(
+            |deps: Map<String, Value>| async move {
+                // Stands in for a database read.
+                tokio::task::yield_now().await;
+                let name = deps.get("name").and_then(Value::as_str).unwrap_or("nobody");
+                Ok(S::new().display_text(format!("Hello, {name}")))
+            },
+        );
+        let form = s
+            .form("greet", (s.text("name"), FormChild::LiveRegion(region)))
+            .record(json!({ "name": "Ada" }));
+        Ok(s.stack((form,)))
+    }
+}
+
 fn row(id: i64, title: &str, status: &str) -> Map<String, Value> {
     json!({ "id": id, "title": title, "status": status })
         .as_object()
@@ -89,6 +117,7 @@ fn admin_panel() -> TabletopAdmin {
         .driver(Arc::new(driver))
         .page(PostsPage)
         .page(EditPostPage)
+        .page(GreetingPage)
 }
 
 fn ops_panel() -> TabletopAdmin {
@@ -204,4 +233,20 @@ fn page_urls_resolve_by_page_type_within_the_panel() {
         admin.url_for::<StatusPage>(&[]),
         Err(PageUrlError::NotRegistered(_))
     ));
+}
+
+#[tokio::test]
+async fn an_async_live_region_renders_with_the_record_then_per_change() {
+    let app = app();
+    let page = app.get("/admin/greeting").inertia().await;
+    page.assert_ok();
+    let structure = page.json()["props"]["structure"].to_string();
+    assert!(structure.contains("Hello, Ada"), "{structure}");
+
+    let res = app
+        .post("/admin/greeting/live-region/card")
+        .json(json!({ "deps": { "name": "Grace" } }))
+        .await;
+    res.assert_ok();
+    assert!(res.json()["nodes"].to_string().contains("Hello, Grace"));
 }

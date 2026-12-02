@@ -22,6 +22,8 @@ pub type ChartQueryFn = Callback<Map<String, Value>, Value>;
 /// Live region renderer: dependency values -> nodes. Synchronous because it also
 /// runs while the page renders.
 pub type LiveRegionRenderFn = Arc<dyn Fn(&Map<String, Value>) -> Vec<Node> + Send + Sync>;
+/// Async live region renderer ([`LiveRegion::render_async`]): dependency values -> nodes.
+pub type LiveRegionRenderAsyncFn = Callback<Map<String, Value>, Vec<Node>>;
 
 /// KPI tile (`stat`).
 #[must_use]
@@ -390,6 +392,9 @@ pub struct LiveRegion {
     pub name: String,
     pub depends_on: Vec<String>,
     pub render_fn: Option<LiveRegionRenderFn>,
+    render_async_fn: Option<LiveRegionRenderAsyncFn>,
+    /// The record's dependency values the page renders an async region with.
+    initial_deps: Map<String, Value>,
     included: bool,
 }
 
@@ -410,6 +415,8 @@ impl LiveRegion {
             name: name.into(),
             depends_on: Vec::new(),
             render_fn: None,
+            render_async_fn: None,
+            initial_deps: Map::new(),
             included: true,
         }
     }
@@ -424,6 +431,27 @@ impl LiveRegion {
         R: IntoNodes,
     {
         self.render_fn = Some(Arc::new(move |deps| f(deps).into_nodes()));
+        self.render_async_fn = None;
+        self
+    }
+
+    /// Renders with an async closure, for content that reads the database (PHP's
+    /// `render(fn (array $deps) => ...)` querying a model). The page's first render awaits it
+    /// with the form record's values; each dependency change re-runs it.
+    pub fn render_async<R, Fut>(
+        mut self,
+        f: impl Fn(Map<String, Value>) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        R: IntoNodes,
+        Fut: Future<Output = Result<R, AdminError>> + Send + 'static,
+    {
+        let f = Arc::new(f);
+        self.render_async_fn = Some(Arc::new(move |deps| {
+            let fut = f(deps);
+            Box::pin(async move { Ok(fut.await?.into_nodes()) })
+        }));
+        self.render_fn = None;
         self
     }
 
@@ -432,7 +460,8 @@ impl LiveRegion {
         self
     }
 
-    /// Renders the region for the given dependency values.
+    /// Renders the region for the given dependency values with its synchronous renderer
+    /// (nothing for a [`render_async`](Self::render_async) region).
     #[must_use]
     pub fn render_nodes(&self, deps: &Map<String, Value>) -> Vec<Value> {
         let Some(ref f) = self.render_fn else {
@@ -441,8 +470,23 @@ impl LiveRegion {
         serialize_detached(f(deps))
     }
 
-    pub(crate) fn materialize_with_record(self, record: &Map<String, Value>) -> Node {
-        let snapshot = Interactive::LiveRegion(Box::new(self.clone()));
+    /// Renders the region for the given dependency values, with whichever renderer it has.
+    pub async fn render_for(&self, deps: Map<String, Value>) -> Result<Vec<Value>, AdminError> {
+        match self.render_async_fn {
+            Some(ref f) => Ok(serialize_detached(f(deps).await?)),
+            None => Ok(self.render_nodes(&deps)),
+        }
+    }
+
+    /// The first render of an async region, with the form record's values; `None` for a
+    /// synchronous one (already rendered into the page).
+    pub(crate) async fn initial_async(&self) -> Option<Result<Vec<Value>, AdminError>> {
+        let f = self.render_async_fn.as_ref()?;
+        let rendered = f(self.initial_deps.clone()).await;
+        Some(rendered.map(serialize_detached))
+    }
+
+    pub(crate) fn materialize_with_record(mut self, record: &Map<String, Value>) -> Node {
         let mut render_deps = Map::new();
         let mut initial_deps_wire = Map::new();
         for dep in &self.depends_on {
@@ -457,6 +501,8 @@ impl LiveRegion {
             }
         }
         let initial = self.render_nodes(&render_deps);
+        self.initial_deps = render_deps;
+        let snapshot = Interactive::LiveRegion(Box::new(self.clone()));
         let mut opts = Map::new();
         opts.insert(
             "dependsOn".into(),

@@ -5,6 +5,7 @@ use laravel::http::{IntoResponse, Json, Redirect, Response, StatusCode};
 use laravel::inertia::Inertia;
 use serde_json::{Map, Value, json};
 
+use crate::dsl::PageRegistry;
 use crate::error::AdminError;
 
 use super::context::{PanelRequest, PanelUser, ResolvedPage};
@@ -28,7 +29,9 @@ pub(crate) async fn show(page: ResolvedPage, inertia: Inertia) -> Result<Respons
     props.insert("slug".into(), json!(page.slug));
     props.insert("title".into(), json!(title));
     props.insert("layout".into(), json!(page.page.layout()));
-    props.insert("structure".into(), page.structure.to_value());
+    let mut structure = page.structure.to_value();
+    render_async_regions(&mut structure, &page.registry).await?;
+    props.insert("structure".into(), structure);
     props.insert("data".into(), Value::Object(form_data));
     props.insert("params".into(), Value::Object(params));
     props.insert("page".into(), json!({ "title": title, "path": page.slug }));
@@ -36,6 +39,51 @@ pub(crate) async fn show(page: ResolvedPage, inertia: Inertia) -> Result<Respons
 
     let component = page.admin().config.inertia_component.clone();
     Ok(inertia.render(component, props).into_response())
+}
+
+/// Awaits the first render of each async live region (`render_async`) into its `initial`:
+/// the serialized page is patched, since its form children are serialized when built.
+async fn render_async_regions(
+    structure: &mut Value,
+    registry: &PageRegistry,
+) -> Result<(), AdminError> {
+    let mut found = Vec::new();
+    live_region_pointers(structure, String::new(), &mut found);
+    for (pointer, name) in found {
+        let Some(region) = registry.live_region(&name) else {
+            continue;
+        };
+        let Some(initial) = region.initial_async().await else {
+            continue;
+        };
+        if let Some(Value::Object(options)) = structure.pointer_mut(&format!("{pointer}/options")) {
+            options.insert("initial".into(), Value::Array(initial?));
+        }
+    }
+    Ok(())
+}
+
+/// JSON pointers (and names) of the `liveRegion` nodes in a serialized page.
+fn live_region_pointers(value: &Value, pointer: String, found: &mut Vec<(String, String)>) {
+    match value {
+        Value::Object(map) => {
+            if map.get("kind").and_then(Value::as_str) == Some("liveRegion")
+                && let Some(name) = map.get("name").and_then(Value::as_str)
+            {
+                found.push((pointer.clone(), name.to_string()));
+            }
+            for (key, child) in map {
+                let key = key.replace('~', "~0").replace('/', "~1");
+                live_region_pointers(child, format!("{pointer}/{key}"), found);
+            }
+        }
+        Value::Array(items) => {
+            for (index, child) in items.iter().enumerate() {
+                live_region_pointers(child, format!("{pointer}/{index}"), found);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// `GET {prefix}` without a root page — the panel's home (the logo link target), else 404.
