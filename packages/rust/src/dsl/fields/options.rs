@@ -181,8 +181,8 @@ impl Embed {
 pub type OptionsQueryFn = Callback<(String, Map<String, Value>), Vec<FieldOption>>;
 /// Option hydration: `(stored values, deps)` -> options.
 pub type OptionsLoadFn = Callback<(Vec<Value>, Map<String, Value>), Vec<FieldOption>>;
-/// Creatable mini-form handler: submitted data -> the created option.
-pub type CreatableFn = Callback<Map<String, Value>, Value>;
+/// Creatable mini-form handler: `(validated data, deps)` -> the created option.
+pub type CreatableFn = Callback<(Map<String, Value>, Map<String, Value>), Value>;
 /// Disabled ranges for a record or dependency map. Synchronous because it also
 /// runs while the page renders.
 pub type DisabledRangesFn = Arc<dyn Fn(&Map<String, Value>) -> Vec<DisabledRange> + Send + Sync>;

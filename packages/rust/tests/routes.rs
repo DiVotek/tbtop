@@ -91,7 +91,20 @@ impl Page for GreetingPage {
             },
         );
         let form = s
-            .form("greet", (s.text("name"), FormChild::LiveRegion(region)))
+            .form(
+                "greet",
+                (
+                    s.text("name"),
+                    FormChild::LiveRegion(region),
+                    s.select("city").depends_on(["name"]).creatable_with_deps(
+                        [s.text("label").required()],
+                        |data: Map<String, Value>, deps: Map<String, Value>| async move {
+                            let label = format!("{} for {}", data["label"], deps["name"]);
+                            Ok(json!({ "value": "new", "label": label }))
+                        },
+                    ),
+                ),
+            )
             .record(json!({ "name": "Ada" }));
         Ok(s.stack((form,)))
     }
@@ -249,4 +262,20 @@ async fn an_async_live_region_renders_with_the_record_then_per_change() {
         .await;
     res.assert_ok();
     assert!(res.json()["nodes"].to_string().contains("Hello, Grace"));
+}
+
+#[tokio::test]
+async fn a_creatable_handler_gets_the_validated_fields_and_the_deps() {
+    let app = app();
+    let created = app
+        .post("/admin/greeting/select-create/city")
+        .json(json!({ "label": "Lviv", "deps": { "name": "Ada" } }))
+        .await;
+    created.assert_ok();
+    assert_eq!(created.json()["label"], r#""Lviv" for "Ada""#);
+
+    app.post("/admin/greeting/select-create/city")
+        .json(json!({ "deps": { "name": "Ada" } }))
+        .await
+        .assert_status(422);
 }

@@ -90,10 +90,14 @@ pub(crate) async fn create(
     let field = find_field(&page, &route.field)?;
     let rules = rule_entries_of(field.create_fields.iter());
     let validated = page.admin().validator().validate(&body, &rules).await?;
+    let deps = match body.get("deps") {
+        Some(Value::Object(deps)) => deps.clone(),
+        _ => Map::new(),
+    };
     let handler = field
         .create_handler
         .ok_or_else(|| AdminError::bad_request("Field is not creatable."))?;
-    Ok(Json(handler(validated).await?).into_response())
+    Ok(Json(handler((validated, deps)).await?).into_response())
 }
 
 /// `POST …/daterange-ranges/{tbtopField}` — re-runs `disabled_ranges()` with `{deps}`.

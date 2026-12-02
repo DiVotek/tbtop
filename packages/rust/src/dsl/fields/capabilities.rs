@@ -128,7 +128,26 @@ impl<K: HasAsyncOptions> FieldBuilder<K> {
         T: CallbackData,
         Fut: Future<Output = Result<Value, AdminError>> + Send + 'static,
     {
-        self.creatable_with(fields, decoding(decode_fields::<T>, handler))
+        self.creatable_with_deps(fields, move |data: T, _deps| handler(data))
+    }
+
+    /// [`creatable`](Self::creatable) whose handler also gets the field's `depends_on()`
+    /// values (client input: resolve a parent through its own query, as PHP's
+    /// `creatable(fields, fn (array $validated, array $deps) => ...)`).
+    pub fn creatable_with_deps<T, Fut>(
+        self,
+        fields: impl IntoIterator<Item = impl Into<FieldBuilder>>,
+        handler: impl Fn(T, Map<String, Value>) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        T: CallbackData,
+        Fut: Future<Output = Result<Value, AdminError>> + Send + 'static,
+    {
+        let handler: CreatableFn = decoding(
+            |(data, deps)| Ok((decode_fields::<T>(data)?, deps)),
+            move |(data, deps)| handler(data, deps),
+        );
+        self.creatable_with(fields, handler)
     }
 
     fn creatable_with(
