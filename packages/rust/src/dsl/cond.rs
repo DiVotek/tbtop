@@ -25,10 +25,10 @@ pub enum Cond {
     Lt { field: String, value: Value },
     /// `field <= value`.
     Lte { field: String, value: Value },
-    /// `field` is one of `value` (always a JSON array; build it with [`Cond::is_in`]).
-    In { field: String, value: Value },
-    /// `field` is none of `value` (always a JSON array; build it with [`Cond::not_in`]).
-    NotIn { field: String, value: Value },
+    /// `field` is one of `value` (serialized as a JSON array).
+    In { field: String, value: Vec<Value> },
+    /// `field` is none of `value` (serialized as a JSON array).
+    NotIn { field: String, value: Vec<Value> },
     /// `field` is empty (`null`, `""`, `[]`).
     Empty { field: String },
     /// `field` is not empty.
@@ -98,11 +98,11 @@ impl FromStr for CmpOp {
     }
 }
 
-fn into_list(v: Value) -> Value {
+fn into_list(v: Value) -> Vec<Value> {
     match v {
-        Value::Array(_) => v,
-        Value::Null => Value::Array(Vec::new()),
-        other => Value::Array(vec![other]),
+        Value::Array(items) => items,
+        Value::Null => Vec::new(),
+        other => vec![other],
     }
 }
 
@@ -162,7 +162,7 @@ impl Cond {
     ) -> Self {
         Self::In {
             field: field.into(),
-            value: Value::Array(values.into_iter().map(Into::into).collect()),
+            value: values.into_iter().map(Into::into).collect(),
         }
     }
 
@@ -173,7 +173,7 @@ impl Cond {
     ) -> Self {
         Self::NotIn {
             field: field.into(),
-            value: Value::Array(values.into_iter().map(Into::into).collect()),
+            value: values.into_iter().map(Into::into).collect(),
         }
     }
 
@@ -288,7 +288,7 @@ impl Cond {
         }
     }
 
-    /// The compared value as it appears on the wire (a JSON array for `in`/`notIn`).
+    /// The compared scalar value; `in`/`notIn` lists are read with [`Cond::values`].
     pub fn value(&self) -> Option<&Value> {
         match self {
             Self::Eq { value, .. }
@@ -296,9 +296,7 @@ impl Cond {
             | Self::Gt { value, .. }
             | Self::Gte { value, .. }
             | Self::Lt { value, .. }
-            | Self::Lte { value, .. }
-            | Self::In { value, .. }
-            | Self::NotIn { value, .. } => Some(value),
+            | Self::Lte { value, .. } => Some(value),
             _ => None,
         }
     }
@@ -306,9 +304,7 @@ impl Cond {
     /// The compared list for `in`/`notIn`.
     pub fn values(&self) -> Option<&[Value]> {
         match self {
-            Self::In { value, .. } | Self::NotIn { value, .. } => {
-                value.as_array().map(Vec::as_slice)
-            }
+            Self::In { value, .. } | Self::NotIn { value, .. } => Some(value),
             _ => None,
         }
     }

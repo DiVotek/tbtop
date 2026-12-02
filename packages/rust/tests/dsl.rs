@@ -136,5 +136,6 @@ fn form_rules_include_fields_nested_in_layout() {
         .into_iter()
         .map(|(path, _)| path)
         .collect();
-    assert_eq!(paths, ["name", "email", "links.*.url"]);
+    // The rule-less repeater itself gets the `nullable` baseline.
+    assert_eq!(paths, ["name", "email", "links", "links.*.url"]);
 }

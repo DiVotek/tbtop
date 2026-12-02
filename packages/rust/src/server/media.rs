@@ -297,7 +297,7 @@ impl MediaLibrary for InMemoryMediaLibrary {
             .filter(|f| f.parent_id == parent_id)
             .cloned()
             .collect();
-        folders.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        folders.sort_by_key(|f| f.name.to_lowercase());
         folders
     }
 

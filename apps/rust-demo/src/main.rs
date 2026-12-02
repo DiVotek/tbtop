@@ -8,9 +8,8 @@ use std::sync::Arc;
 use laravel::http::{Request, Response};
 use laravel::prelude::*;
 use tbtop_admin::prelude::{
-    AuthUser, Color, Effects, InMemoryNotificationStore, LoginPage, MaxWidth, Notification,
-    PanelConfig, ProfilePage, StylePreset, TabletopAdmin, TabletopServiceProvider, UserMenuItem,
-    serve_vite_asset,
+    Color, Effects, InMemoryNotificationStore, MaxWidth, Notification, PanelConfig, ProfilePage,
+    StylePreset, TabletopAdmin, TabletopServiceProvider, UserMenuItem, serve_vite_asset,
 };
 use tbtop_admin::server::{vite_dev_tags, vite_manifest_tags};
 
@@ -34,7 +33,7 @@ fn resolve_vite_head() -> String {
 
 async fn handle_build_asset(request: Request) -> Response {
     let build_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("public/build");
-    serve_vite_asset(build_dir, "/build/", &request)
+    serve_vite_asset(build_dir, "/build/", &request).await
 }
 
 fn build_admin() -> TabletopAdmin {
@@ -62,16 +61,11 @@ fn build_admin() -> TabletopAdmin {
         .content_locales(["en", "uk"])
         .head_html(resolve_vite_head());
 
-    TabletopAdmin::new(config)
+    // Demo only: in-memory uploads/media; posts live in SQLite. No auth guard is wired yet,
+    // so the panel is open (the demo is rebuilt on laravel-rust models + auth next).
+    TabletopAdmin::in_memory(config)
         .driver(store.clone())
         .notifications(notifications)
-        .resolve_user(|headers| {
-            let name = headers
-                .get("x-tbtop-user")
-                .cloned()
-                .unwrap_or_else(|| "Admin User".into());
-            Some(AuthUser::new("1", name, "admin@admin.com"))
-        })
         .page(DashboardPage {
             store: store.clone(),
         })
@@ -89,9 +83,6 @@ fn build_admin() -> TabletopAdmin {
             ProfilePage::new(|_| Effects::new().notify("Profile updated."))
                 .on_update_password(|_| Effects::new().notify("Password updated.")),
         )
-        .page(LoginPage::new(|_| {
-            Effects::new().notify("Signed in.").redirect("/admin")
-        }))
 }
 
 fn main() -> ExitCode {

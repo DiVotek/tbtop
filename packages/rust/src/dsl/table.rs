@@ -16,7 +16,7 @@ use super::effects::Effects;
 use super::enums::{FiltersLayout, SortDir};
 use super::fields::{FieldBuilder, FieldOption, num_value};
 use super::node::{Embedded, Icon, IconPosition, IntoNode, Node, serialize_detached};
-use super::rules::{IntoRuleStrings, append_rules, to_constraints};
+use super::rules::{IntoRules, Rule, append_rules, to_constraints};
 use super::walk::Interactive;
 
 /// Per-row value computed while rows are projected (record URLs, links). Synchronous:
@@ -167,7 +167,7 @@ pub struct Column {
     pub prefix: Option<Value>,
     pub suffix: Option<Value>,
     pub editable_as: Option<String>,
-    pub editable_rules: Vec<String>,
+    pub editable_rules: Vec<Rule>,
     pub editable_options: Option<Vec<Value>>,
     pub editable_input: Map<String, Value>,
     pub on_save_fn: Option<InlineSaveFn>,
@@ -420,8 +420,8 @@ impl Column {
         self
     }
 
-    pub fn rules(mut self, rules: impl IntoRuleStrings) -> Self {
-        let parsed = rules.into_rule_strings(&self.name);
+    pub fn rules(mut self, rules: impl IntoRules) -> Self {
+        let parsed = rules.into_rules(&self.name);
         append_rules(&mut self.editable_rules, parsed);
         self
     }
@@ -917,6 +917,8 @@ impl TableBuilder {
 
 impl IntoNode for TableBuilder {
     fn into_node(mut self) -> Node {
+        // The snapshot keeps its actions: the export endpoint reads them back from the registry.
+        let snapshot = Interactive::Table(Box::new(self.clone()));
         let ctx = self.ctx.clone();
         let inherit = |actions: Vec<ActionBuilder>| -> Vec<Node> {
             actions
@@ -927,7 +929,6 @@ impl IntoNode for TableBuilder {
         let header = inherit(std::mem::take(&mut self.header_actions));
         let row = inherit(std::mem::take(&mut self.row_actions));
         let bulk = inherit(std::mem::take(&mut self.bulk_actions));
-        let snapshot = Interactive::Table(Box::new(self.clone()));
 
         let mut embedded = Embedded::default();
         let mut opts = self.opts;

@@ -14,9 +14,14 @@ pub mod validation;
 
 pub use async_trait::async_trait;
 pub use error::AdminError;
+pub use error::{DriverError, StorageError};
 pub use laravel;
-pub use provider::{PanelRegistry, TabletopServiceProvider, serve_vite_asset};
+pub use provider::{PanelRegistry, TabletopServiceProvider, UserMapper, serve_vite_asset};
 pub use server::{AdminRequest, AdminResponse, Page, PanelConfig, TabletopAdmin};
+pub use validation::{
+    HostRule, HostRuleInput, HostRules, RuleOutcome, ValidationEngineError, ValidationErrors,
+    ValidationFailure, Validator, host_rule_fn, validate, validate_with_driver,
+};
 
 /// Everything a page author needs: the DSL builders, the panel types, and the auth pages.
 pub mod prelude {
@@ -32,21 +37,26 @@ pub mod prelude {
         DisplayRichtextBlock, DisplayValueBlock, Dynamic, Effect, Effects, Embed, FieldBuilder,
         FieldOption, FiltersFormWidth, FiltersLayout, FlexDirection, FlexOpts, FormBuilder,
         FormChild, FormSubmitCtx, HtmlBlock, Icon, IconMapSpec, IconPosition, ImageFormat,
-        InputMode, IntoFormChildren, IntoNode, IntoNodes, IntoRuleStrings, Justify, LayoutOpts,
-        ListBuilder, ListItem, ListItemColor, LiveRegion, MarkdownBlock, MaxWidth, MenuStyle,
-        ModalSize, Need, Node, NotifyLevel, OptionDisplay, PageRegistry, RenderContext, Rule, S,
-        SectionOpts, SectionVariant, SortDir, Stat, StylePreset, Summary, SummaryKind, Tab,
-        TabSpec, TableBuilder, TextBlock, TextVariant, ThemeMode, Visibility, export_action,
+        InputMode, IntoFormChildren, IntoNode, IntoNodes, IntoRuleStrings, IntoRules, Justify,
+        LayoutOpts, ListBuilder, ListItem, ListItemColor, LiveRegion, MarkdownBlock, MaxWidth,
+        MenuStyle, ModalSize, Need, Node, NotifyLevel, OptionDisplay, PageRegistry, RenderContext,
+        Rule, S, SectionOpts, SectionVariant, SortDir, Stat, StylePreset, Summary, SummaryKind,
+        Tab, TabSpec, TableBuilder, TextBlock, TextVariant, ThemeMode, Visibility, export_action,
     };
-    pub use crate::error::AdminError;
-    pub use crate::provider::{PanelRegistry, TabletopServiceProvider, serve_vite_asset};
+    pub use crate::error::{AdminError, DriverError, StorageError};
+    pub use crate::provider::{
+        PanelRegistry, TabletopServiceProvider, UserMapper, serve_vite_asset,
+    };
     pub use crate::server::{
         AdminBody, AdminRequest, AdminResponse, Appearance, Brand, Chrome, Clause, DefaultChrome,
-        Disk, EnvironmentIndicator, InMemoryDisk, InMemoryDriver, InMemoryMediaLibrary,
+        Disk, EnvironmentIndicator, Flash, InMemoryDisk, InMemoryDriver, InMemoryMediaLibrary,
         InMemoryNotificationStore, MediaFolder, MediaItem, MediaLibrary, MediaListQuery,
         MediaListResult, NavItem, Notification, NotificationStore, Page, PanelConfig, QueryDriver,
         QueryResult, StoredFile, TableQuery, TabletopAdmin, UserMenuItem, json_map,
     };
-    pub use crate::validation::{ValidationErrors, validate, validate_with_driver};
+    pub use crate::validation::{
+        HostRule, HostRuleInput, HostRules, RuleOutcome, ValidationEngineError, ValidationErrors,
+        ValidationFailure, Validator, host_rule_fn, validate, validate_with_driver,
+    };
     pub use crate::{async_trait, fields, form_children, nodes};
 }

@@ -29,6 +29,20 @@ fn main() -> ExitCode {
 }
 ```
 
+### Backends, auth, security
+
+- `TabletopAdmin::new` starts with **no** data backends: add `.driver(..)`, `.notifications(..)`,
+  `.disk(..)`, `.media(..)`. `TabletopAdmin::in_memory(..)` wires in-memory ones for tests and
+  prototypes only.
+- The host owns auth. Register Laravel for Rust's session guard
+  (`with_auth(|auth, _| auth.session::<Users>())`) and hand its user type to the provider:
+  `TabletopServiceProvider::new(admin).auth(|u: &User| AuthUser::new(u.id.to_string(), &u.name, &u.email))`.
+  `LoginPage` and `POST {prefix}/logout` sign in/out through that guard.
+- Panel routes run in the `web` group: session, encrypted cookies and CSRF
+  (`PreventRequestForgery`; the client sends `X-XSRF-TOKEN`). Flash (effects + errors) lives
+  in the session. Private upload previews are temporary signed URLs (HMAC-SHA256 with
+  `APP_KEY`, 5 minutes, bound to panel/page/field/path).
+
 See `apps/rust-demo` for a complete runnable Laravel for Rust application with Dashboard and Posts CRUD pages.
 
 ## Testing

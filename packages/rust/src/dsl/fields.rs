@@ -42,7 +42,7 @@ use super::callback::{Callback, from_async, from_sync};
 use super::cond::Cond;
 use super::enums::{ImageFormat, InputMode, Visibility};
 use super::node::{ColumnsSpec, IntoNode, Node, serialize_detached};
-use super::rules::{IntoRuleStrings, Rule, append_rules, cond_to_required_rule, to_constraints};
+use super::rules::{IntoRules, Rule, append_rules, cond_to_required_rule, to_constraints};
 use super::walk::Interactive;
 
 /// All 26 wire field kinds defined in `packages/contracts/structure.schema.json`.
@@ -383,7 +383,7 @@ pub struct FieldBuilder<K = Dynamic> {
     name: String,
     options: Map<String, Value>,
     meta: Map<String, Value>,
-    rules: Vec<String>,
+    rules: Vec<Rule>,
     image_opts: Map<String, Value>,
     crop_opts: Map<String, Value>,
     included: bool,
@@ -517,9 +517,9 @@ impl<K> FieldBuilder<K> {
         &self.name
     }
 
-    /// Laravel rule strings collected for server validation.
+    /// Validation rules collected for the server.
     #[must_use]
-    pub fn field_rules(&self) -> &[String] {
+    pub fn field_rules(&self) -> &[Rule] {
         &self.rules
     }
 
@@ -528,7 +528,7 @@ impl<K> FieldBuilder<K> {
         self
     }
 
-    fn push_rule(mut self, rule: String) -> Self {
+    fn push_rule(mut self, rule: Rule) -> Self {
         append_rules(&mut self.rules, vec![rule]);
         self
     }
@@ -580,22 +580,24 @@ impl<K> FieldBuilder<K> {
 
     /// Marks the field required (client hint + `required` rule).
     pub fn required(self) -> Self {
-        self.put("required", true).push_rule("required".into())
+        self.put("required", true).push_rule(Rule::Required)
     }
 
     /// Adds the `nullable` rule.
     pub fn nullable(self) -> Self {
-        self.push_rule("nullable".into())
+        self.push_rule(Rule::Nullable)
     }
 
     /// Adds a single [`Rule`].
-    pub fn rule(self, rule: Rule) -> Self {
-        self.push_rule(rule.to_rule_string())
+    pub fn rule(mut self, rule: Rule) -> Self {
+        let parsed = rule.into_rules(&self.name);
+        append_rules(&mut self.rules, parsed);
+        self
     }
 
     /// Adds typed [`Rule`]s, arrays of rules, or pipe-delimited Laravel rule strings.
-    pub fn rules(mut self, rules: impl IntoRuleStrings) -> Self {
-        let parsed = rules.into_rule_strings(&self.name);
+    pub fn rules(mut self, rules: impl IntoRules) -> Self {
+        let parsed = rules.into_rules(&self.name);
         append_rules(&mut self.rules, parsed);
         self
     }

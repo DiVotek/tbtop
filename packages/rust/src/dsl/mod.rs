@@ -39,10 +39,13 @@ pub use fields::{
     HasFiles, HasInputMode, HasMask, HasMultiple, HasNumericBounds, HasOptions, HasTranslatable,
     OptionDisplay, kind as field_kind,
 };
-pub use form::{FormBuilder, FormChild, FormSubmitCtx, IntoFormChildren};
+pub use form::{FormBuilder, FormChild, FormSubmitCtx, IntoFormChildren, rule_entries_of};
 pub use layout::{FlexOpts, LayoutOpts, SectionOpts, TabSpec};
 pub use node::{Breakpoints, ColumnsSpec, Icon, IconPosition, IntoNode, IntoNodes, Node};
-pub use rules::{IntoRuleStrings, Rule, cond_to_required_rule, to_constraints};
+pub use rules::{
+    IntoRuleStrings, IntoRules, Pattern, PatternError, Rule, RuleError, cond_to_required_rule,
+    to_constraints,
+};
 pub use s::S;
 pub use table::{Column, Summary, SummaryKind, Tab, TableBuilder};
 pub use walk::PageRegistry;
