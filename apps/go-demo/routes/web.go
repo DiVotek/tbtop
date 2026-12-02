@@ -8,8 +8,8 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
-	"app/panel"
 	"app/handlers/sessions"
+	"app/panel"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {

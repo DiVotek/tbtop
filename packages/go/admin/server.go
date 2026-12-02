@@ -100,19 +100,28 @@ func stripPrefix(pathname, prefix string) (string, bool) {
 }
 
 // user is the signed-in user, nil for a guest (a typed nil counts as a guest).
+// An MCP call acts as the user its Authenticate returned.
 func (p *Panel) user(r *web.Request) any {
+	if agent := r.Context().Value(mcpUserKey{}); !isNil(agent) {
+		return agent
+	}
 	if p.User == nil {
 		return nil
 	}
-	u := p.User(r)
-	if u == nil {
-		return nil
-	}
-	if v := reflect.ValueOf(u); (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) && v.IsNil() {
-		return nil
+	if u := p.User(r); !isNil(u) {
+		return u
 	}
 
-	return u
+	return nil
+}
+
+func isNil(u any) bool {
+	if u == nil {
+		return true
+	}
+	v := reflect.ValueOf(u)
+
+	return (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface || v.Kind() == reflect.Map) && v.IsNil()
 }
 
 // denyGuest is the auth middleware: a guest on a non-public page goes to the login

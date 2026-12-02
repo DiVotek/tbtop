@@ -27,7 +27,9 @@ type Page struct {
 	// Breadcrumbs overrides the crumbs built from Nav (group, then the page title).
 	Breadcrumbs func(ctx *PageCtx) []Crumb
 	// Public pages are reachable without a user when the panel has a LoginPath.
-	Public        bool
+	Public bool
+	// HideFromMCP keeps the page off the panel's MCP server; public pages always are.
+	HideFromMCP   bool
 	View          func(s *S, ctx *PageCtx) (any, error)
 	HeaderActions func(s *S, ctx *PageCtx) []any
 }
@@ -156,6 +158,8 @@ type Panel struct {
 	Driver QueryDriver
 	// Notifications turns on the header bell and its API under {prefix}/api/notifications.
 	Notifications *Notifications
+	// MCP turns on the panel's MCP server; mount it with MCPRoutes.
+	MCP *MCP
 	// HostRules are rules only the host can check (unique, exists).
 	HostRules map[string]HostRule
 	// TrimExcept names more keys TrimStrings leaves alone; DisableTrim turns trimming off.

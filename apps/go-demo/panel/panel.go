@@ -28,6 +28,13 @@ func Admin() *admin.Panel {
 		Driver:         admin.SQLDriver{},
 		HostRules:      admin.DatabaseHostRules(),
 		Notifications:  &admin.Notifications{Store: Notifications},
+		// Agents reach the panel over MCP at POST /api/admin/mcp with a token
+		// from `go run . admin:mcp-token admin@admin.com`.
+		MCP: &admin.MCP{
+			Authenticate: func(r *web.Request) any {
+				return models.UserByToken(r.Context(), r.BearerToken())
+			},
+		},
 		Pages: []*admin.Page{
 			dashboardPage(),
 			postsPage(),

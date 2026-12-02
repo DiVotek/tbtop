@@ -292,6 +292,9 @@ func (a *ActionBuilder) included(ctx *Ctx) bool {
 	return ctx == nil || a.IsAuthorized(ctx)
 }
 
+// MCPEnabled is false when MCP(false) hid the action from the panel's MCP server.
+func (a *ActionBuilder) MCPEnabled() bool { return a.mcp }
+
 // Spec is the action's spec type: visit, submit, server, modal, custom.
 func (a *ActionBuilder) Spec() map[string]any { return a.spec }
 
