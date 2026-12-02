@@ -1,4 +1,5 @@
 import { collectAttributes, collectRules, type Relation } from "../../dsl";
+import { normalizeDatetimeInput } from "../../dsl/datetimeInput";
 import { keyOf, type QueryDriver } from "../driver";
 import { notFound } from "../http";
 import { pickTranslation } from "../translatable";
@@ -36,7 +37,8 @@ const selectCreate: Endpoint = {
 		}
 		const fields = field.creatableFields();
 		const options = { attributes: collectAttributes(fields), hostRules: ctx.options.hostRules };
-		return create(await validated(await readInput(ctx), collectRules(fields), options));
+		const input = normalizeDatetimeInput(await readInput(ctx), fields);
+		return create(await validated(input, collectRules(fields), options));
 	},
 };
 
@@ -68,8 +70,8 @@ const relationCreate: Endpoint = {
 				`Relation field "${arg(ctx, 0)}" with creatable() is not defined on this page.`,
 			);
 		}
-		const body = await readInput(ctx);
 		const fields = field.creatableFields();
+		const body = normalizeDatetimeInput(await readInput(ctx), fields);
 		const options = { attributes: collectAttributes(fields), hostRules: ctx.options.hostRules };
 		const values = await validated(body, collectRules(fields), options);
 		const key = keyOf(requireDriver(ctx.options));

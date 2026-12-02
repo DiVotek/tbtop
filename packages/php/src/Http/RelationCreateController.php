@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use LogicException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Tbtop\Admin\Dsl\DatetimeInput;
 use Tbtop\Admin\Dsl\Fields\Relation;
 use Tbtop\Admin\Dsl\RuleWalker;
 use UnexpectedValueException;
@@ -41,6 +42,7 @@ final class RelationCreateController
 
         $rules = RuleWalker::collect($field->creatableFields());
         $attributes = RuleWalker::collectAttributes($field->creatableFields());
+        $request->merge(DatetimeInput::normalize($request->all(), $field->creatableFields()));
         $validated = $request->validate($rules, [], $attributes);
         $deps = DependencyPayload::read($request, $field->dependsOnFields());
 
