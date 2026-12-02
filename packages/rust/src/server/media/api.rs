@@ -202,7 +202,13 @@ async fn store_new(
             "The upload could not be stored.",
         ));
     }
-    media.store_bytes(item.id, bytes).await;
+    if !media.store_bytes(item.id, bytes).await {
+        // No row without its file: the client would show an upload with a dead URL.
+        media.delete_item(item.id).await;
+        return Err(AdminError::internal_message(
+            "The upload could not be stored.",
+        ));
+    }
     // Storing may add what the bytes tell (an image's size).
     let item = media.get(item.id).await.unwrap_or(item);
     respond::json_of(StatusCode::CREATED, &item)

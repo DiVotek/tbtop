@@ -372,16 +372,16 @@ impl MediaLibrary for SqlMediaLibrary {
         self.get(id).await
     }
 
-    async fn store_bytes(&self, id: i64, bytes: Vec<u8>) {
+    async fn store_bytes(&self, id: i64, bytes: Vec<u8>) -> bool {
         let Some(row) = self.row(id).await else {
-            return;
+            return false;
         };
         let Some(path) = row.get("path").and_then(Value::as_str) else {
-            return;
+            return false;
         };
         if let Err(e) = self.disk.put(path, bytes.clone()).await {
             tracing::warn!(id, error = %e, "media.store_failed");
-            return;
+            return false;
         }
         // The row's size is the stored bytes', whatever the caller declared.
         let mut values = Values::new().set("size", bytes.len() as i64);
@@ -391,6 +391,7 @@ impl MediaLibrary for SqlMediaLibrary {
                 .set("height", i64::from(height));
         }
         self.update(MEDIA, id, values).await;
+        true
     }
 
     async fn get_bytes(&self, id: i64) -> Option<Vec<u8>> {
@@ -499,6 +500,19 @@ mod tests {
     use super::*;
     use crate::server::panel::InMemoryDisk;
 
+    /// A disk that refuses every write.
+    struct FullDisk;
+
+    #[async_trait]
+    impl Disk for FullDisk {
+        async fn put(&self, path: &str, _bytes: Vec<u8>) -> Result<(), crate::error::StorageError> {
+            Err(crate::error::StorageError::InvalidPath(path.to_string()))
+        }
+        async fn get(&self, _path: &str) -> Result<Option<Vec<u8>>, crate::error::StorageError> {
+            Ok(None)
+        }
+    }
+
     async fn library() -> SqlMediaLibrary {
         let mut config = ConnectionConfig::new("sqlite::memory:");
         config.max_connections = 1;
@@ -554,6 +568,16 @@ mod tests {
             stored.url
         );
         assert_eq!(media.get_bytes(item.id).await, Some(png(640, 480)));
+    }
+
+    #[tokio::test]
+    async fn storing_reports_a_disk_that_refuses_the_file() {
+        let media = library().await.disk("public", Arc::new(FullDisk));
+        let item = media
+            .create_item("a.png".into(), "image/png".into(), 24, String::new(), None)
+            .await;
+        assert!(!media.store_bytes(item.id, png(1, 1)).await);
+        assert!(!media.store_bytes(999, png(1, 1)).await, "no row");
     }
 
     #[tokio::test]

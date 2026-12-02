@@ -109,7 +109,10 @@ pub trait MediaLibrary: Send + Sync {
         let _ = (mime, bytes);
         self.update_item(id, &patch).await
     }
-    async fn store_bytes(&self, _id: i64, _bytes: Vec<u8>) {}
+    /// Writes the item's file; `false` when it could not be stored (no row, a disk error).
+    async fn store_bytes(&self, _id: i64, _bytes: Vec<u8>) -> bool {
+        true
+    }
     async fn get_bytes(&self, _id: i64) -> Option<Vec<u8>> {
         None
     }
@@ -283,11 +286,12 @@ impl MediaLibrary for InMemoryMediaLibrary {
         Some(item.clone())
     }
 
-    async fn store_bytes(&self, id: i64, bytes: Vec<u8>) {
+    async fn store_bytes(&self, id: i64, bytes: Vec<u8>) -> bool {
         self.bytes
             .write()
             .expect("media bytes lock")
             .insert(id, bytes);
+        true
     }
 
     async fn get_bytes(&self, id: i64) -> Option<Vec<u8>> {
