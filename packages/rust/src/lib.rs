@@ -53,8 +53,8 @@ pub mod prelude {
         Appearance, Brand, Chrome, Clause, DefaultChrome, Disk, EnvironmentIndicator, InMemoryDisk,
         InMemoryDriver, InMemoryMediaLibrary, InMemoryNotificationStore, MediaFolder, MediaItem,
         MediaLibrary, MediaListQuery, MediaListResult, NavItem, Notification, NotificationStore,
-        Page, PanelConfig, QueryDriver, QueryResult, StoredFile, TableQuery, TabletopAdmin,
-        UserMenuItem, json_map,
+        Page, PageUrlError, PanelConfig, QueryDriver, QueryResult, StoredFile, TableQuery,
+        TabletopAdmin, UserMenuItem, json_map,
     };
     pub use crate::validation::{
         HostRule, HostRuleInput, HostRules, RuleOutcome, ValidationEngineError, ValidationErrors,

@@ -1,4 +1,6 @@
+use std::any::Any;
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
@@ -8,9 +10,11 @@ use serde_json::{Map, Value, json};
 use crate::dsl::{AuthUser, Node, RenderContext, S};
 use crate::error::{AdminError, StorageError};
 
+use super::page_url::PageUrlError;
+
 /// A single admin page authored in the Tabletop Rust DSL.
 #[async_trait]
-pub trait Page: Send + Sync {
+pub trait Page: Any + Send + Sync {
     /// Route slug under the panel prefix (e.g. `""` for dashboard, `"posts"` for `/admin/posts`).
     fn path(&self) -> &str;
 
@@ -59,6 +63,17 @@ pub trait Page: Send + Sync {
 
     /// Builds the page's StructureNode tree using `s`.
     async fn structure(&self, s: &S) -> Result<Node, AdminError>;
+
+    /// This page's URL in the request's panel, e.g.
+    /// `PostEditPage::url(&s.ctx, &[("post", &5)])` → `/admin/posts/5/edit`. Each
+    /// `{param}` of [`Page::path`] must get a non-empty value (percent-encoded); other
+    /// params go to the query string. PHP: `Page::url()`.
+    fn url(ctx: &RenderContext, params: &[(&str, &dyn Display)]) -> Result<String, PageUrlError>
+    where
+        Self: Sized,
+    {
+        ctx.page_url::<Self>(params)
+    }
 }
 
 /// Panel branding configuration.

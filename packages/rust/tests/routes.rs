@@ -1,6 +1,6 @@
 //! The panel's routes on Laravel for Rust's router: a page's Inertia response, the table
 //! endpoint and its typed query string, page paths with parameters, several panels, the
-//! `404` fallback.
+//! `404` fallback, and page URLs by page type.
 
 mod support;
 
@@ -25,11 +25,12 @@ impl Page for PostsPage {
     }
 
     async fn structure(&self, s: &S) -> Result<Node, AdminError> {
+        let first = EditPostPage::url(&s.ctx, &[("post", &1)])?;
         let table = s
             .table("posts")
             .columns([Column::new("title").sortable(), Column::new("status")])
             .filters([s.in_filter("status")]);
-        Ok(s.stack((table,)))
+        Ok(s.stack((s.display_text(first), table)))
     }
 }
 
@@ -108,6 +109,8 @@ async fn a_page_answers_an_inertia_visit_with_its_structure() {
     assert_eq!(page["url"], "/admin/posts");
     assert_eq!(page["props"]["slug"], "posts");
     assert_eq!(page["props"]["title"], "Posts");
+    let structure = page["props"]["structure"].to_string();
+    assert!(structure.contains("/admin/posts/1/edit"), "{structure}");
 
     let edit = app.get("/admin/posts/7/edit").inertia().await;
     edit.assert_ok();
@@ -183,4 +186,22 @@ async fn an_unknown_path_renders_the_404_page() {
         .await;
     json.assert_status(404);
     assert_eq!(json.json()["message"], "Not Found");
+}
+
+#[test]
+fn page_urls_resolve_by_page_type_within_the_panel() {
+    let admin = admin_panel();
+    assert_eq!(
+        admin.url_for::<EditPostPage>(&[("post", &"a/b")]).unwrap(),
+        "/admin/posts/a%2Fb/edit"
+    );
+    assert_eq!(admin.url_for::<PostsPage>(&[]).unwrap(), "/admin/posts");
+    assert!(matches!(
+        admin.url_for::<EditPostPage>(&[]),
+        Err(PageUrlError::MissingParam { .. })
+    ));
+    assert!(matches!(
+        admin.url_for::<StatusPage>(&[]),
+        Err(PageUrlError::NotRegistered(_))
+    ));
 }

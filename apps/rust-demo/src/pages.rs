@@ -178,8 +178,9 @@ impl Page for DashboardPage {
             .stat("Total posts")
             .value_fn(move |_| json!(store_for_stat.count_posts()))
             .icon("file-text")
-            .url("/admin/posts");
+            .url(PostsIndexPage::url(&s.ctx, &[])?);
 
+        let recent = recent_posts(s, &posts)?;
         let chart_views = s
             .line_chart("viewsByMonth")
             .x_key("month")
@@ -212,21 +213,33 @@ impl Page for DashboardPage {
                 .schema(chart_views),
             s.section()
                 .title("Recent posts")
-                .schema(s.list("recentPosts").items(posts.iter().take(5).map(|p| {
-                    let id = p.get("id").and_then(Value::as_i64).unwrap_or(1);
-                    let title = p.get("title").and_then(Value::as_str).unwrap_or("Untitled");
-                    let status = p.get("status").and_then(Value::as_str).unwrap_or("draft");
-                    ListItem::new(title)
-                        .meta(status)
-                        .color(if status == "published" {
-                            ListItemColor::Success
-                        } else {
-                            ListItemColor::Warning
-                        })
-                        .url(format!("/admin/posts/{id}"))
-                }))),
+                .schema(s.list("recentPosts").items(recent)),
         )))
     }
+}
+
+/// The dashboard's "Recent posts" list, each item linking to its detail page.
+fn recent_posts(
+    s: &S,
+    posts: &[serde_json::Map<String, Value>],
+) -> Result<Vec<ListItem>, AdminError> {
+    posts
+        .iter()
+        .take(5)
+        .map(|p| {
+            let id = p.get("id").and_then(Value::as_i64).unwrap_or(1);
+            let title = p.get("title").and_then(Value::as_str).unwrap_or("Untitled");
+            let status = p.get("status").and_then(Value::as_str).unwrap_or("draft");
+            Ok(ListItem::new(title)
+                .meta(status)
+                .color(if status == "published" {
+                    ListItemColor::Success
+                } else {
+                    ListItemColor::Warning
+                })
+                .url(PostDetailPage::url(&s.ctx, &[("post", &id)])?))
+        })
+        .collect()
 }
 
 /// Posts index page (`/admin/posts`) — mirrors PHP `PostsIndexPage`.
@@ -414,7 +427,7 @@ impl Page for PostsIndexPage {
                 .label("New post")
                 .color(Color::Primary)
                 .icon("plus")
-                .url("/admin/posts/new")]),
+                .url(PostCreatePage::url(&s.ctx, &[])?)]),
             table,
         )))
     }
@@ -441,6 +454,8 @@ impl Page for PostCreatePage {
 
     async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let store_create = Arc::clone(&self.store);
+        let urls = s.ctx.clone();
+        let index = PostsIndexPage::url(&s.ctx, &[])?;
         let mut children = post_form_fields(s, &self.store);
         children.push(
             s.actions_row([
@@ -448,7 +463,9 @@ impl Page for PostCreatePage {
                     .label("Create")
                     .color(Color::Primary)
                     .submit(),
-                s.action("cancel").label("Cancel").url("/admin/posts"),
+                s.action("cancel")
+                    .label("Cancel")
+                    .url(PostsIndexPage::url(&s.ctx, &[])?),
             ])
             .into(),
         );
@@ -469,9 +486,9 @@ impl Page for PostCreatePage {
             }))
             .on_submit(move |ctx| {
                 let id = store_create.create_post(&ctx.data);
-                Effects::new()
-                    .notify("Post created.")
-                    .redirect(format!("/admin/posts/{id}/edit"))
+                let edit =
+                    PostEditPage::url(&urls, &[("post", &id)]).unwrap_or_else(|_| index.clone());
+                Effects::new().notify("Post created.").redirect(edit)
             });
 
         Ok(s.stack((s.heading("New post"), form)))
@@ -506,6 +523,7 @@ impl Page for PostEditPage {
         let store_unpublish = Arc::clone(&self.store);
         let store_save = Arc::clone(&self.store);
         let store_delete = Arc::clone(&self.store);
+        let index = PostsIndexPage::url(&s.ctx, &[])?;
 
         let unpublish_action = s
             .action("unpublish")
@@ -534,7 +552,7 @@ impl Page for PostEditPage {
                 store_delete.delete_posts(&[json!(id)]);
                 Effects::new()
                     .notify("Post deleted.")
-                    .redirect("/admin/posts")
+                    .redirect(index.clone())
             });
 
         let mut children: Vec<FormChild> = vec![
@@ -542,7 +560,7 @@ impl Page for PostEditPage {
                 unpublish_action,
                 s.action("view")
                     .label("View article")
-                    .url(format!("/admin/posts/{id}")),
+                    .url(PostDetailPage::url(&s.ctx, &[("post", &id)])?),
             ))
             .into(),
         ];
@@ -553,7 +571,9 @@ impl Page for PostEditPage {
                     .label("Save")
                     .color(Color::Primary)
                     .submit(),
-                s.action("cancel").label("Cancel").url("/admin/posts"),
+                s.action("cancel")
+                    .label("Cancel")
+                    .url(PostsIndexPage::url(&s.ctx, &[])?),
                 delete_action,
             ])
             .into(),
@@ -603,8 +623,10 @@ impl Page for PostDetailPage {
                     .label("Edit post")
                     .color(Color::Primary)
                     .icon("pencil")
-                    .url(format!("/admin/posts/{id}/edit")),
-                s.action("back").label("Back to posts").url("/admin/posts"),
+                    .url(PostEditPage::url(&s.ctx, &[("post", &id)])?),
+                s.action("back")
+                    .label("Back to posts")
+                    .url(PostsIndexPage::url(&s.ctx, &[])?),
             ]),
             s.heading(&post.title),
             s.display_text(&post.intro).variant(TextVariant::Muted),

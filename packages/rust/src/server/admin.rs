@@ -8,6 +8,7 @@ use crate::validation::{HostRule, HostRules, Validator};
 
 use super::driver::{InMemoryDriver, QueryDriver};
 use super::media::{InMemoryMediaLibrary, MediaLibrary};
+use super::page_url::{PageUrlError, PageUrls};
 use super::panel::{
     AbilityConfigurer, Disk, InMemoryDisk, InMemoryNotificationStore, NotificationStore, Page,
     PanelConfig,
@@ -163,10 +164,23 @@ impl TabletopAdmin {
         ctx.user = user;
         ctx.locale = locale;
         ctx.content_locales = self.config.content_locales.clone();
+        ctx.page_urls = self.page_urls();
         if let Some(ref cfg) = self.ability_configurer {
             cfg(&ctx);
         }
         ctx
+    }
+
+    /// The URL of page `P` in this panel; see [`Page::url`] for the rules.
+    pub fn url_for<P: Page>(
+        &self,
+        params: &[(&str, &dyn std::fmt::Display)],
+    ) -> Result<String, PageUrlError> {
+        self.page_urls().to::<P>(params)
+    }
+
+    fn page_urls(&self) -> Arc<PageUrls> {
+        Arc::new(PageUrls::new(&self.config.prefix, &self.pages))
     }
 
     pub(crate) fn logged_out(&self, user: Option<&AuthUser>) {

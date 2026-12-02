@@ -12,6 +12,7 @@ mod forms;
 mod inertia;
 pub mod media;
 mod notifications;
+pub mod page_url;
 mod pages;
 pub mod panel;
 mod query;
@@ -31,6 +32,7 @@ pub use forms::EFFECTS_FLASH_KEY;
 pub use media::{
     InMemoryMediaLibrary, MediaFolder, MediaItem, MediaLibrary, MediaListQuery, MediaListResult,
 };
+pub use page_url::{PageUrlError, PageUrls};
 pub use panel::{
     Appearance, Brand, Chrome, DefaultChrome, Disk, EnvironmentIndicator, InMemoryDisk,
     InMemoryNotificationStore, NavItem, Notification, NotificationStore, Page, PanelConfig,

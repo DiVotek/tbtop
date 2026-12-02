@@ -3,6 +3,9 @@ use std::sync::{Arc, RwLock};
 
 use serde_json::Value;
 
+use crate::server::Page;
+use crate::server::page_url::{PageUrlError, PageUrls};
+
 /// Authenticated user snapshot available to pages, actions, and gates.
 #[derive(Debug, Clone, Default)]
 pub struct AuthUser {
@@ -42,6 +45,7 @@ pub struct RenderContext {
     pub unsaved_guard: bool,
     pub params: HashMap<String, String>,
     abilities: Arc<RwLock<HashMap<String, AbilityFn>>>,
+    pub(crate) page_urls: Arc<PageUrls>,
 }
 
 impl Default for RenderContext {
@@ -53,6 +57,7 @@ impl Default for RenderContext {
             unsaved_guard: true,
             params: HashMap::new(),
             abilities: Arc::new(RwLock::new(HashMap::new())),
+            page_urls: Arc::default(),
         }
     }
 }
@@ -81,6 +86,14 @@ impl std::fmt::Debug for RenderContext {
 impl RenderContext {
     pub fn param(&self, name: &str) -> Option<&str> {
         self.params.get(name).map(String::as_str)
+    }
+
+    /// The URL of page `P` in this request's panel (see [`Page::url`]).
+    pub fn page_url<P: Page>(
+        &self,
+        params: &[(&str, &dyn std::fmt::Display)],
+    ) -> Result<String, PageUrlError> {
+        self.page_urls.to::<P>(params)
     }
 
     pub fn define_ability(
