@@ -4,14 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use tbtop_admin::{
-    AdminError, AdminRequest, AuthUser, Chrome, Color, Column, DisabledRange, Effects,
-    EmailVerificationPage, FIELD_KINDS, FieldBuilder, FieldOption, ForgotPasswordPage,
-    InMemoryDriver, InMemoryNotificationStore, IntoNode, LoginPage, MaxWidth, ModalSize, Node,
-    Notification, Page, PanelConfig, PanelRegistry, ProfilePage, ResetPasswordPage, Rule, S,
-    SectionOpts, SortDir, StylePreset, Summary, Tab, TabletopAdmin, TwoFactorChallengePage,
-    UserMenuItem, async_trait, fields, validate, validate_with_driver,
-};
+use tbtop_admin::dsl::FIELD_KINDS;
+use tbtop_admin::prelude::*;
 
 fn contracts_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -70,7 +64,7 @@ fn all_26_field_kinds_validate_against_structure_schema() {
 
     assert_eq!(all_fields.len(), FIELD_KINDS.len());
     for (field, expected_kind) in all_fields.iter().zip(FIELD_KINDS.iter()) {
-        assert_eq!(field.kind, *expected_kind);
+        assert_eq!(field.kind(), *expected_kind);
     }
 
     let form = s.form("allFields", all_fields);
@@ -157,35 +151,33 @@ impl Page for TestPostsPage {
                 let mut row = ctx.data.clone();
                 row.insert("id".into(), json!(99));
                 driver_create.insert_row("posts", row);
-                Effects::make().notify("Saved").refresh_table("posts")
+                Effects::new().notify("Saved").refresh_table("posts")
             });
-        let form = s.register_form(form);
 
-        let stat = s.register_stat(s.stat("Count").value_fn(|params| {
+        let stat = s.stat("Count").value_fn(|params| {
             let mult = params
                 .get("mult")
                 .and_then(Value::as_str)
                 .and_then(|s| s.parse::<i64>().ok())
                 .unwrap_or(1);
             json!(10 * mult)
-        }));
+        });
 
         let mut chart_opts = Map::new();
         chart_opts.insert("xKey".into(), json!("day"));
-        let chart = s.register_chart(
-            s.chart("traffic", "bar", chart_opts)
-                .query(|_| json!([{ "day": "Mon", "hits": 5 }])),
-        );
+        let chart = s
+            .chart("traffic", ChartType::Bar, chart_opts)
+            .query(|_| json!([{ "day": "Mon", "hits": 5 }]));
 
         let table = s
             .table("posts")
             .columns([
-                Column::make("title")
+                Column::new("title")
                     .label("Title")
                     .kind("text")
                     .sortable()
                     .individually_searchable(),
-                Column::make("status")
+                Column::new("status")
                     .label("Status")
                     .select_column()
                     .options([
@@ -196,8 +188,8 @@ impl Page for TestPostsPage {
                         Rule::Required,
                         Rule::In(vec!["draft".into(), "published".into()]),
                     ])
-                    .on_save(|_, _| Some(Effects::make().notify("Updated"))),
-                Column::make("views")
+                    .on_save(|_, _| Some(Effects::new().notify("Updated"))),
+                Column::new("views")
                     .label("Views")
                     .number()
                     .sortable()
@@ -208,11 +200,11 @@ impl Page for TestPostsPage {
                 FieldOption::new("draft", "Draft"),
                 FieldOption::new("published", "Published"),
             ])])
-            .default_sort("views", "desc")
+            .default_sort("views", SortDir::Desc)
             .reorderable("sort_order")
             .tabs([
-                Tab::make("all").label("All").count(),
-                Tab::make("published")
+                Tab::new("all").label("All").count(),
+                Tab::new("published")
                     .label("Published")
                     .where_eq("status", "published")
                     .count(),
@@ -226,16 +218,15 @@ impl Page for TestPostsPage {
                             if let Some(id) = ctx.row.as_ref().and_then(|r| r.get("id")).cloned() {
                                 driver_delete.delete_ids("posts", &[id]);
                             }
-                            Effects::make().refresh_table("posts")
+                            Effects::new().refresh_table("posts")
                         },
-                        ["row"],
+                        [Need::Row],
                     ),
                 s.action("inspect")
                     .label("Inspect")
                     .modal("Inspect", None, None)
-                    .query(|ctx| json!({ "row": ctx.row }), ["row"]),
+                    .query(|ctx| json!({ "row": ctx.row }), [Need::Row]),
             ]);
-        let table = s.register_table(table);
 
         Ok(s.stack((stat, chart, table, form)))
     }
@@ -552,7 +543,7 @@ impl Chrome for CustomChrome {
     fn footer(&self, s: &S) -> Option<Node> {
         Some(
             s.display_text("Powered by Tabletop Rust")
-                .variant("muted")
+                .variant(TextVariant::Muted)
                 .into_node(),
         )
     }
@@ -561,11 +552,7 @@ impl Chrome for CustomChrome {
 struct BadChrome;
 impl Chrome for BadChrome {
     fn header(&self, s: &S) -> Option<Node> {
-        Some(
-            s.action("boom")
-                .handle(|_| Effects::make(), Vec::<String>::new())
-                .into_node(),
-        )
+        Some(s.action("boom").handle(|_| Effects::new(), []).into_node())
     }
 }
 
@@ -578,11 +565,11 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
     let table_node = s
         .table("items")
         .columns([
-            Column::make("code")
+            Column::new("code")
                 .label("Code")
                 .width("120px")
                 .copyable(Some("Code copied".into())),
-            Column::make("title").label("Title"),
+            Column::new("title").label("Title"),
         ])
         .row_click("edit")
         .into_node()
@@ -614,7 +601,7 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
 
     // 2. Custom field registration & custom block
     S::register_field("rating", |name| {
-        FieldBuilder::new("rating", name).label("Star Rating")
+        FieldBuilder::custom("rating", name).label("Star Rating")
     });
     let rating = s.custom_field("rating", "score").into_node().to_value();
     assert_eq!(rating["kind"], "rating");
@@ -647,22 +634,22 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
         driver: driver.clone(),
     })
     .page(
-        LoginPage::new(|_| Effects::make().redirect("/admin/posts"))
+        LoginPage::new(|_| Effects::new().redirect("/admin/posts"))
             .forgot_password_url("/admin/forgot-password"),
     )
-    .page(ForgotPasswordPage::new(|_| Effects::make().notify("Sent")).login_url("/admin/login"))
+    .page(ForgotPasswordPage::new(|_| Effects::new().notify("Sent")).login_url("/admin/login"))
     .page(ResetPasswordPage::new(|_| {
-        Effects::make().redirect("/admin/login")
+        Effects::new().redirect("/admin/login")
     }))
     .page(EmailVerificationPage::new(|_| {
-        Effects::make().notify("Resent")
+        Effects::new().notify("Resent")
     }))
     .page(TwoFactorChallengePage::new(|_| {
-        Effects::make().redirect("/admin/posts")
+        Effects::new().redirect("/admin/posts")
     }))
     .page(
-        ProfilePage::new(|_| Effects::make().notify("Saved"))
-            .on_update_password(|_| Effects::make().notify("Password updated")),
+        ProfilePage::new(|_| Effects::new().notify("Saved"))
+            .on_update_password(|_| Effects::new().notify("Password updated")),
     );
 
     // Guest can reach public LoginPage even with require_auth enabled; layout == "auth"
@@ -797,7 +784,7 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
 #[should_panic(expected = "Chrome trees are page-independent")]
 async fn chrome_rejects_server_actions() {
     let admin = TabletopAdmin::new(PanelConfig::new("admin", "/admin").chrome(BadChrome))
-        .page(LoginPage::new(|_| Effects::make()));
+        .page(LoginPage::new(|_| Effects::new()));
     let _ = admin
         .handle(AdminRequest::get("/admin/login").with_header("X-Inertia", "true"))
         .await;
@@ -846,11 +833,12 @@ impl Page for ErgonomicsAndAuditPage {
                                         FieldOption::new("1", "Alice"),
                                         FieldOption::new("2", "Bob"),
                                     ];
-                                    all.into_iter()
+                                    Ok(all
+                                        .into_iter()
                                         .filter(|o| {
                                             o.label.to_lowercase().contains(&search.to_lowercase())
                                         })
-                                        .collect()
+                                        .collect())
                                 })
                                 .on_load(|vals, _| {
                                     vals.iter()
@@ -880,14 +868,14 @@ impl Page for ErgonomicsAndAuditPage {
                         s.action("skipVal")
                             .label("Draft")
                             .without_validation()
-                            .on_form(|_| Effects::make().notify("Saved draft")),
+                            .on_form(|_| Effects::new().notify("Saved draft")),
                     ]),
                 ),
             )
             .record(json!({ "title": "Init", "views": 42 }))
             .on_submit_async(|ctx| async move {
                 let typed: TypedPostPayload = ctx.data_as()?;
-                Ok(Effects::make()
+                Ok(Effects::new()
                     .notify(format!("Saved {}", typed.title))
                     .redirect("/admin/audit"))
             });
@@ -895,13 +883,13 @@ impl Page for ErgonomicsAndAuditPage {
         let table = s
             .table("posts")
             .columns([
-                Column::make("title")
+                Column::new("title")
                     .label("Title")
                     .export(Some("Title"), true)
                     .text_input()
-                    .on_save(|_, _| Some(Effects::make().refresh_table("posts"))),
-                Column::make("status").label("Status"),
-                Column::make("views").label("Views").number(),
+                    .on_save(|_, _| Some(Effects::new().refresh_table("posts"))),
+                Column::new("status").label("Status"),
+                Column::new("views").label("Views").number(),
             ])
             .default_sort("views", SortDir::Desc)
             .filters([s.select("status").query(|search, _| {
@@ -921,7 +909,7 @@ impl Page for ErgonomicsAndAuditPage {
                         .and_then(|r| r.get("id"))
                         .and_then(Value::as_i64)
                         .unwrap_or(0);
-                    Effects::make().notify(format!("Touched {id}"))
+                    Effects::new().notify(format!("Touched {id}"))
                 }),
                 s.action("previewModal")
                     .label("Preview")
@@ -930,14 +918,14 @@ impl Page for ErgonomicsAndAuditPage {
                 s.action("secretDelete")
                     .label("Secret Delete")
                     .authorize("posts.delete")
-                    .on_row(|_| Effects::make()),
+                    .on_row(|_| Effects::new()),
             ]);
 
         let chart = s
             .line_chart("viewsByMonth")
             .x_key("month")
             .series("views", "Views")
-            .query_async(|_| async move { json!([{ "month": "Jan", "views": 100 }]) });
+            .query_async(|_| async move { Ok(json!([{ "month": "Jan", "views": 100 }])) });
 
         Ok(s.stack((s.heading("Audit"), form, table, chart)))
     }
@@ -976,7 +964,7 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
     .page(ErgonomicsAndAuditPage {
         driver: driver.clone(),
     })
-    .page(ResetPasswordPage::new(|_| Effects::make().notify("Reset")));
+    .page(ResetPasswordPage::new(|_| Effects::new().notify("Reset")));
 
     let viewer = AuthUser::new("2", "Viewer", "viewer@example.com");
 

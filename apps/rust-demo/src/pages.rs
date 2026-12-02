@@ -2,11 +2,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tbtop_admin::{
-    AdminError, BadgeSpec, Breakpoints, Color, Column, Cond, DeltaDirection, Effects, Embed,
-    FieldOption, FormChild, ListItem, Node, Page, Rule, S, SectionOpts, SortDir, Summary, Tab,
-    async_trait, fields,
-};
+use tbtop_admin::prelude::*;
 
 use crate::db::{BlogStore, lexical_doc};
 
@@ -84,7 +80,7 @@ fn post_form_fields(s: &S, store: &Arc<BlogStore>) -> Vec<FormChild> {
                 s.richtext("body")
                     .label("Body")
                     .placeholder("Write your article...")
-                    .embeds([Embed::make("callout")
+                    .embeds([Embed::new("callout")
                         .label("Callout")
                         .icon("info")
                         .summary("title")
@@ -108,7 +104,7 @@ fn post_form_fields(s: &S, store: &Arc<BlogStore>) -> Vec<FormChild> {
                 s.boolean("published").label("Published"),
                 s.date("published_at")
                     .label("Published at")
-                    .hidden_if(Cond::eq("published", false)),
+                    .hidden_if(Cond::equals("published", false)),
                 s.number("views")
                     .label("Views")
                     .default_value(0)
@@ -140,7 +136,7 @@ fn post_form_fields(s: &S, store: &Arc<BlogStore>) -> Vec<FormChild> {
                         ]),
                         s.text("url")
                             .label("URL")
-                            .hidden_if(Cond::neq("type", "link")),
+                            .hidden_if(Cond::not_equals("type", "link")),
                     ]),
                 s.live_region("slugPreview")
                     .depends_on(["title"])
@@ -151,7 +147,7 @@ fn post_form_fields(s: &S, store: &Arc<BlogStore>) -> Vec<FormChild> {
                             .unwrap_or("Untitled");
                         S::new()
                             .display_text(format!("Live preview title: {title}"))
-                            .variant("muted")
+                            .variant(TextVariant::Muted)
                     }),
             ),
         ),
@@ -210,7 +206,7 @@ impl Page for DashboardPage {
         Ok(s.stack((
             s.heading("Tabletop Admin — Laravel for Rust"),
             s.display_text("SQLite-backed blog CRUD demo rendered over Inertia v3.")
-                .variant("muted"),
+                .variant(TextVariant::Muted),
             s.grid(
                 Breakpoints::new().sm(1).md(3),
                 [
@@ -239,9 +235,9 @@ impl Page for DashboardPage {
                     ListItem::new(title)
                         .meta(status)
                         .color(if status == "published" {
-                            Color::Success
+                            ListItemColor::Success
                         } else {
-                            Color::Warning
+                            ListItemColor::Warning
                         })
                         .url(format!("/admin/posts/{id}"))
                 })),
@@ -308,7 +304,7 @@ impl Page for PostsIndexPage {
         let quick_action = s
             .create_action(quick_form, move |ctx| {
                 store_quick.create_post(&ctx.form);
-                Effects::make()
+                Effects::new()
                     .notify("Post created.")
                     .close_modal()
                     .refresh_table("posts")
@@ -320,28 +316,28 @@ impl Page for PostsIndexPage {
             .table("posts")
             .header_actions([quick_action, s.export_action("posts")])
             .columns([
-                Column::make("id").label("ID").sticky(),
-                Column::make("title")
+                Column::new("id").label("ID").sticky(),
+                Column::new("title")
                     .label("Title")
                     .kind("text")
                     .sortable()
                     .individually_searchable()
                     .sticky(),
-                Column::make("intro")
+                Column::new("intro")
                     .label("Intro")
                     .kind("text")
                     .line_clamp(2),
-                Column::make("slug")
+                Column::new("slug")
                     .label("Slug")
                     .kind("text")
                     .width("200px")
                     .copyable(Some("Slug copied".into()))
                     .individually_searchable(),
-                Column::make("status").label("Status").badge([
+                Column::new("status").label("Status").badge([
                     ("published", BadgeSpec::new("Published", Color::Success)),
                     ("draft", BadgeSpec::new("Draft", Color::Warning)),
                 ]),
-                Column::make("published")
+                Column::new("published")
                     .label("Live")
                     .toggle()
                     .on_save(|_, value| {
@@ -350,9 +346,9 @@ impl Page for PostsIndexPage {
                         } else {
                             "Post unpublished."
                         };
-                        Some(Effects::make().notify(msg).refresh_table("posts"))
+                        Some(Effects::new().notify(msg).refresh_table("posts"))
                     }),
-                Column::make("views")
+                Column::new("views")
                     .label("Views")
                     .number()
                     .sortable()
@@ -360,7 +356,7 @@ impl Page for PostsIndexPage {
                         Summary::sum().label("Total views"),
                         Summary::count().label("Posts"),
                     ]),
-                Column::make("amount")
+                Column::new("amount")
                     .label("Revenue")
                     .money("USD")
                     .summarize([Summary::sum().label("Total")]),
@@ -373,12 +369,12 @@ impl Page for PostsIndexPage {
             .default_sort("views", SortDir::Desc)
             .reorderable("sort_order")
             .tabs([
-                Tab::make("all").label("All").count(),
-                Tab::make("published")
+                Tab::new("all").label("All").count(),
+                Tab::new("published")
                     .label("Published")
                     .where_eq("published", true)
                     .count(),
-                Tab::make("drafts")
+                Tab::new("drafts")
                     .label("Drafts")
                     .where_eq("published", false)
                     .count(),
@@ -399,7 +395,7 @@ impl Page for PostsIndexPage {
                         if let Ok(row) = ctx.row_as::<RowId>() {
                             store_dup.duplicate_post(row.id);
                         }
-                        Effects::make()
+                        Effects::new()
                             .notify("Post duplicated.")
                             .refresh_table("posts")
                     }),
@@ -412,7 +408,7 @@ impl Page for PostsIndexPage {
                         if let Ok(row) = ctx.row_as::<RowId>() {
                             store_delete.delete_posts(&[json!(row.id)]);
                         }
-                        Effects::make()
+                        Effects::new()
                             .notify("Post deleted.")
                             .refresh_table("posts")
                     }),
@@ -421,10 +417,10 @@ impl Page for PostsIndexPage {
                 .action("bulkDelete")
                 .label("Delete selected")
                 .color(Color::Danger)
-                .hidden_if(Cond::eq("role", "viewer"))
+                .hidden_if(Cond::equals("role", "viewer"))
                 .on_selection(move |ctx| {
                     let n = store_bulk.delete_posts(&ctx.selection);
-                    Effects::make()
+                    Effects::new()
                         .notify(format!("Deleted {n} posts."))
                         .refresh_table("posts")
                 })]);
@@ -490,7 +486,7 @@ impl Page for PostCreatePage {
             }))
             .on_submit(move |ctx| {
                 let id = store_create.create_post(&ctx.data);
-                Effects::make()
+                Effects::new()
                     .notify("Post created.")
                     .redirect(format!("/admin/posts/{id}/edit"))
             });
@@ -541,7 +537,7 @@ impl Page for PostEditPage {
                 if let Ok(Value::Object(map)) = serde_json::to_value(&patch) {
                     store_unpublish.update_post(id, &map);
                 }
-                Effects::make()
+                Effects::new()
                     .notify("Post unpublished.")
                     .set_form_data(&patch)
             });
@@ -553,7 +549,7 @@ impl Page for PostEditPage {
             .confirm("Delete post?", Some("This cannot be undone."))
             .on_click(move |_| {
                 store_delete.delete_posts(&[json!(id)]);
-                Effects::make()
+                Effects::new()
                     .notify("Post deleted.")
                     .redirect("/admin/posts")
             });
@@ -582,7 +578,7 @@ impl Page for PostEditPage {
 
         let form = s.form("post", children).record(post).on_submit(move |ctx| {
             store_save.update_post(id, &ctx.data);
-            Effects::make().notify("Saved.")
+            Effects::new().notify("Saved.")
         });
 
         Ok(s.stack((s.heading(format!("Edit post #{id}")), form)))
@@ -628,7 +624,7 @@ impl Page for PostDetailPage {
                 s.action("back").label("Back to posts").url("/admin/posts"),
             ]),
             s.heading(&post.title),
-            s.display_text(&post.intro).variant("muted"),
+            s.display_text(&post.intro).variant(TextVariant::Muted),
             s.section(
                 SectionOpts::new().title("Summary"),
                 (

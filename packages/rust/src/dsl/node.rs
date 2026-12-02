@@ -1,28 +1,62 @@
+//! The open wire envelope (`Node`) and the conversions every builder shares.
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::fields::FieldBuilder;
-use super::widgets::LiveRegion;
+use super::walk::Interactive;
 
 /// The wire node described by `packages/contracts/structure.schema.json`
 /// and interpreted by `@tbtop/inertia-admin`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// `kind`/`options`/`meta`/`name` are the wire envelope. A node also keeps the
+/// server half of the builder it came from (closures) and the nodes embedded in
+/// its options, so [`crate::dsl::PageRegistry::collect`] can find every
+/// interactive builder with one walk. None of that is serialized.
+#[must_use]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Node {
+    /// Wire kind (`stack`, `form`, `text`, a custom block kind, ...).
     pub kind: String,
+    /// Kind-specific options.
     pub options: Map<String, Value>,
+    /// Client-evaluated meta (`hiddenIf`, `disabledIf`, `requiredIf`, `colSpan`).
     pub meta: Map<String, Value>,
+    /// Optional node name (fields, forms, tables, ...).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    #[serde(skip)]
+    #[serde(skip, default = "included_by_default")]
     included: bool,
-    /// Fields carried inside this node (or nested layout containers) for recursive form validation & endpoints.
+    /// Excluded from the wire by an `authorize()` gate, but still resolvable so the
+    /// endpoint can answer 403 rather than 404.
     #[serde(skip)]
-    pub(crate) attached_fields: Vec<FieldBuilder>,
-    /// Live regions carried inside this node (or nested layout containers) for recursive form materialization.
+    pub(crate) denied: bool,
+    /// The server half of the builder this node was made from.
     #[serde(skip)]
-    pub(crate) attached_live_regions: Vec<LiveRegion>,
+    pub(crate) interactive: Option<Interactive>,
+    /// Skeletons (no options/meta) of the nodes embedded in `options`, for walks.
+    #[serde(skip)]
+    pub(crate) children: Vec<Node>,
 }
 
+const fn included_by_default() -> bool {
+    true
+}
+
+impl std::fmt::Debug for Node {
+    // Closures in `interactive` are not `Debug`; show the wire envelope only.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Node")
+            .field("kind", &self.kind)
+            .field("name", &self.name)
+            .field("options", &self.options)
+            .field("meta", &self.meta)
+            .field("included", &self.included)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Equality of the wire envelope and inclusion; the server halves hold closures,
+/// which have no meaningful equality.
 impl PartialEq for Node {
     fn eq(&self, other: &Self) -> bool {
         self.kind == other.kind
@@ -36,15 +70,7 @@ impl PartialEq for Node {
 impl Node {
     /// Creates a new wire node with empty options and meta.
     pub fn new(kind: impl Into<String>) -> Self {
-        Self {
-            kind: kind.into(),
-            options: Map::new(),
-            meta: Map::new(),
-            name: None,
-            included: true,
-            attached_fields: Vec::new(),
-            attached_live_regions: Vec::new(),
-        }
+        Self::with_parts(kind, Map::new(), None, Map::new())
     }
 
     /// Creates a node with options, optional name, and meta.
@@ -60,22 +86,26 @@ impl Node {
             meta,
             name,
             included: true,
-            attached_fields: Vec::new(),
-            attached_live_regions: Vec::new(),
+            denied: false,
+            interactive: None,
+            children: Vec::new(),
         }
     }
 
-    /// Propagates attached fields and live regions from child nodes up to a container node.
-    pub(crate) fn absorb_attachments(&mut self, children: &[Node]) {
-        for child in children {
-            if !child.is_included() {
-                continue;
-            }
-            self.attached_fields
-                .extend(child.attached_fields.iter().cloned());
-            self.attached_live_regions
-                .extend(child.attached_live_regions.iter().cloned());
-        }
+    pub(crate) fn with_interactive(mut self, interactive: Interactive) -> Self {
+        self.interactive = Some(interactive);
+        self
+    }
+
+    pub(crate) fn with_embedded(mut self, embedded: Embedded) -> Self {
+        self.children.extend(embedded.0);
+        self
+    }
+
+    pub(crate) fn denied(mut self) -> Self {
+        self.included = false;
+        self.denied = true;
+        self
     }
 
     /// Conditional existence: when `false`, the parent drops this node.
@@ -91,6 +121,7 @@ impl Node {
     }
 
     /// Whether this node should be included in its parent's child list.
+    #[must_use]
     pub fn is_included(&self) -> bool {
         self.included
     }
@@ -99,6 +130,15 @@ impl Node {
     pub fn opt(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {
         self.options.insert(key.into(), value.into());
         self
+    }
+
+    /// Sets an option key to a list of child nodes (for custom container blocks),
+    /// keeping their server halves reachable by the page walk.
+    pub fn child_list(mut self, key: impl Into<String>, children: impl IntoNodes) -> Self {
+        let mut embedded = Embedded::default();
+        let list = embedded.list(children);
+        self.options.insert(key.into(), list);
+        self.with_embedded(embedded)
     }
 
     /// Sets a meta key on this node.
@@ -120,13 +160,58 @@ impl Node {
     }
 
     /// Converts this node into a `serde_json::Value`.
+    #[must_use]
     pub fn to_value(&self) -> Value {
         serde_json::to_value(self).expect("Node serialization is infallible")
+    }
+
+    /// The node without its wire options (what a parent keeps for walks).
+    fn into_skeleton(self) -> Self {
+        Self {
+            options: Map::new(),
+            meta: Map::new(),
+            ..self
+        }
+    }
+}
+
+/// Accumulates nodes embedded in a parent's options: serializes each child for the
+/// wire and keeps its skeleton so the page walk reaches nested builders.
+#[derive(Default)]
+pub(crate) struct Embedded(Vec<Node>);
+
+impl Embedded {
+    /// Serializes one child; `None` when it is excluded from the wire.
+    pub(crate) fn one(&mut self, node: Node) -> Option<Value> {
+        if node.is_included() {
+            let value = node.to_value();
+            self.0.push(node.into_skeleton());
+            return Some(value);
+        }
+        if node.denied {
+            self.0.push(node.into_skeleton());
+        }
+        None
+    }
+
+    /// Serializes a child list into a JSON array, dropping excluded children.
+    pub(crate) fn list(&mut self, children: impl IntoNodes) -> Value {
+        Value::Array(self.values(children))
+    }
+
+    /// Serializes a child list, dropping excluded children.
+    pub(crate) fn values(&mut self, children: impl IntoNodes) -> Vec<Value> {
+        children
+            .into_nodes()
+            .into_iter()
+            .filter_map(|n| self.one(n))
+            .collect()
     }
 }
 
 /// Trait implemented by every DSL builder that can produce a wire [`Node`].
 pub trait IntoNode {
+    /// Finalizes the builder into its wire node.
     fn into_node(self) -> Node;
 }
 
@@ -141,6 +226,7 @@ impl IntoNode for Node {
 /// This lets container calls like `s.stack((heading, grid, section))` or `s.section(opts, table)`
 /// omit `.into_node()` boilerplate completely.
 pub trait IntoNodes {
+    /// Finalizes every builder into its wire node.
     fn into_nodes(self) -> Vec<Node>;
 }
 
@@ -150,9 +236,9 @@ impl IntoNodes for () {
     }
 }
 
-impl IntoNodes for Node {
+impl<T: IntoNode> IntoNodes for T {
     fn into_nodes(self) -> Vec<Node> {
-        vec![self]
+        vec![self.into_node()]
     }
 }
 
@@ -195,8 +281,9 @@ impl_into_nodes_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7, 
 impl_into_nodes_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7, T8: 8, T9: 9, T10: 10, T11: 11, T12: 12, T13: 13, T14: 14);
 impl_into_nodes_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7, T8: 8, T9: 9, T10: 10, T11: 11, T12: 12, T13: 13, T14: 14, T15: 15);
 
-/// Collects a list of child nodes, dropping any excluded by `.when(false)` or `.authorize(...)`.
-pub fn collect_children(children: impl IntoNodes) -> Vec<Value> {
+/// Serializes a child list without keeping skeletons (content that must stay out of
+/// the page walk, e.g. a creatable mini-form or filter fields resolved through their table).
+pub(crate) fn serialize_detached(children: impl IntoNodes) -> Vec<Value> {
     children
         .into_nodes()
         .into_iter()
@@ -205,86 +292,128 @@ pub fn collect_children(children: impl IntoNodes) -> Vec<Value> {
         .collect()
 }
 
-/// Helper to create an icon wire object `{ name, position }`.
-pub fn icon_value(name: impl Into<String>, position: &str) -> Value {
-    let mut map = Map::new();
-    map.insert("name".into(), Value::String(name.into()));
-    map.insert("position".into(), Value::String(position.into()));
-    Value::Object(map)
+/// Icon placement relative to a label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IconPosition {
+    /// Before the label (default).
+    #[default]
+    Left,
+    /// After the label.
+    Right,
 }
 
-/// Responsive columns or single integer spec (`1..=8` or `{ sm, md, lg, xl }`).
-#[derive(Debug, Clone, PartialEq)]
+/// Icon wire object `{ name, position }`.
+#[must_use]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Icon {
+    /// Icon name from the client icon registry.
+    pub name: String,
+    /// Placement relative to the label.
+    pub position: IconPosition,
+}
+
+impl Icon {
+    /// An icon at the given position.
+    pub fn new(name: impl Into<String>, position: IconPosition) -> Self {
+        Self {
+            name: name.into(),
+            position,
+        }
+    }
+
+    /// Serializes the icon into its wire object.
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        serde_json::to_value(self).expect("Icon serialization is infallible")
+    }
+}
+
+/// Grid column count or responsive spec (`1..=8` or `{ sm, md, lg, xl }`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
 pub enum ColumnsSpec {
+    /// One count at every breakpoint.
     Fixed(u8),
-    Responsive(Map<String, Value>),
+    /// Per-breakpoint counts.
+    Responsive(Breakpoints),
+}
+
+/// Smallest column count the schema allows.
+pub const MIN_COLUMNS: u8 = 1;
+/// Largest column count the schema allows.
+pub const MAX_COLUMNS: u8 = 8;
+
+fn checked_columns(n: u8) -> u8 {
+    assert!(
+        (MIN_COLUMNS..=MAX_COLUMNS).contains(&n),
+        "column count must be within {MIN_COLUMNS}..={MAX_COLUMNS}, got {n}"
+    );
+    n
 }
 
 impl ColumnsSpec {
+    /// Serializes the spec into its wire value.
+    #[must_use]
     pub fn to_value(&self) -> Value {
-        match self {
-            Self::Fixed(n) => Value::Number((*n).into()),
-            Self::Responsive(m) => Value::Object(m.clone()),
-        }
+        serde_json::to_value(self).expect("ColumnsSpec serialization is infallible")
     }
 }
 
+/// Panics when `n` is outside `1..=8` (an authoring error, like an invalid literal).
 impl From<u8> for ColumnsSpec {
     fn from(n: u8) -> Self {
-        Self::Fixed(n)
-    }
-}
-
-impl From<usize> for ColumnsSpec {
-    fn from(n: usize) -> Self {
-        Self::Fixed(n as u8)
-    }
-}
-
-impl From<i32> for ColumnsSpec {
-    fn from(n: i32) -> Self {
-        Self::Fixed(n as u8)
-    }
-}
-
-impl From<u32> for ColumnsSpec {
-    fn from(n: u32) -> Self {
-        Self::Fixed(n as u8)
-    }
-}
-
-/// Helper to build a responsive breakpoint map (`sm`, `md`, `lg`, `xl`).
-#[derive(Debug, Clone, Default)]
-pub struct Breakpoints(Map<String, Value>);
-
-impl Breakpoints {
-    pub fn new() -> Self {
-        Self(Map::new())
-    }
-
-    pub fn sm(mut self, n: u8) -> Self {
-        self.0.insert("sm".into(), Value::Number(n.into()));
-        self
-    }
-
-    pub fn md(mut self, n: u8) -> Self {
-        self.0.insert("md".into(), Value::Number(n.into()));
-        self
-    }
-
-    pub fn lg(mut self, n: u8) -> Self {
-        self.0.insert("lg".into(), Value::Number(n.into()));
-        self
-    }
-
-    pub fn xl(mut self, n: u8) -> Self {
-        self.0.insert("xl".into(), Value::Number(n.into()));
-        self
+        Self::Fixed(checked_columns(n))
     }
 }
 
 impl From<Breakpoints> for ColumnsSpec {
     fn from(b: Breakpoints) -> Self {
-        Self::Responsive(b.0)
+        Self::Responsive(b)
+    }
+}
+
+/// Responsive breakpoint map (`sm`, `md`, `lg`, `xl`), each `1..=8`.
+#[must_use]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Breakpoints {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sm: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    md: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lg: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    xl: Option<u8>,
+}
+
+impl Breakpoints {
+    /// An empty map.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Columns from the `sm` breakpoint.
+    pub fn sm(mut self, n: u8) -> Self {
+        self.sm = Some(checked_columns(n));
+        self
+    }
+
+    /// Columns from the `md` breakpoint.
+    pub fn md(mut self, n: u8) -> Self {
+        self.md = Some(checked_columns(n));
+        self
+    }
+
+    /// Columns from the `lg` breakpoint.
+    pub fn lg(mut self, n: u8) -> Self {
+        self.lg = Some(checked_columns(n));
+        self
+    }
+
+    /// Columns from the `xl` breakpoint.
+    pub fn xl(mut self, n: u8) -> Self {
+        self.xl = Some(checked_columns(n));
+        self
     }
 }

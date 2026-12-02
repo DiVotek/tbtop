@@ -4,13 +4,15 @@ use pulldown_cmark::{Options, Parser, html};
 use serde_json::{Map, Value};
 
 use super::cond::Cond;
+use super::enums::TextVariant;
 use super::node::{ColumnsSpec, IntoNode, Node};
 
-/// Static text block (`displayText`). Heading = `.variant("heading")`.
+/// Static text block (`displayText`). Heading = `.variant(TextVariant::Heading)`.
+#[must_use]
 #[derive(Debug, Clone)]
 pub struct TextBlock {
     content: String,
-    variant: String,
+    variant: TextVariant,
     meta: Map<String, Value>,
     included: bool,
 }
@@ -19,14 +21,15 @@ impl TextBlock {
     pub fn new(content: impl Into<String>) -> Self {
         Self {
             content: content.into(),
-            variant: "body".into(),
+            variant: TextVariant::Body,
             meta: Map::new(),
             included: true,
         }
     }
 
-    pub fn variant(mut self, variant: impl Into<String>) -> Self {
-        self.variant = variant.into();
+    /// Typography variant.
+    pub fn variant(mut self, variant: TextVariant) -> Self {
+        self.variant = variant;
         self
     }
 
@@ -36,7 +39,7 @@ impl TextBlock {
     }
 
     pub fn hidden_if(mut self, cond: Cond) -> Self {
-        self.meta.insert("hiddenIf".into(), cond.to_value());
+        self.meta.insert("hiddenIf".into(), cond.into_value());
         self
     }
 }
@@ -45,12 +48,13 @@ impl IntoNode for TextBlock {
     fn into_node(self) -> Node {
         let mut opts = Map::new();
         opts.insert("content".into(), Value::String(self.content));
-        opts.insert("variant".into(), Value::String(self.variant));
+        opts.insert("variant".into(), self.variant.as_str().into());
         Node::with_parts("displayText", opts, None, self.meta).when(self.included)
     }
 }
 
 /// HTML block (`displayHtml`), sanitized via `ammonia` unless `.trusted()` is called.
+#[must_use]
 #[derive(Debug, Clone)]
 pub struct HtmlBlock {
     html: String,
@@ -94,6 +98,7 @@ impl IntoNode for HtmlBlock {
 }
 
 /// Markdown block rendered server-side to sanitized HTML (`displayHtml`).
+#[must_use]
 #[derive(Debug, Clone)]
 pub struct MarkdownBlock {
     content: String,
@@ -141,6 +146,7 @@ impl IntoNode for MarkdownBlock {
 }
 
 /// Inline alert/callout (`displayAlert`).
+#[must_use]
 #[derive(Debug, Clone)]
 pub struct AlertBlock {
     message: String,
@@ -190,6 +196,7 @@ impl IntoNode for AlertBlock {
 }
 
 /// Badge mapping entry for [`DisplayValueBlock::badge`] and `Column::badge`.
+#[must_use]
 #[derive(Debug, Clone)]
 pub struct BadgeSpec {
     pub label: Option<String>,
@@ -206,6 +213,7 @@ impl BadgeSpec {
 }
 
 /// Icon mapping entry for [`DisplayValueBlock::icon`].
+#[must_use]
 #[derive(Debug, Clone)]
 pub struct IconMapSpec {
     pub icon: String,
@@ -222,6 +230,7 @@ impl IconMapSpec {
 }
 
 /// Single read-only formatted value (`displayValue`).
+#[must_use]
 #[derive(Debug, Clone)]
 pub struct DisplayValueBlock {
     value: Value,
@@ -334,10 +343,7 @@ impl DisplayValueBlock {
     pub fn money(mut self, currency: impl Into<String>) -> Self {
         self.kind = Some("money".into());
         let currency = currency.into();
-        if let Some(cents) = self.value.as_i64() {
-            let major = (cents as f64) / 100.0;
-            self.value = Value::String(format!("{} {}", format_decimal(major, 2), currency));
-        } else if let Some(cents) = self.value.as_f64() {
+        if let Some(cents) = self.value.as_f64() {
             let major = cents / 100.0;
             self.value = Value::String(format!("{} {}", format_decimal(major, 2), currency));
         }
@@ -388,6 +394,7 @@ impl IntoNode for DisplayValueBlock {
 }
 
 /// Read-only image or download link (`displayImage`).
+#[must_use]
 #[derive(Debug, Clone)]
 pub struct DisplayImageBlock {
     src: String,
@@ -450,6 +457,7 @@ impl IntoNode for DisplayImageBlock {
 }
 
 /// Read-only Lexical state (`displayRichtext`).
+#[must_use]
 #[derive(Debug, Clone)]
 pub struct DisplayRichtextBlock {
     state: Value,
@@ -479,6 +487,7 @@ impl IntoNode for DisplayRichtextBlock {
 }
 
 /// Read-only key/value pairs (`displayKeyValue`).
+#[must_use]
 #[derive(Debug, Clone)]
 pub struct DisplayKeyValueBlock {
     entries: Map<String, Value>,

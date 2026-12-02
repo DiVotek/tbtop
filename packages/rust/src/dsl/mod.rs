@@ -1,5 +1,9 @@
+//! The structure DSL: builders that serialize to the wire grammar of
+//! `packages/contracts/structure.schema.json`.
+
 pub mod action;
 pub mod blocks;
+pub mod callback;
 pub mod cond;
 pub mod context;
 pub mod effects;
@@ -11,65 +15,38 @@ pub mod node;
 pub mod rules;
 pub mod s;
 pub mod table;
-pub mod typed_fields;
+pub mod walk;
 pub mod widgets;
 
-pub use action::{ActionBuilder, ActionCtx, ExportAction};
+pub use action::{ActionBuilder, ActionCtx, export_action};
 pub use blocks::{
     AlertBlock, BadgeSpec, DisplayImageBlock, DisplayKeyValueBlock, DisplayRichtextBlock,
     DisplayValueBlock, HtmlBlock, IconMapSpec, MarkdownBlock, TextBlock, format_decimal,
     format_php_date,
 };
-pub use cond::Cond;
+pub use callback::Callback;
+pub use cond::{CmpOp, Cond, UnknownCmpOp};
 pub use context::{AuthUser, RenderContext};
-pub use effects::{Effect, Effects};
+pub use effects::{Effect, Effects, NotifyLevel};
 pub use enums::{
-    ButtonSize, Color, DeltaDirection, Density, InputMode, MaxWidth, ModalSize, Need, SortDir,
-    StylePreset, TextVariant, ThemeMode,
+    Align, ButtonSize, ChartType, Color, ColumnAlign, DeltaDirection, Density, FiltersFormWidth,
+    FiltersLayout, FlexDirection, ImageFormat, InputMode, Justify, ListItemColor, MaxWidth,
+    MenuStyle, ModalSize, Need, SectionVariant, SortDir, StylePreset, TextVariant, ThemeMode,
+    Visibility,
 };
-pub use fields::{DisabledRange, Embed, FIELD_KINDS, FieldBuilder, FieldOption};
+pub use fields::{
+    DisabledRange, Dynamic, Embed, FIELD_KINDS, FieldBuilder, FieldOption, HasAsyncOptions,
+    HasFiles, HasInputMode, HasMask, HasMultiple, HasNumericBounds, HasOptions, HasTranslatable,
+    OptionDisplay, kind as field_kind,
+};
 pub use form::{FormBuilder, FormChild, FormSubmitCtx, IntoFormChildren};
 pub use layout::{FlexOpts, LayoutOpts, SectionOpts, TabSpec};
-pub use node::{Breakpoints, ColumnsSpec, IntoNode, IntoNodes, Node};
+pub use node::{Breakpoints, ColumnsSpec, Icon, IconPosition, IntoNode, IntoNodes, Node};
 pub use rules::{IntoRuleStrings, Rule, cond_to_required_rule, to_constraints};
-pub use s::{Registry, S};
-pub use table::{Column, Summary, Tab, TableBuilder};
-pub use typed_fields::{
-    Field, HasAsyncOptions, HasMultiple, HasNumericBounds, HasOptions, HasTranslatable,
-    kind as field_kind,
-};
+pub use s::S;
+pub use table::{Column, Summary, SummaryKind, Tab, TableBuilder};
+pub use walk::PageRegistry;
 pub use widgets::{ChartBuilder, ListBuilder, ListItem, LiveRegion, Stat};
-
-macro_rules! impl_single_into_nodes {
-    ($($ty:ty),+ $(,)?) => {
-        $(
-            impl IntoNodes for $ty {
-                fn into_nodes(self) -> Vec<Node> {
-                    vec![self.into_node()]
-                }
-            }
-        )+
-    };
-}
-
-impl_single_into_nodes!(
-    TextBlock,
-    HtmlBlock,
-    MarkdownBlock,
-    AlertBlock,
-    DisplayValueBlock,
-    DisplayImageBlock,
-    DisplayRichtextBlock,
-    DisplayKeyValueBlock,
-    FieldBuilder,
-    ActionBuilder,
-    FormBuilder,
-    TableBuilder,
-    Stat,
-    ChartBuilder,
-    ListBuilder,
-    LiveRegion,
-);
 
 /// Builds a `Vec<Node>` from any mix of [`IntoNode`] builders without `.into_node()` calls.
 #[macro_export]
@@ -93,13 +70,13 @@ macro_rules! form_children {
     };
 }
 
-/// Builds a `Vec<FieldBuilder>` from any mix of typed [`Field<K>`] or [`FieldBuilder`] items.
+/// Builds a `Vec<FieldBuilder>` from any mix of typed and untyped field builders.
 #[macro_export]
 macro_rules! fields {
     () => {
         ::std::vec::Vec::<$crate::dsl::FieldBuilder>::new()
     };
     ($($item:expr),+ $(,)?) => {
-        ::std::vec![$($crate::dsl::FieldBuilder::from($item)),+]
+        ::std::vec![$(<$crate::dsl::FieldBuilder>::from($item)),+]
     };
 }

@@ -219,7 +219,7 @@ pub trait Chrome: Send + Sync {
     fn header(&self, s: &S) -> Option<Node> {
         Some(s.flex(
             [s.user_menu(None)],
-            crate::dsl::FlexOpts::new().align("center"),
+            crate::dsl::FlexOpts::new().align(crate::dsl::Align::Center),
         ))
     }
 

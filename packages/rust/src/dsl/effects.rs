@@ -1,12 +1,29 @@
+//! Closed vocabulary of server effects returned by form/action handlers.
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+/// Severity of a `notify` toast or `haltModal` message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotifyLevel {
+    /// Neutral information.
+    Info,
+    /// Success (the `notify` default).
+    #[default]
+    Success,
+    /// Error (the `haltModal` default).
+    Error,
+    /// Warning.
+    Warning,
+}
 
 /// Closed vocabulary of server effects interpreted by `@tbtop/inertia-admin`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum Effect {
     #[serde(rename = "notify")]
-    Notify { message: String, level: String },
+    Notify { message: String, level: NotifyLevel },
     #[serde(rename = "redirect")]
     Redirect { href: String },
     #[serde(rename = "refreshTable")]
@@ -24,33 +41,37 @@ pub enum Effect {
     #[serde(rename = "setFormData")]
     SetFormData { data: Map<String, Value> },
     #[serde(rename = "haltModal")]
-    HaltModal { message: String, level: String },
+    HaltModal { message: String, level: NotifyLevel },
     #[serde(rename = "copyToClipboard")]
     CopyToClipboard { text: String },
 }
 
 /// Ordered list of effects returned by form/action handlers.
+#[must_use]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Effects(Vec<Effect>);
 
 impl Effects {
-    pub fn make() -> Self {
+    /// An empty effect list.
+    pub fn new() -> Self {
         Self::default()
     }
 
+    /// Success toast.
     pub fn notify(mut self, message: impl Into<String>) -> Self {
         self.0.push(Effect::Notify {
             message: message.into(),
-            level: "success".into(),
+            level: NotifyLevel::Success,
         });
         self
     }
 
-    pub fn notify_level(mut self, message: impl Into<String>, level: impl Into<String>) -> Self {
+    /// Toast with an explicit level.
+    pub fn notify_level(mut self, message: impl Into<String>, level: NotifyLevel) -> Self {
         self.0.push(Effect::Notify {
             message: message.into(),
-            level: level.into(),
+            level,
         });
         self
     }
@@ -93,7 +114,8 @@ impl Effects {
     pub fn set_form_data(mut self, data: impl Serialize) -> Self {
         let map = match serde_json::to_value(data) {
             Ok(Value::Object(m)) => m,
-            _ => Map::new(),
+            Ok(other) => panic!("set_form_data expects a JSON object, got {other}"),
+            Err(err) => panic!("set_form_data payload failed to serialize: {err}"),
         };
         self.0.push(Effect::SetFormData { data: map });
         self
@@ -102,19 +124,15 @@ impl Effects {
     pub fn halt_modal(mut self, message: impl Into<String>) -> Self {
         self.0.push(Effect::HaltModal {
             message: message.into(),
-            level: "error".into(),
+            level: NotifyLevel::Error,
         });
         self
     }
 
-    pub fn halt_modal_level(
-        mut self,
-        message: impl Into<String>,
-        level: impl Into<String>,
-    ) -> Self {
+    pub fn halt_modal_level(mut self, message: impl Into<String>, level: NotifyLevel) -> Self {
         self.0.push(Effect::HaltModal {
             message: message.into(),
-            level: level.into(),
+            level,
         });
         self
     }
@@ -132,6 +150,7 @@ impl Effects {
         self.0.is_empty()
     }
 
+    /// Serializes the effect list into its wire array.
     pub fn to_value(&self) -> Value {
         serde_json::to_value(self).expect("Effects serialization is infallible")
     }

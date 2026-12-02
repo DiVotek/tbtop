@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
-use tbtop_admin::{Clause, QueryDriver, QueryResult, TableQuery};
+use tbtop_admin::server::{Clause, QueryDriver, QueryResult, TableQuery};
 
 /// SQLite-backed store for the blog demo (`authors` + `posts`), also implementing [`QueryDriver`].
 #[derive(Clone)]

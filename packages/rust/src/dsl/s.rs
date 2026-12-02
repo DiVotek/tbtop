@@ -1,166 +1,47 @@
+//! `S`: the per-request authoring surface of the DSL.
+
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use serde_json::{Map, Value};
 
-use super::action::{ActionBuilder, ActionCtx, ExportAction};
+use super::action::{ActionBuilder, ActionCtx, export_action};
 use super::blocks::{
     AlertBlock, DisplayImageBlock, DisplayKeyValueBlock, DisplayRichtextBlock, DisplayValueBlock,
     HtmlBlock, MarkdownBlock, TextBlock,
 };
 use super::context::RenderContext;
 use super::effects::Effects;
-use super::fields::FieldBuilder;
-use super::form::{FormBuilder, FormChild, IntoFormChildren};
+use super::enums::{ChartType, MenuStyle, Need, TextVariant};
+use super::fields::{Dynamic, FieldBuilder, kind as fk};
+use super::form::{FormBuilder, IntoFormChildren};
 use super::layout::{self, FlexOpts, LayoutOpts, SectionOpts, TabSpec};
 use super::node::{ColumnsSpec, IntoNode, IntoNodes, Node};
 use super::table::TableBuilder;
-use super::typed_fields::{Field, kind as fk};
 use super::widgets::{ChartBuilder, ListBuilder, ListItem, LiveRegion, Stat};
 
-/// Per-request registry of named interactive builders so HTTP endpoints can
-/// resolve closures (`forms`, `tables`, `actions`, `stats`, `charts`, `fields`, `live_regions`)
-/// without serializing them onto the wire.
-#[derive(Clone, Default)]
-pub struct Registry {
-    pub forms: Arc<RwLock<HashMap<String, FormBuilder>>>,
-    pub tables: Arc<RwLock<HashMap<String, TableBuilder>>>,
-    pub actions: Arc<RwLock<HashMap<String, ActionBuilder>>>,
-    pub stats: Arc<RwLock<HashMap<String, Stat>>>,
-    pub charts: Arc<RwLock<HashMap<String, ChartBuilder>>>,
-    pub fields: Arc<RwLock<HashMap<String, FieldBuilder>>>,
-    pub live_regions: Arc<RwLock<HashMap<String, LiveRegion>>>,
-}
-
-impl std::fmt::Debug for Registry {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Registry")
-            .field("forms", &self.forms.read().map(|m| m.len()).unwrap_or(0))
-            .field("tables", &self.tables.read().map(|m| m.len()).unwrap_or(0))
-            .field(
-                "actions",
-                &self.actions.read().map(|m| m.len()).unwrap_or(0),
-            )
-            .finish()
-    }
-}
-
 /// The Tabletop DSL authoring surface (`S`), one instance per request.
-#[derive(Clone, Default)]
+///
+/// `S` only carries the [`RenderContext`] (user, locale, gates). Builders keep their
+/// server halves (handlers, queries) on the nodes they produce, and the endpoints find
+/// them by walking the built page ([`crate::dsl::PageRegistry::collect`]).
+#[derive(Debug, Clone, Default)]
 pub struct S {
-    pub registry: Registry,
+    /// The request's rendering and authorization context.
     pub ctx: RenderContext,
 }
 
-impl std::fmt::Debug for S {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("S")
-            .field("registry", &self.registry)
-            .finish()
-    }
-}
-
 impl S {
+    /// An authoring surface with a default context.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// An authoring surface for the given request context.
+    #[must_use]
     pub fn with_context(ctx: RenderContext) -> Self {
-        Self {
-            registry: Registry::default(),
-            ctx,
-        }
-    }
-
-    /// Registers a finalized [`FormBuilder`] in the per-request registry and returns it.
-    pub fn register_form(&self, form: FormBuilder) -> FormBuilder {
-        for child in &form.children {
-            match child {
-                FormChild::Field(f) => {
-                    self.registry
-                        .fields
-                        .write()
-                        .expect("fields lock")
-                        .insert(f.name.clone(), f.clone());
-                }
-                FormChild::LiveRegion(r) => {
-                    self.registry
-                        .live_regions
-                        .write()
-                        .expect("live_regions lock")
-                        .insert(r.name.clone(), r.clone());
-                }
-                FormChild::Action(a) => {
-                    self.registry
-                        .actions
-                        .write()
-                        .expect("actions lock")
-                        .insert(a.name.clone(), a.clone());
-                }
-                FormChild::Node(_) => {}
-            }
-        }
-        self.registry
-            .forms
-            .write()
-            .expect("forms lock")
-            .insert(form.name.clone(), form.clone());
-        form
-    }
-
-    /// Registers a finalized [`TableBuilder`] and its actions in the registry.
-    pub fn register_table(&self, table: TableBuilder) -> TableBuilder {
-        for a in table
-            .header_actions
-            .iter()
-            .chain(table.row_actions.iter())
-            .chain(table.bulk_actions.iter())
-        {
-            self.registry
-                .actions
-                .write()
-                .expect("actions lock")
-                .insert(a.name.clone(), a.clone());
-        }
-        self.registry
-            .tables
-            .write()
-            .expect("tables lock")
-            .insert(table.name.clone(), table.clone());
-        table
-    }
-
-    /// Registers an [`ActionBuilder`] in the registry (checking `authorize` against `ctx`).
-    pub fn register_action(&self, mut action: ActionBuilder) -> ActionBuilder {
-        if let Some((ref ability, ref args)) = action.ability
-            && !self.ctx.allows(ability, args)
-        {
-            action = action.when(false);
-        }
-        self.registry
-            .actions
-            .write()
-            .expect("actions lock")
-            .insert(action.name.clone(), action.clone());
-        action
-    }
-
-    pub fn register_stat(&self, stat: Stat) -> Stat {
-        self.registry
-            .stats
-            .write()
-            .expect("stats lock")
-            .insert(stat.label.clone(), stat.clone());
-        stat
-    }
-
-    pub fn register_chart(&self, chart: ChartBuilder) -> ChartBuilder {
-        self.registry
-            .charts
-            .write()
-            .expect("charts lock")
-            .insert(chart.name.clone(), chart.clone());
-        chart
+        Self { ctx }
     }
 
     // --- Layout & Chrome ---
@@ -210,36 +91,20 @@ impl S {
         layout::tabs(tabs, name)
     }
 
-    pub fn action_group(
-        &self,
-        label: impl Into<String>,
-        actions: impl IntoIterator<Item = ActionBuilder>,
-    ) -> Node {
-        let registered: Vec<ActionBuilder> = actions
-            .into_iter()
-            .map(|a| self.register_action(a))
-            .collect();
-        layout::action_group(label, registered, None)
+    pub fn action_group(&self, label: impl Into<String>, actions: impl IntoNodes) -> Node {
+        layout::action_group(label, actions, None)
     }
 
-    pub fn dropdown(
-        &self,
-        label: impl Into<String>,
-        actions: impl IntoIterator<Item = ActionBuilder>,
-    ) -> Node {
-        let registered: Vec<ActionBuilder> = actions
-            .into_iter()
-            .map(|a| self.register_action(a))
-            .collect();
-        layout::dropdown(label, registered)
+    pub fn dropdown(&self, label: impl Into<String>, actions: impl IntoNodes) -> Node {
+        layout::dropdown(label, actions)
     }
 
-    pub fn actions_row(&self, actions: impl IntoIterator<Item = ActionBuilder>) -> Node {
-        let registered: Vec<ActionBuilder> = actions
-            .into_iter()
-            .map(|a| self.register_action(a))
-            .collect();
-        layout::actions_row(registered, None)
+    pub fn actions_row(&self, actions: impl IntoNodes) -> Node {
+        layout::actions_row(actions)
+    }
+
+    pub fn actions_grid(&self, actions: impl IntoNodes) -> Node {
+        layout::actions_grid(actions)
     }
 
     pub fn nav_menu(&self) -> Node {
@@ -254,8 +119,8 @@ impl S {
         layout::logo()
     }
 
-    pub fn locale_switcher(&self, variant: Option<&str>) -> Node {
-        layout::locale_switcher(variant)
+    pub fn locale_switcher(&self, style: Option<MenuStyle>) -> Node {
+        layout::locale_switcher(style)
     }
 
     pub fn spacer(&self) -> Node {
@@ -317,73 +182,62 @@ impl S {
 
     /// Shorthand for `s.display_text(text).variant(TextVariant::Heading)`.
     pub fn heading(&self, text: impl Into<String>) -> TextBlock {
-        TextBlock::new(text).variant("heading")
+        TextBlock::new(text).variant(TextVariant::Heading)
     }
 
     // --- Interactive builders ---
 
     pub fn form(&self, name: impl Into<String>, children: impl IntoFormChildren) -> FormBuilder {
-        let mut f = FormBuilder::new(name, children);
-        f.registry = Some(self.registry.clone());
-        f
+        FormBuilder::new(name, children)
     }
 
+    /// A table whose actions are gated with this request's context.
     pub fn table(&self, name: impl Into<String>) -> TableBuilder {
         let mut t = TableBuilder::new(name);
-        t.registry = Some(self.registry.clone());
         t.ctx = Some(self.ctx.clone());
         t
     }
 
+    /// An action gated with this request's context.
     pub fn action(&self, name: impl Into<String>) -> ActionBuilder {
-        let mut a = ActionBuilder::new(name);
-        a.registry = Some(self.registry.clone());
-        a.ctx = Some(self.ctx.clone());
-        a
+        ActionBuilder::new(name).inherit_ctx(Some(&self.ctx))
     }
 
     pub fn export_action(&self, filename: impl Into<String>) -> ActionBuilder {
-        let mut a = ExportAction::make(filename);
-        a.registry = Some(self.registry.clone());
-        a.ctx = Some(self.ctx.clone());
-        a
+        export_action(filename).inherit_ctx(Some(&self.ctx))
     }
 
     pub fn stat(&self, label: impl Into<String>) -> Stat {
-        let mut st = Stat::new(label);
-        st.registry = Some(self.registry.clone());
-        st
+        Stat::new(label)
     }
 
     pub fn chart(
         &self,
         name: impl Into<String>,
-        chart_type: impl Into<String>,
+        chart_type: ChartType,
         opts: Map<String, Value>,
     ) -> ChartBuilder {
-        let mut c = ChartBuilder::new(name, chart_type, opts);
-        c.registry = Some(self.registry.clone());
-        c
+        ChartBuilder::new(name, chart_type, opts)
     }
 
     pub fn line_chart(&self, name: impl Into<String>) -> ChartBuilder {
-        self.chart(name, "line", Map::new())
+        self.chart(name, ChartType::Line, Map::new())
     }
 
     pub fn bar_chart(&self, name: impl Into<String>) -> ChartBuilder {
-        self.chart(name, "bar", Map::new())
+        self.chart(name, ChartType::Bar, Map::new())
     }
 
     pub fn area_chart(&self, name: impl Into<String>) -> ChartBuilder {
-        self.chart(name, "area", Map::new())
+        self.chart(name, ChartType::Area, Map::new())
     }
 
     pub fn pie_chart(&self, name: impl Into<String>) -> ChartBuilder {
-        self.chart(name, "pie", Map::new())
+        self.chart(name, ChartType::Pie, Map::new())
     }
 
     pub fn donut_chart(&self, name: impl Into<String>) -> ChartBuilder {
-        self.chart(name, "donut", Map::new())
+        self.chart(name, ChartType::Donut, Map::new())
     }
 
     pub fn list(&self, name: impl Into<String>) -> ListBuilder {
@@ -395,9 +249,7 @@ impl S {
     }
 
     pub fn live_region(&self, name: impl Into<String>) -> LiveRegion {
-        let mut lr = LiveRegion::new(name);
-        lr.registry = Some(self.registry.clone());
-        lr
+        LiveRegion::new(name)
     }
 
     // --- CRUD Modal Helpers ---
@@ -414,19 +266,16 @@ impl S {
             .action("editSave")
             .label("Save")
             .color("primary")
-            .handle(save_using, ["row", "form"]);
+            .handle(save_using, [Need::Row, Need::Form]);
         let cancel_btn = self
             .action("editCancel")
             .label("Cancel")
-            .handle(|_| Effects::make().close_modal(), Vec::<&str>::new());
+            .handle(|_| Effects::new().close_modal(), []);
         form.push_child(self.actions_row([save_btn, cancel_btn]));
-        let form = self.register_form(form);
-        self.register_action(
-            self.action("edit")
-                .label("Edit")
-                .modal(title, Some(form.into_node()), None)
-                .query(load_using, ["row"]),
-        )
+        self.action("edit")
+            .label("Edit")
+            .modal(title, Some(form.into_node()), None)
+            .query(load_using, [Need::Row])
     }
 
     /// Prebuilt modal create action (`CreateAction`).
@@ -439,18 +288,15 @@ impl S {
             .action("createStore")
             .label("Create")
             .color("primary")
-            .handle(store_using, ["form"]);
+            .handle(store_using, [Need::Form]);
         let cancel_btn = self
             .action("createCancel")
             .label("Cancel")
-            .handle(|_| Effects::make().close_modal(), Vec::<&str>::new());
+            .handle(|_| Effects::new().close_modal(), []);
         form.push_child(self.actions_row([store_btn, cancel_btn]));
-        let form = self.register_form(form);
-        self.register_action(self.action("create").label("Create").modal(
-            "Create record",
-            Some(form.into_node()),
-            None,
-        ))
+        self.action("create")
+            .label("Create")
+            .modal("Create record", Some(form.into_node()), None)
     }
 
     /// Prebuilt modal view action (`ViewAction`).
@@ -462,127 +308,154 @@ impl S {
         let close_btn = self
             .action("viewClose")
             .label("Close")
-            .handle(|_| Effects::make().close_modal(), Vec::<&str>::new());
+            .handle(|_| Effects::new().close_modal(), []);
         let body = self.stack([content, self.actions_row([close_btn])]);
-        self.register_action(
-            self.action("view")
-                .label("View")
-                .modal("View record", Some(body), None)
-                .query(load_using, ["row"]),
-        )
+        self.action("view")
+            .label("View")
+            .modal("View record", Some(body), None)
+            .query(load_using, [Need::Row])
     }
 
-    // --- All 26 wire field kinds (phantom-typed Field<K>) ---
+    // --- All 26 wire field kinds ---
 
-    pub fn text(&self, name: impl Into<String>) -> Field<fk::Text> {
-        Field::from_builder(FieldBuilder::new("text", name))
+    /// `text` field.
+    pub fn text(&self, name: impl Into<String>) -> FieldBuilder<fk::Text> {
+        FieldBuilder::new(name)
     }
 
-    pub fn textarea(&self, name: impl Into<String>) -> Field<fk::Textarea> {
-        Field::from_builder(FieldBuilder::new("textarea", name))
+    /// `textarea` field.
+    pub fn textarea(&self, name: impl Into<String>) -> FieldBuilder<fk::Textarea> {
+        FieldBuilder::new(name)
     }
 
-    pub fn password(&self, name: impl Into<String>) -> Field<fk::Password> {
-        Field::from_builder(FieldBuilder::new("password", name))
+    /// `password` field.
+    pub fn password(&self, name: impl Into<String>) -> FieldBuilder<fk::Password> {
+        FieldBuilder::new(name)
     }
 
-    pub fn otp(&self, name: impl Into<String>) -> Field<fk::Otp> {
-        Field::from_builder(FieldBuilder::new("otp", name))
+    /// `otp` field.
+    pub fn otp(&self, name: impl Into<String>) -> FieldBuilder<fk::Otp> {
+        FieldBuilder::new(name)
     }
 
-    pub fn number(&self, name: impl Into<String>) -> Field<fk::Number> {
-        Field::from_builder(FieldBuilder::new("number", name))
+    /// `number` field.
+    pub fn number(&self, name: impl Into<String>) -> FieldBuilder<fk::Number> {
+        FieldBuilder::new(name)
     }
 
-    pub fn date(&self, name: impl Into<String>) -> Field<fk::Date> {
-        Field::from_builder(FieldBuilder::new("date", name))
+    /// `date` field.
+    pub fn date(&self, name: impl Into<String>) -> FieldBuilder<fk::Date> {
+        FieldBuilder::new(name)
     }
 
-    pub fn datetime(&self, name: impl Into<String>) -> Field<fk::DateTime> {
-        Field::from_builder(FieldBuilder::new("datetime", name))
+    /// `datetime` field.
+    pub fn datetime(&self, name: impl Into<String>) -> FieldBuilder<fk::DateTime> {
+        FieldBuilder::new(name)
     }
 
-    pub fn time(&self, name: impl Into<String>) -> Field<fk::Time> {
-        Field::from_builder(FieldBuilder::new("time", name))
+    /// `time` field.
+    pub fn time(&self, name: impl Into<String>) -> FieldBuilder<fk::Time> {
+        FieldBuilder::new(name)
     }
 
-    pub fn daterange(&self, name: impl Into<String>) -> Field<fk::DateRange> {
-        Field::from_builder(FieldBuilder::new("daterange", name))
+    /// `daterange` field.
+    pub fn daterange(&self, name: impl Into<String>) -> FieldBuilder<fk::DateRange> {
+        FieldBuilder::new(name)
     }
 
-    pub fn boolean(&self, name: impl Into<String>) -> Field<fk::Boolean> {
-        Field::from_builder(FieldBuilder::new("boolean", name))
+    /// `boolean` field.
+    pub fn boolean(&self, name: impl Into<String>) -> FieldBuilder<fk::Boolean> {
+        FieldBuilder::new(name)
     }
 
-    pub fn checkbox(&self, name: impl Into<String>) -> Field<fk::Checkbox> {
-        Field::from_builder(FieldBuilder::new("checkbox", name))
+    /// `checkbox` field.
+    pub fn checkbox(&self, name: impl Into<String>) -> FieldBuilder<fk::Checkbox> {
+        FieldBuilder::new(name)
     }
 
-    pub fn checkboxlist(&self, name: impl Into<String>) -> Field<fk::CheckboxList> {
-        Field::from_builder(FieldBuilder::new("checkboxlist", name))
+    /// `checkboxlist` field.
+    pub fn checkboxlist(&self, name: impl Into<String>) -> FieldBuilder<fk::CheckboxList> {
+        FieldBuilder::new(name)
     }
 
-    pub fn radio(&self, name: impl Into<String>) -> Field<fk::Radio> {
-        Field::from_builder(FieldBuilder::new("radio", name))
+    /// `radio` field.
+    pub fn radio(&self, name: impl Into<String>) -> FieldBuilder<fk::Radio> {
+        FieldBuilder::new(name)
     }
 
-    pub fn togglebuttons(&self, name: impl Into<String>) -> Field<fk::ToggleButtons> {
-        Field::from_builder(FieldBuilder::new("togglebuttons", name))
+    /// `togglebuttons` field.
+    pub fn togglebuttons(&self, name: impl Into<String>) -> FieldBuilder<fk::ToggleButtons> {
+        FieldBuilder::new(name)
     }
 
-    pub fn slider(&self, name: impl Into<String>) -> Field<fk::Slider> {
-        Field::from_builder(FieldBuilder::new("slider", name))
+    /// `slider` field.
+    pub fn slider(&self, name: impl Into<String>) -> FieldBuilder<fk::Slider> {
+        FieldBuilder::new(name)
     }
 
-    pub fn select(&self, name: impl Into<String>) -> Field<fk::Select> {
-        Field::from_builder(FieldBuilder::new("select", name))
+    /// `select` field.
+    pub fn select(&self, name: impl Into<String>) -> FieldBuilder<fk::Select> {
+        FieldBuilder::new(name)
     }
 
-    pub fn tags(&self, name: impl Into<String>) -> Field<fk::Tags> {
-        Field::from_builder(FieldBuilder::new("tags", name))
+    /// `tags` field.
+    pub fn tags(&self, name: impl Into<String>) -> FieldBuilder<fk::Tags> {
+        FieldBuilder::new(name)
     }
 
-    pub fn colorpicker(&self, name: impl Into<String>) -> Field<fk::ColorPicker> {
-        Field::from_builder(FieldBuilder::new("colorpicker", name))
+    /// `colorpicker` field.
+    pub fn colorpicker(&self, name: impl Into<String>) -> FieldBuilder<fk::ColorPicker> {
+        FieldBuilder::new(name)
     }
 
-    pub fn keyvalue(&self, name: impl Into<String>) -> Field<fk::KeyValue> {
-        Field::from_builder(FieldBuilder::new("keyvalue", name))
+    /// `keyvalue` field.
+    pub fn keyvalue(&self, name: impl Into<String>) -> FieldBuilder<fk::KeyValue> {
+        FieldBuilder::new(name)
     }
 
-    pub fn slug(&self, name: impl Into<String>) -> Field<fk::Slug> {
-        Field::from_builder(FieldBuilder::new("slug", name))
+    /// `slug` field.
+    pub fn slug(&self, name: impl Into<String>) -> FieldBuilder<fk::Slug> {
+        FieldBuilder::new(name)
     }
 
-    pub fn upload(&self, name: impl Into<String>) -> Field<fk::Upload> {
-        Field::from_builder(FieldBuilder::new("upload", name))
+    /// `upload` field.
+    pub fn upload(&self, name: impl Into<String>) -> FieldBuilder<fk::Upload> {
+        FieldBuilder::new(name)
     }
 
-    pub fn media(&self, name: impl Into<String>) -> Field<fk::Media> {
-        Field::from_builder(FieldBuilder::new("media", name))
+    /// `media` field.
+    pub fn media(&self, name: impl Into<String>) -> FieldBuilder<fk::Media> {
+        FieldBuilder::new(name)
     }
 
-    pub fn relation(&self, name: impl Into<String>) -> Field<fk::Relation> {
-        Field::from_builder(FieldBuilder::new("relation", name))
+    /// `relation` field.
+    pub fn relation(&self, name: impl Into<String>) -> FieldBuilder<fk::Relation> {
+        FieldBuilder::new(name)
     }
 
-    pub fn repeater(&self, name: impl Into<String>) -> Field<fk::Repeater> {
-        Field::from_builder(FieldBuilder::new("repeater", name))
+    /// `repeater` field.
+    pub fn repeater(&self, name: impl Into<String>) -> FieldBuilder<fk::Repeater> {
+        FieldBuilder::new(name)
     }
 
-    pub fn richtext(&self, name: impl Into<String>) -> Field<fk::Richtext> {
-        Field::from_builder(FieldBuilder::new("richtext", name))
+    /// `richtext` field.
+    pub fn richtext(&self, name: impl Into<String>) -> FieldBuilder<fk::Richtext> {
+        FieldBuilder::new(name)
     }
 
-    pub fn in_filter(&self, name: impl Into<String>) -> Field<fk::InFilter> {
-        Field::from_builder(FieldBuilder::new("in", name))
+    /// `in` filter (filter bars only).
+    pub fn in_filter(&self, name: impl Into<String>) -> FieldBuilder<fk::InFilter> {
+        FieldBuilder::new(name)
     }
 
     /// Registers a custom field factory globally (mirror of PHP `S::register()`),
     /// paired with `defineFieldClient` / `registerBlock` on the React client.
+    ///
+    /// # Panics
+    /// When the process-wide factory table's lock is poisoned.
     pub fn register_field(
         kind: impl Into<String>,
-        factory: impl Fn(&str) -> FieldBuilder + Send + Sync + 'static,
+        factory: impl Fn(&str) -> FieldBuilder<Dynamic> + Send + Sync + 'static,
     ) {
         custom_field_registry()
             .write()
@@ -590,20 +463,23 @@ impl S {
             .insert(kind.into(), Arc::new(factory));
     }
 
-    /// Instantiates a custom field registered via [`S::register_field`], or falls back to
-    /// a generic [`FieldBuilder`] of the given wire `kind`.
+    /// Instantiates a custom field registered via [`S::register_field`], or an untyped
+    /// field of the given wire `kind`.
+    ///
+    /// # Panics
+    /// When the process-wide factory table's lock is poisoned.
     pub fn custom_field(&self, kind: impl Into<String>, name: impl Into<String>) -> FieldBuilder {
-        let kind_str = kind.into();
-        let name_str = name.into();
-        if let Some(factory) = custom_field_registry()
+        let kind = kind.into();
+        let name = name.into();
+        let factory = custom_field_registry()
             .read()
             .expect("custom field registry lock")
-            .get(&kind_str)
-            .cloned()
-        {
-            return factory(&name_str);
+            .get(&kind)
+            .cloned();
+        match factory {
+            Some(factory) => factory(&name),
+            None => FieldBuilder::custom(kind, name),
         }
-        FieldBuilder::new(kind_str, name_str)
     }
 
     /// Emits a custom block node for consumer-registered client blocks (`registerBlock`).
@@ -614,8 +490,8 @@ impl S {
 
 type CustomFieldFactory = Arc<dyn Fn(&str) -> FieldBuilder + Send + Sync>;
 
+/// Process-wide table of custom field factories (like PHP's static `S::register`).
 fn custom_field_registry() -> &'static RwLock<HashMap<String, CustomFieldFactory>> {
-    static REGISTRY: std::sync::OnceLock<RwLock<HashMap<String, CustomFieldFactory>>> =
-        std::sync::OnceLock::new();
+    static REGISTRY: OnceLock<RwLock<HashMap<String, CustomFieldFactory>>> = OnceLock::new();
     REGISTRY.get_or_init(|| RwLock::new(HashMap::new()))
 }

@@ -9,7 +9,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
-use crate::dsl::{Color, Effects, FormSubmitCtx, IntoNode, Node, Rule, S, SectionOpts};
+use crate::dsl::{
+    Color, Effects, FormSubmitCtx, IntoNode, Node, Rule, S, SectionOpts, TextVariant,
+};
 use crate::error::AdminError;
 use crate::server::Page;
 
@@ -88,7 +90,7 @@ impl Page for LoginPage {
                     s.actions_row(actions),
                 ),
             )
-            .guard_unsaved(false)
+            .unsaved_guard(false)
             .record(json!({ "email": "", "password": "", "remember": false }))
             .on_submit(move |ctx| handler(ctx));
 
@@ -162,7 +164,7 @@ impl Page for ForgotPasswordPage {
                     s.actions_row(actions),
                 ),
             )
-            .guard_unsaved(false)
+            .unsaved_guard(false)
             .record(json!({ "email": "" }))
             .on_submit(move |ctx| handler(ctx));
 
@@ -232,7 +234,7 @@ impl Page for ResetPasswordPage {
                         .submit()]),
                 ),
             )
-            .guard_unsaved(false)
+            .unsaved_guard(false)
             .record(json!({
                 "token": token,
                 "email": "",
@@ -289,13 +291,13 @@ impl Page for EmailVerificationPage {
                     .color(Color::Primary)
                     .submit()]),
             )
-            .guard_unsaved(false)
+            .unsaved_guard(false)
             .on_submit(move |ctx| handler(ctx));
 
         Ok(s.stack((
             s.heading("Verify your email address"),
             s.display_text("Please check your inbox for a verification link before continuing.")
-                .variant("muted"),
+                .variant(TextVariant::Muted),
             form,
         )))
     }
@@ -357,7 +359,7 @@ impl Page for TwoFactorChallengePage {
                         .submit()]),
                 ),
             )
-            .guard_unsaved(false)
+            .unsaved_guard(false)
             .record(json!({ "code": "", "recovery_code": "" }))
             .on_submit(move |ctx| handler(ctx));
 
@@ -464,7 +466,7 @@ impl Page for ProfilePage {
                             .submit()]),
                     ),
                 )
-                .guard_unsaved(false)
+                .unsaved_guard(false)
                 .record(json!({
                     "current_password": "",
                     "password": "",

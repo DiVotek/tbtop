@@ -1,106 +1,147 @@
+//! Tables (`table` nodes): columns, summaries, filter tabs, actions, and pagination.
+
+use std::future::Future;
 use std::sync::Arc;
 
-use futures::future::BoxFuture;
-use serde_json::{Map, Number, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::error::AdminError;
 
 use super::action::ActionBuilder;
 use super::blocks::{BadgeSpec, TextBlock};
+use super::callback::{Callback, from_async, from_sync};
 use super::context::RenderContext;
 use super::effects::Effects;
-use super::fields::{FieldBuilder, FieldOption};
-use super::node::{IntoNode, Node, collect_children, icon_value};
+use super::enums::{FiltersLayout, SortDir};
+use super::fields::{FieldBuilder, FieldOption, num_value};
+use super::node::{Embedded, Icon, IconPosition, IntoNode, Node, serialize_detached};
 use super::rules::{IntoRuleStrings, append_rules, to_constraints};
-use super::s::Registry;
+use super::walk::Interactive;
 
+/// Per-row value computed while rows are projected (record URLs, links). Synchronous:
+/// it runs for every row of every page.
 pub type RowFn = Arc<dyn Fn(&Map<String, Value>) -> Value + Send + Sync>;
-pub type InlineSaveFn =
-    Arc<dyn Fn(Value, Value) -> BoxFuture<'static, Result<Option<Effects>, String>> + Send + Sync>;
+/// Inline cell save: `(row id, new value)` -> optional effects.
+pub type InlineSaveFn = Callback<(Value, Value), Option<Effects>>;
+/// Custom summary over the current page's rows. Synchronous: it runs on loaded rows.
 pub type SummaryCustomFn = Arc<dyn Fn(&[Map<String, Value>]) -> Value + Send + Sync>;
-pub type TabQueryFn = Arc<dyn Fn(Value) -> Value + Send + Sync>;
-pub type TableQueryFn = Arc<dyn Fn() -> Value + Send + Sync>;
+
+/// Aggregate a column summary computes (`structure.schema.json` `summaries[].type`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SummaryKind {
+    /// Sum of the column.
+    Sum,
+    /// Average of the column.
+    Avg,
+    /// Smallest value.
+    Min,
+    /// Largest value.
+    Max,
+    /// Row count.
+    Count,
+    /// Computed by [`Summary::using`].
+    Custom,
+}
+
+impl SummaryKind {
+    /// The wire spelling.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Sum => "sum",
+            Self::Avg => "avg",
+            Self::Min => "min",
+            Self::Max => "max",
+            Self::Count => "count",
+            Self::Custom => "custom",
+        }
+    }
+}
 
 /// Column summary definition (`Summary::sum`, `avg`, `min`, `max`, `count`, `using`).
-#[derive(Clone)]
+#[must_use]
+#[derive(Clone, Serialize)]
 pub struct Summary {
-    pub kind: String,
+    /// The aggregate.
+    #[serde(rename = "type")]
+    pub kind: SummaryKind,
+    /// Label shown before the value.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Custom computation (`SummaryKind::Custom`).
+    #[serde(skip)]
     pub custom_fn: Option<SummaryCustomFn>,
 }
 
 impl std::fmt::Debug for Summary {
+    // `custom_fn` is a closure.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Summary")
             .field("kind", &self.kind)
             .field("label", &self.label)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
 impl Summary {
-    pub fn sum() -> Self {
+    const fn of(kind: SummaryKind) -> Self {
         Self {
-            kind: "sum".into(),
+            kind,
             label: None,
             custom_fn: None,
         }
     }
 
-    pub fn avg() -> Self {
-        Self {
-            kind: "avg".into(),
-            label: None,
-            custom_fn: None,
-        }
+    /// Sum of the column.
+    pub const fn sum() -> Self {
+        Self::of(SummaryKind::Sum)
     }
 
-    pub fn min() -> Self {
-        Self {
-            kind: "min".into(),
-            label: None,
-            custom_fn: None,
-        }
+    /// Average of the column.
+    pub const fn avg() -> Self {
+        Self::of(SummaryKind::Avg)
     }
 
-    pub fn max() -> Self {
-        Self {
-            kind: "max".into(),
-            label: None,
-            custom_fn: None,
-        }
+    /// Smallest value.
+    pub const fn min() -> Self {
+        Self::of(SummaryKind::Min)
     }
 
-    pub fn count() -> Self {
-        Self {
-            kind: "count".into(),
-            label: None,
-            custom_fn: None,
-        }
+    /// Largest value.
+    pub const fn max() -> Self {
+        Self::of(SummaryKind::Max)
     }
 
+    /// Row count.
+    pub const fn count() -> Self {
+        Self::of(SummaryKind::Count)
+    }
+
+    /// Custom computation over the page's rows.
     pub fn using(f: impl Fn(&[Map<String, Value>]) -> Value + Send + Sync + 'static) -> Self {
         Self {
-            kind: "custom".into(),
-            label: None,
             custom_fn: Some(Arc::new(f)),
+            ..Self::of(SummaryKind::Custom)
         }
     }
 
+    /// Label shown before the value.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
     }
 
+    /// Serializes the summary into its wire object.
+    #[must_use]
     pub fn to_value(&self) -> Value {
-        let mut m = Map::new();
-        m.insert("type".into(), Value::String(self.kind.clone()));
-        if let Some(ref l) = self.label {
-            m.insert("label".into(), Value::String(l.clone()));
-        }
-        Value::Object(m)
+        serde_json::to_value(self).expect("Summary serialization is infallible")
     }
 }
 
 /// Fluent builder for a table column.
+#[must_use]
 #[derive(Clone)]
 pub struct Column {
     pub name: String,
@@ -136,16 +177,22 @@ pub struct Column {
 }
 
 impl std::fmt::Debug for Column {
+    // `on_save_fn` and `link_fn` are closures; show the wire-facing state.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Column")
             .field("name", &self.name)
+            .field("label", &self.label)
             .field("kind", &self.kind)
-            .finish()
+            .field("summaries", &self.summaries)
+            .field("editable_as", &self.editable_as)
+            .field("editable_rules", &self.editable_rules)
+            .finish_non_exhaustive()
     }
 }
 
 impl Column {
-    pub fn make(name: impl Into<String>) -> Self {
+    /// A column reading the row attribute `name`.
+    pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
             label: None,
@@ -182,7 +229,7 @@ impl Column {
 
     /// Shorthand for a plain text column `{ name: label }`.
     pub fn text(name: impl Into<String>, label: impl Into<String>) -> Self {
-        Self::make(name).label(label).kind("text")
+        Self::new(name).label(label).kind("text")
     }
 
     pub fn label(mut self, label: impl Into<String>) -> Self {
@@ -363,19 +410,13 @@ impl Column {
     }
 
     pub fn options(mut self, items: impl IntoIterator<Item = FieldOption>) -> Self {
-        self.editable_options = Some(items.into_iter().map(FieldOption::to_value).collect());
+        self.editable_options = Some(items.into_iter().map(|o| o.to_value()).collect());
         self
     }
 
+    /// Step of an inline number input.
     pub fn step(mut self, step: f64) -> Self {
-        let num = if step.fract() == 0.0 {
-            Value::Number((step as i64).into())
-        } else {
-            Number::from_f64(step)
-                .map(Value::Number)
-                .unwrap_or(Value::Null)
-        };
-        self.editable_input.insert("step".into(), num);
+        self.editable_input.insert("step".into(), num_value(step));
         self
     }
 
@@ -385,30 +426,24 @@ impl Column {
         self
     }
 
+    /// Synchronous inline-save hook: `(row id, new value)` -> optional effects.
     pub fn on_save(
         mut self,
         f: impl Fn(Value, Value) -> Option<Effects> + Send + Sync + 'static,
     ) -> Self {
-        let f = Arc::new(f);
-        self.on_save_fn = Some(Arc::new(move |id, val| {
-            let f = Arc::clone(&f);
-            Box::pin(async move { Ok(f(id, val)) })
-        }));
+        self.on_save_fn = Some(from_sync(move |(id, val)| f(id, val)));
         self
     }
 
+    /// Async inline-save hook.
     pub fn on_save_async<Fut>(
         mut self,
         f: impl Fn(Value, Value) -> Fut + Send + Sync + 'static,
     ) -> Self
     where
-        Fut: std::future::Future<Output = Result<Option<Effects>, String>> + Send + 'static,
+        Fut: Future<Output = Result<Option<Effects>, AdminError>> + Send + 'static,
     {
-        let f = Arc::new(f);
-        self.on_save_fn = Some(Arc::new(move |id, val| {
-            let f = Arc::clone(&f);
-            Box::pin(async move { f(id, val).await })
-        }));
+        self.on_save_fn = Some(from_async(move |(id, val)| f(id, val)));
         self
     }
 
@@ -515,7 +550,7 @@ impl Column {
         if !self.summaries.is_empty() {
             m.insert(
                 "summaries".into(),
-                Value::Array(self.summaries.iter().map(Summary::to_value).collect()),
+                serde_json::to_value(&self.summaries).expect("Summary serialization is infallible"),
             );
         }
         if let Some(ref b) = self.badge_opts {
@@ -556,25 +591,21 @@ impl Column {
 }
 
 /// Filter tab on a [`TableBuilder`].
-#[derive(Clone)]
+#[must_use]
+#[derive(Debug, Clone)]
 pub struct Tab {
     pub name: String,
     pub label: Option<String>,
     pub show_count: bool,
-    pub icon: Option<(String, String)>,
+    pub icon: Option<Icon>,
     pub tooltip: Option<String>,
     pub description: Option<String>,
     pub filter_field: Option<(String, Value)>,
 }
 
-impl std::fmt::Debug for Tab {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Tab").field("name", &self.name).finish()
-    }
-}
-
 impl Tab {
-    pub fn make(name: impl Into<String>) -> Self {
+    /// A filter tab named `name`.
+    pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
             label: None,
@@ -592,7 +623,7 @@ impl Tab {
     }
 
     pub fn icon(mut self, name: impl Into<String>) -> Self {
-        self.icon = Some((name.into(), "left".into()));
+        self.icon = Some(Icon::new(name, IconPosition::Left));
         self
     }
 
@@ -625,8 +656,8 @@ impl Tab {
             Value::String(self.label.clone().unwrap_or_else(|| self.name.clone())),
         );
         m.insert("count".into(), Value::Bool(self.show_count));
-        if let Some((ref ic, ref pos)) = self.icon {
-            m.insert("icon".into(), icon_value(ic.clone(), pos));
+        if let Some(ref icon) = self.icon {
+            m.insert("icon".into(), icon.to_value());
         }
         if let Some(ref tt) = self.tooltip {
             m.insert("tooltip".into(), Value::String(tt.clone()));
@@ -639,6 +670,7 @@ impl Tab {
 }
 
 /// Fluent builder for a `table` node.
+#[must_use]
 #[derive(Clone)]
 pub struct TableBuilder {
     pub name: String,
@@ -656,18 +688,22 @@ pub struct TableBuilder {
     pagination_per_page: u64,
     pagination_options: Vec<u64>,
     pagination_simple: bool,
-    filters_in: Option<String>,
+    filters_in: Option<FiltersLayout>,
     included: bool,
-    pub(crate) registry: Option<Registry>,
     pub(crate) ctx: Option<RenderContext>,
 }
 
 impl std::fmt::Debug for TableBuilder {
+    // `record_url_fn` is a closure; show the wire-facing state.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TableBuilder")
             .field("name", &self.name)
-            .field("columns", &self.columns.len())
-            .finish()
+            .field("columns", &self.columns)
+            .field("filters", &self.filters)
+            .field("tabs", &self.tabs)
+            .field("opts", &self.opts)
+            .field("included", &self.included)
+            .finish_non_exhaustive()
     }
 }
 
@@ -691,7 +727,6 @@ impl TableBuilder {
             pagination_simple: false,
             filters_in: None,
             included: true,
-            registry: None,
             ctx: None,
         }
     }
@@ -734,8 +769,9 @@ impl TableBuilder {
         self
     }
 
-    pub fn filters_in(mut self, mode: &str) -> Self {
-        self.filters_in = Some(mode.into());
+    /// Where the filters render.
+    pub fn filters_in(mut self, layout: FiltersLayout) -> Self {
+        self.filters_in = Some(layout);
         self
     }
 
@@ -797,10 +833,11 @@ impl TableBuilder {
         self
     }
 
-    pub fn default_sort(mut self, field: impl Into<String>, dir: impl Into<String>) -> Self {
+    /// Sort applied when the request names none.
+    pub fn default_sort(mut self, field: impl Into<String>, dir: SortDir) -> Self {
         let mut s = Map::new();
         s.insert("field".into(), Value::String(field.into()));
-        s.insert("dir".into(), Value::String(dir.into()));
+        s.insert("dir".into(), dir.as_str().into());
         self.opts.insert("defaultSort".into(), Value::Object(s));
         self
     }
@@ -864,12 +901,13 @@ impl TableBuilder {
         self
     }
 
-    pub fn default_sort_spec(&self) -> Option<(String, String)> {
+    /// The [`TableBuilder::default_sort`] field and direction.
+    #[must_use]
+    pub fn default_sort_spec(&self) -> Option<(String, SortDir)> {
         let obj = self.opts.get("defaultSort")?.as_object()?;
-        Some((
-            obj.get("field")?.as_str()?.to_string(),
-            obj.get("dir")?.as_str()?.to_string(),
-        ))
+        let field = obj.get("field")?.as_str()?.to_string();
+        let dir = serde_json::from_value(obj.get("dir")?.clone()).ok()?;
+        Some((field, dir))
     }
 
     pub fn default_per_page(&self) -> u64 {
@@ -879,94 +917,43 @@ impl TableBuilder {
 
 impl IntoNode for TableBuilder {
     fn into_node(mut self) -> Node {
-        let filter_actions = |actions: Vec<ActionBuilder>,
-                              ctx: &Option<RenderContext>,
-                              reg: &Option<Registry>|
-         -> Vec<ActionBuilder> {
+        let ctx = self.ctx.clone();
+        let inherit = |actions: Vec<ActionBuilder>| -> Vec<Node> {
             actions
                 .into_iter()
-                .filter(|a| {
-                    if let (Some((ability, args)), Some(c)) = (&a.ability, ctx) {
-                        c.allows(ability, args)
-                    } else {
-                        true
-                    }
-                })
-                .map(|mut a| {
-                    if a.registry.is_none() {
-                        a.registry = reg.clone();
-                    }
-                    if a.ctx.is_none() {
-                        a.ctx = ctx.clone();
-                    }
-                    a
-                })
+                .map(|a| a.inherit_ctx(ctx.as_ref()).into_node())
                 .collect()
         };
+        let header = inherit(std::mem::take(&mut self.header_actions));
+        let row = inherit(std::mem::take(&mut self.row_actions));
+        let bulk = inherit(std::mem::take(&mut self.bulk_actions));
+        let snapshot = Interactive::Table(Box::new(self.clone()));
 
-        self.header_actions = filter_actions(self.header_actions, &self.ctx, &self.registry);
-        self.row_actions = filter_actions(self.row_actions, &self.ctx, &self.registry);
-        self.bulk_actions = filter_actions(self.bulk_actions, &self.ctx, &self.registry);
-
-        if self.included
-            && let Some(ref reg) = self.registry
-        {
-            for f in &self.filters {
-                reg.fields
-                    .write()
-                    .expect("fields lock")
-                    .insert(f.name.clone(), f.clone());
-            }
-            for a in self
-                .header_actions
-                .iter()
-                .chain(self.row_actions.iter())
-                .chain(self.bulk_actions.iter())
-            {
-                reg.actions
-                    .write()
-                    .expect("actions lock")
-                    .insert(a.name.clone(), a.clone());
-            }
-            reg.tables
-                .write()
-                .expect("tables lock")
-                .insert(self.name.clone(), self.clone());
-        }
-
+        let mut embedded = Embedded::default();
         let mut opts = self.opts;
-        if opts.contains_key("headerActions") {
-            let arr = collect_children(self.header_actions);
-            if arr.is_empty() {
-                opts.shift_remove("headerActions");
-            } else {
-                opts.insert("headerActions".into(), Value::Array(arr));
+        for (key, nodes) in [
+            ("headerActions", header),
+            ("rowActions", row),
+            ("bulkActions", bulk),
+        ] {
+            if !opts.contains_key(key) {
+                continue;
             }
-        }
-        if opts.contains_key("rowActions") {
-            let arr = collect_children(self.row_actions);
-            if arr.is_empty() {
-                opts.shift_remove("rowActions");
+            let list = embedded.values(nodes);
+            if list.is_empty() {
+                opts.shift_remove(key);
             } else {
-                opts.insert("rowActions".into(), Value::Array(arr));
-            }
-        }
-        if opts.contains_key("bulkActions") {
-            let arr = collect_children(self.bulk_actions);
-            if arr.is_empty() {
-                opts.shift_remove("bulkActions");
-            } else {
-                opts.insert("bulkActions".into(), Value::Array(arr));
+                opts.insert(key.into(), Value::Array(list));
             }
         }
         if !self.filters.is_empty() {
             opts.insert(
                 "filters".into(),
-                Value::Array(collect_children(self.filters)),
+                Value::Array(serialize_detached(self.filters)),
             );
         }
-        if let Some(mode) = self.filters_in {
-            opts.insert("filtersIn".into(), Value::String(mode));
+        if let Some(layout) = self.filters_in {
+            opts.insert("filtersIn".into(), layout.as_str().into());
         }
         if !self.tabs.is_empty() {
             opts.insert(
@@ -997,6 +984,9 @@ impl IntoNode for TableBuilder {
             "columns".into(),
             Value::Array(self.columns.iter().map(Column::to_value).collect()),
         );
-        Node::with_parts("table", opts, Some(self.name), Map::new()).when(self.included)
+        Node::with_parts("table", opts, Some(self.name), Map::new())
+            .when(self.included)
+            .with_interactive(snapshot)
+            .with_embedded(embedded)
     }
 }

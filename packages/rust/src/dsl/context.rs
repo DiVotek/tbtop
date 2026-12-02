@@ -58,6 +58,7 @@ impl Default for RenderContext {
 }
 
 impl std::fmt::Debug for RenderContext {
+    // Gate checks are closures; list the defined ability names instead.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RenderContext")
             .field("user", &self.user)
@@ -65,6 +66,14 @@ impl std::fmt::Debug for RenderContext {
             .field("content_locales", &self.content_locales)
             .field("unsaved_guard", &self.unsaved_guard)
             .field("params", &self.params)
+            .field(
+                "abilities",
+                &self
+                    .abilities
+                    .read()
+                    .map(|m| m.keys().cloned().collect::<Vec<_>>())
+                    .unwrap_or_default(),
+            )
             .finish()
     }
 }

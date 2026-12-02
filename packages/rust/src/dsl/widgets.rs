@@ -1,39 +1,54 @@
+//! Dashboard widgets (`stat`, `chart:*`, `list`) and form live regions.
+
 use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::cond::Cond;
-use super::fields::FieldBuilder;
-use super::node::{IntoNode, IntoNodes, Node, collect_children, icon_value};
-use super::s::Registry;
+use crate::error::AdminError;
 
-pub type StatValueFn =
-    Arc<dyn Fn(Map<String, Value>) -> Pin<Box<dyn Future<Output = Value> + Send>> + Send + Sync>;
-pub type ChartQueryFn =
-    Arc<dyn Fn(Map<String, Value>) -> Pin<Box<dyn Future<Output = Value> + Send>> + Send + Sync>;
+use super::callback::{Callback, from_async, from_sync};
+use super::cond::Cond;
+use super::enums::{ChartType, DeltaDirection, ListItemColor};
+use super::fields::FieldBuilder;
+use super::node::{Icon, IconPosition, IntoNode, IntoNodes, Node, serialize_detached};
+use super::walk::Interactive;
+
+/// Stat value endpoint: query params -> value.
+pub type StatValueFn = Callback<Map<String, Value>, Value>;
+/// Chart data endpoint: query params -> data.
+pub type ChartQueryFn = Callback<Map<String, Value>, Value>;
+/// Live region renderer: dependency values -> nodes. Synchronous because it also
+/// runs while the page renders.
 pub type LiveRegionRenderFn = Arc<dyn Fn(&Map<String, Value>) -> Vec<Node> + Send + Sync>;
 
 /// KPI tile (`stat`).
+#[must_use]
 #[derive(Clone)]
 pub struct Stat {
     pub label: String,
     static_value: Option<Value>,
     pub value_fn: Option<StatValueFn>,
-    delta: Option<(String, String)>,
+    delta: Option<(String, DeltaDirection)>,
     url: Option<String>,
-    icon: Option<(String, String)>,
+    icon: Option<Icon>,
     tooltip: Option<String>,
     params: Vec<FieldBuilder>,
     meta: Map<String, Value>,
     included: bool,
-    pub(crate) registry: Option<Registry>,
 }
 
 impl std::fmt::Debug for Stat {
+    // `value_fn` is a closure.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Stat").field("label", &self.label).finish()
+        f.debug_struct("Stat")
+            .field("label", &self.label)
+            .field("static_value", &self.static_value)
+            .field("delta", &self.delta)
+            .field("url", &self.url)
+            .field("included", &self.included)
+            .finish_non_exhaustive()
     }
 }
 
@@ -50,7 +65,6 @@ impl Stat {
             params: Vec::new(),
             meta: Map::new(),
             included: true,
-            registry: None,
         }
     }
 
@@ -59,36 +73,36 @@ impl Stat {
         self
     }
 
+    /// Synchronous value: rendered now (empty params) and re-run by the data endpoint.
     pub fn value_fn(
         mut self,
         f: impl Fn(&Map<String, Value>) -> Value + Send + Sync + 'static,
     ) -> Self {
         self.static_value = Some(f(&Map::new()));
-        self.value_fn = Some(Arc::new(move |params| {
-            let v = f(&params);
-            Box::pin(async move { v })
-        }));
+        self.value_fn = Some(from_sync(move |params: Map<String, Value>| f(&params)));
         self
     }
 
+    /// Async value, fetched by the client from the data endpoint.
     pub fn value_async<Fut>(
         mut self,
         f: impl Fn(Map<String, Value>) -> Fut + Send + Sync + 'static,
     ) -> Self
     where
-        Fut: Future<Output = Value> + Send + 'static,
+        Fut: Future<Output = Result<Value, AdminError>> + Send + 'static,
     {
-        self.value_fn = Some(Arc::new(move |params| Box::pin(f(params))));
+        self.value_fn = Some(from_async(f));
         self
     }
 
-    pub fn delta(mut self, text: impl Into<String>, direction: impl Into<String>) -> Self {
-        self.delta = Some((text.into(), direction.into()));
+    /// Trend text and direction.
+    pub fn delta(mut self, text: impl Into<String>, direction: DeltaDirection) -> Self {
+        self.delta = Some((text.into(), direction));
         self
     }
 
     pub fn icon(mut self, name: impl Into<String>) -> Self {
-        self.icon = Some((name.into(), "left".into()));
+        self.icon = Some(Icon::new(name, IconPosition::Left));
         self
     }
 
@@ -108,7 +122,7 @@ impl Stat {
     }
 
     pub fn hidden_if(mut self, cond: Cond) -> Self {
-        self.meta.insert("hiddenIf".into(), cond.to_value());
+        self.meta.insert("hiddenIf".into(), cond.into_value());
         self
     }
 
@@ -120,14 +134,7 @@ impl Stat {
 
 impl IntoNode for Stat {
     fn into_node(self) -> Node {
-        if self.included
-            && let Some(ref reg) = self.registry
-        {
-            reg.stats
-                .write()
-                .expect("stats lock")
-                .insert(self.label.clone(), self.clone());
-        }
+        let snapshot = Interactive::Stat(Box::new(self.clone()));
         let mut opts = Map::new();
         opts.insert("label".into(), Value::String(self.label.clone()));
         let computed = self.static_value.unwrap_or(Value::Null);
@@ -135,65 +142,69 @@ impl IntoNode for Stat {
         if let Some((text, dir)) = self.delta {
             let mut d = Map::new();
             d.insert("text".into(), Value::String(text));
-            d.insert("direction".into(), Value::String(dir));
+            d.insert("direction".into(), dir.as_str().into());
             opts.insert("delta".into(), Value::Object(d));
         }
         if let Some(u) = self.url {
             opts.insert("url".into(), Value::String(u));
         }
-        if let Some((ic, pos)) = self.icon {
-            opts.insert("icon".into(), icon_value(ic, &pos));
+        if let Some(icon) = self.icon {
+            opts.insert("icon".into(), icon.to_value());
         }
         if let Some(tt) = self.tooltip {
             opts.insert("tooltip".into(), Value::String(tt));
         }
         if !self.params.is_empty() {
-            opts.insert("params".into(), Value::Array(collect_children(self.params)));
+            opts.insert(
+                "params".into(),
+                Value::Array(serialize_detached(self.params)),
+            );
         }
         if self.value_fn.is_some() {
             opts.insert("source".into(), Value::String(self.label));
         }
-        Node::with_parts("stat", opts, None, self.meta).when(self.included)
+        Node::with_parts("stat", opts, None, self.meta)
+            .when(self.included)
+            .with_interactive(snapshot)
     }
 }
 
 /// Chart widget (`chart:line`, `chart:bar`, `chart:area`, `chart:pie`, `chart:donut`).
+#[must_use]
 #[derive(Clone)]
 pub struct ChartBuilder {
     pub name: String,
-    pub chart_type: String,
+    pub chart_type: ChartType,
     opts: Map<String, Value>,
     pub query_fn: Option<ChartQueryFn>,
     params: Vec<FieldBuilder>,
     meta: Map<String, Value>,
     included: bool,
-    pub(crate) registry: Option<Registry>,
 }
 
 impl std::fmt::Debug for ChartBuilder {
+    // `query_fn` is a closure.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ChartBuilder")
             .field("name", &self.name)
             .field("chart_type", &self.chart_type)
-            .finish()
+            .field("opts", &self.opts)
+            .field("included", &self.included)
+            .finish_non_exhaustive()
     }
 }
 
 impl ChartBuilder {
-    pub fn new(
-        name: impl Into<String>,
-        chart_type: impl Into<String>,
-        opts: Map<String, Value>,
-    ) -> Self {
+    /// A chart with initial options (`data`, `series`, `xKey`, ...).
+    pub fn new(name: impl Into<String>, chart_type: ChartType, opts: Map<String, Value>) -> Self {
         Self {
             name: name.into(),
-            chart_type: chart_type.into(),
+            chart_type,
             opts,
             query_fn: None,
             params: Vec::new(),
             meta: Map::new(),
             included: true,
-            registry: None,
         }
     }
 
@@ -235,25 +246,24 @@ impl ChartBuilder {
         }
     }
 
+    /// Synchronous data query for the data endpoint.
     pub fn query(
         mut self,
         f: impl Fn(&Map<String, Value>) -> Value + Send + Sync + 'static,
     ) -> Self {
-        self.query_fn = Some(Arc::new(move |params| {
-            let v = f(&params);
-            Box::pin(async move { v })
-        }));
+        self.query_fn = Some(from_sync(move |params: Map<String, Value>| f(&params)));
         self
     }
 
+    /// Async data query for the data endpoint.
     pub fn query_async<Fut>(
         mut self,
         f: impl Fn(Map<String, Value>) -> Fut + Send + Sync + 'static,
     ) -> Self
     where
-        Fut: Future<Output = Value> + Send + 'static,
+        Fut: Future<Output = Result<Value, AdminError>> + Send + 'static,
     {
-        self.query_fn = Some(Arc::new(move |params| Box::pin(f(params))));
+        self.query_fn = Some(from_async(f));
         self
     }
 
@@ -263,7 +273,7 @@ impl ChartBuilder {
     }
 
     pub fn hidden_if(mut self, cond: Cond) -> Self {
-        self.meta.insert("hiddenIf".into(), cond.to_value());
+        self.meta.insert("hiddenIf".into(), cond.into_value());
         self
     }
 
@@ -275,22 +285,18 @@ impl ChartBuilder {
 
 impl IntoNode for ChartBuilder {
     fn into_node(self) -> Node {
-        if self.included
-            && let Some(ref reg) = self.registry
-        {
-            reg.charts
-                .write()
-                .expect("charts lock")
-                .insert(self.name.clone(), self.clone());
-        }
+        let snapshot = Interactive::Chart(Box::new(self.clone()));
         let mut opts = self.opts;
         if self.query_fn.is_some() {
             opts.insert("source".into(), Value::String(self.name.clone()));
         }
         if !self.params.is_empty() {
-            opts.insert("params".into(), Value::Array(collect_children(self.params)));
+            opts.insert(
+                "params".into(),
+                Value::Array(serialize_detached(self.params)),
+            );
         }
-        opts.insert("type".into(), Value::String(self.chart_type.clone()));
+        opts.insert("type".into(), self.chart_type.as_str().into());
         Node::with_parts(
             format!("chart:{}", self.chart_type),
             opts,
@@ -298,48 +304,65 @@ impl IntoNode for ChartBuilder {
             self.meta,
         )
         .when(self.included)
+        .with_interactive(snapshot)
     }
 }
 
 /// One row in a [`ListBuilder`].
-#[derive(Debug, Clone)]
+#[must_use]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ListItem {
-    map: Map<String, Value>,
+    title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    meta: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    color: Option<ListItemColor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    new_tab: Option<bool>,
 }
 
 impl ListItem {
+    /// A row titled `title`.
     pub fn new(title: impl Into<String>) -> Self {
-        let mut map = Map::new();
-        map.insert("title".into(), Value::String(title.into()));
-        Self { map }
+        Self {
+            title: title.into(),
+            meta: None,
+            color: None,
+            url: None,
+            new_tab: None,
+        }
     }
 
+    /// Secondary text.
     pub fn meta(mut self, text: impl Into<String>) -> Self {
-        self.map.insert("meta".into(), Value::String(text.into()));
+        self.meta = Some(text.into());
         self
     }
 
-    pub fn color(mut self, color: impl Into<String>) -> Self {
-        self.map.insert("color".into(), Value::String(color.into()));
+    /// Accent color.
+    pub fn color(mut self, color: ListItemColor) -> Self {
+        self.color = Some(color);
         self
     }
 
+    /// Link target.
     pub fn url(mut self, url: impl Into<String>) -> Self {
-        self.map.insert("url".into(), Value::String(url.into()));
+        self.url = Some(url.into());
         self
     }
 
+    /// Opens the link in a new tab.
     pub fn open_url_in_new_tab(mut self) -> Self {
-        self.map.insert("newTab".into(), Value::Bool(true));
+        self.new_tab = Some(true);
         self
-    }
-
-    pub fn to_value(self) -> Value {
-        Value::Object(self.map)
     }
 }
 
 /// List widget (`list`).
+#[must_use]
 #[derive(Debug, Clone)]
 pub struct ListBuilder {
     pub name: String,
@@ -372,28 +395,30 @@ impl IntoNode for ListBuilder {
         let mut opts = Map::new();
         opts.insert(
             "items".into(),
-            Value::Array(self.items.into_iter().map(ListItem::to_value).collect()),
+            serde_json::to_value(self.items).expect("ListItem serialization is infallible"),
         );
         Node::with_parts("list", opts, Some(self.name), Map::new()).when(self.included)
     }
 }
 
 /// Server-rendered live region inside a form (`liveRegion`).
+#[must_use]
 #[derive(Clone)]
 pub struct LiveRegion {
     pub name: String,
     pub depends_on: Vec<String>,
     pub render_fn: Option<LiveRegionRenderFn>,
     included: bool,
-    pub(crate) registry: Option<Registry>,
 }
 
 impl std::fmt::Debug for LiveRegion {
+    // `render_fn` is a closure.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LiveRegion")
             .field("name", &self.name)
             .field("depends_on", &self.depends_on)
-            .finish()
+            .field("included", &self.included)
+            .finish_non_exhaustive()
     }
 }
 
@@ -404,7 +429,6 @@ impl LiveRegion {
             depends_on: Vec::new(),
             render_fn: None,
             included: true,
-            registry: None,
         }
     }
 
@@ -426,27 +450,17 @@ impl LiveRegion {
         self
     }
 
+    /// Renders the region for the given dependency values.
+    #[must_use]
     pub fn render_nodes(&self, deps: &Map<String, Value>) -> Vec<Value> {
         let Some(ref f) = self.render_fn else {
             return Vec::new();
         };
-        f(deps)
-            .into_iter()
-            .filter(Node::is_included)
-            .map(|n| n.to_value())
-            .collect()
+        serialize_detached(f(deps))
     }
 
-    pub fn materialize_with_record(self, record: &Map<String, Value>) -> Node {
-        if self.included
-            && let Some(ref reg) = self.registry
-        {
-            reg.live_regions
-                .write()
-                .expect("live_regions lock")
-                .insert(self.name.clone(), self.clone());
-        }
-        let lr_snapshot = self.clone();
+    pub(crate) fn materialize_with_record(self, record: &Map<String, Value>) -> Node {
+        let snapshot = Interactive::LiveRegion(Box::new(self.clone()));
         let mut render_deps = Map::new();
         let mut initial_deps_wire = Map::new();
         for dep in &self.depends_on {
@@ -468,12 +482,9 @@ impl LiveRegion {
         );
         opts.insert("initialDeps".into(), Value::Object(initial_deps_wire));
         opts.insert("initial".into(), Value::Array(initial));
-        let mut node =
-            Node::with_parts("liveRegion", opts, Some(self.name), Map::new()).when(self.included);
-        if node.is_included() {
-            node.attached_live_regions.push(lr_snapshot);
-        }
-        node
+        Node::with_parts("liveRegion", opts, Some(self.name), Map::new())
+            .when(self.included)
+            .with_interactive(snapshot)
     }
 }
 

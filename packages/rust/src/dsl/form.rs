@@ -1,7 +1,7 @@
-use std::future::Future;
-use std::sync::Arc;
+//! Forms (`form` nodes): children, record, submit handler, and rule collection.
 
-use futures::future::BoxFuture;
+use std::future::Future;
+
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -13,12 +13,13 @@ use super::blocks::{
     AlertBlock, DisplayImageBlock, DisplayKeyValueBlock, DisplayRichtextBlock, DisplayValueBlock,
     HtmlBlock, MarkdownBlock, TextBlock,
 };
+use super::callback::{Callback, from_async, from_sync};
 use super::context::AuthUser;
 use super::effects::Effects;
 use super::fields::FieldBuilder;
-use super::node::{IntoNode, Node};
-use super::s::Registry;
+use super::node::{Embedded, IntoNode, Node};
 use super::table::TableBuilder;
+use super::walk::{self, Interactive};
 use super::widgets::{ChartBuilder, ListBuilder, LiveRegion, Stat};
 
 /// Payload passed to form submit handlers.
@@ -35,21 +36,27 @@ impl FormSubmitCtx {
     }
 }
 
-pub type FormSubmitFn =
-    Arc<dyn Fn(FormSubmitCtx) -> BoxFuture<'static, Result<Effects, AdminError>> + Send + Sync>;
+/// Form submit handler.
+pub type FormSubmitFn = Callback<FormSubmitCtx, Effects>;
 
 /// Any child inside a [`FormBuilder`], preserving field rules, disabledRanges, and live regions.
-#[derive(Clone)]
+///
+/// Build it with `.into()` / [`IntoFormChildren`] rather than naming variants.
+#[derive(Debug, Clone)]
 pub enum FormChild {
-    Field(FieldBuilder),
+    /// A field (materialized against the form record); boxed, it is the largest child.
+    Field(Box<FieldBuilder>),
+    /// A live region (rendered against the form record).
     LiveRegion(LiveRegion),
-    Action(ActionBuilder),
+    /// An action button (boxed for the same reason).
+    Action(Box<ActionBuilder>),
+    /// Any other node (layout containers may hold fields).
     Node(Node),
 }
 
-impl From<FieldBuilder> for FormChild {
-    fn from(f: FieldBuilder) -> Self {
-        Self::Field(f)
+impl<K> From<FieldBuilder<K>> for FormChild {
+    fn from(f: FieldBuilder<K>) -> Self {
+        Self::Field(Box::new(f.erase()))
     }
 }
 
@@ -61,7 +68,7 @@ impl From<LiveRegion> for FormChild {
 
 impl From<ActionBuilder> for FormChild {
     fn from(a: ActionBuilder) -> Self {
-        Self::Action(a)
+        Self::Action(Box::new(a))
     }
 }
 
@@ -101,6 +108,7 @@ impl_form_child_from_node_builder!(
 /// Converts a single child, array, `Vec`, or heterogeneous tuple of `impl Into<FormChild>`
 /// into `Vec<FormChild>`, removing `FormChild::Field(...)` / `FormChild::Node(...)` boilerplate.
 pub trait IntoFormChildren {
+    /// Converts into form children.
     fn into_form_children(self) -> Vec<FormChild>;
 }
 
@@ -134,9 +142,14 @@ macro_rules! impl_single_form_child {
     };
 }
 
+impl<K> IntoFormChildren for FieldBuilder<K> {
+    fn into_form_children(self) -> Vec<FormChild> {
+        vec![self.into()]
+    }
+}
+
 impl_single_form_child!(
     FormChild,
-    FieldBuilder,
     LiveRegion,
     ActionBuilder,
     Node,
@@ -182,27 +195,37 @@ impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6,
 impl_into_form_children_tuples!(T0: 0, T1: 1, T2: 2, T3: 3, T4: 4, T5: 5, T6: 6, T7: 7, T8: 8, T9: 9, T10: 10, T11: 11, T12: 12, T13: 13, T14: 14, T15: 15);
 
 /// Fluent builder for a `form` node.
+#[must_use]
 #[derive(Clone)]
 pub struct FormBuilder {
+    /// Form name (endpoint key).
     pub name: String,
+    /// Children in document order.
     pub children: Vec<FormChild>,
+    /// Initial values.
     pub record: Map<String, Value>,
+    /// Submit handler.
     pub submit_handler: Option<FormSubmitFn>,
+    /// Unsaved-changes guard override.
     pub unsaved_guard: Option<bool>,
     included: bool,
-    pub(crate) registry: Option<Registry>,
 }
 
 impl std::fmt::Debug for FormBuilder {
+    // The submit handler is a closure; show the rest.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("FormBuilder")
             .field("name", &self.name)
-            .field("children_len", &self.children.len())
-            .finish()
+            .field("children", &self.children)
+            .field("record", &self.record)
+            .field("unsaved_guard", &self.unsaved_guard)
+            .field("included", &self.included)
+            .finish_non_exhaustive()
     }
 }
 
 impl FormBuilder {
+    /// A form named `name` with the given children.
     pub fn new(name: impl Into<String>, children: impl IntoFormChildren) -> Self {
         Self {
             name: name.into(),
@@ -211,41 +234,43 @@ impl FormBuilder {
             submit_handler: None,
             unsaved_guard: None,
             included: true,
-            registry: None,
         }
     }
 
-    /// Appends another child (field, live region, action, or layout/display node) to the form.
-    pub fn add(mut self, child: impl Into<FormChild>) -> Self {
+    /// Appends a child (field, live region, action, or layout/display node).
+    pub fn child(mut self, child: impl Into<FormChild>) -> Self {
         self.children.push(child.into());
         self
     }
 
-    /// Sets initial form values from any `serde::Serialize` struct, `Map<String, Value>`, or `json!({...})`.
+    /// Appends a child in place.
+    pub fn push_child(&mut self, child: impl Into<FormChild>) {
+        self.children.push(child.into());
+    }
+
+    /// Sets initial values from any `serde::Serialize` struct, `Map<String, Value>`, or `json!({...})`.
+    ///
+    /// # Panics
+    /// When `record` does not serialize to a JSON object.
     pub fn record(mut self, record: impl Serialize) -> Self {
-        if let Ok(Value::Object(map)) = serde_json::to_value(record) {
-            self.record = map;
-        }
+        self.record = match serde_json::to_value(record) {
+            Ok(Value::Object(map)) => map,
+            Ok(other) => panic!("form record must be a JSON object, got {other}"),
+            Err(err) => panic!("form record failed to serialize: {err}"),
+        };
         self
     }
 
-    /// Backwards-compatible alias for [`FormBuilder::record`].
-    pub fn record_json(self, value: Value) -> Self {
-        self.record(value)
-    }
-
+    /// Synchronous submit handler.
     pub fn on_submit(
-        self,
+        mut self,
         handler: impl Fn(FormSubmitCtx) -> Effects + Send + Sync + 'static,
     ) -> Self {
-        let f = Arc::new(handler);
-        self.on_submit_async(move |ctx| {
-            let f = Arc::clone(&f);
-            async move { Ok(f(ctx)) }
-        })
+        self.submit_handler = Some(from_sync(handler));
+        self
     }
 
-    /// Async form submit handler (no `Box::pin` required).
+    /// Async submit handler.
     pub fn on_submit_async<Fut>(
         mut self,
         handler: impl Fn(FormSubmitCtx) -> Fut + Send + Sync + 'static,
@@ -253,77 +278,73 @@ impl FormBuilder {
     where
         Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
     {
-        let h = Arc::new(handler);
-        self.submit_handler = Some(Arc::new(move |ctx| {
-            let h = Arc::clone(&h);
-            Box::pin(async move { h(ctx).await })
-        }));
+        self.submit_handler = Some(from_async(handler));
         self
     }
 
+    /// Turns the unsaved-changes guard on or off for this form.
     pub fn unsaved_guard(mut self, enabled: bool) -> Self {
         self.unsaved_guard = Some(enabled);
         self
     }
 
-    pub fn push_child(&mut self, child: impl Into<FormChild>) {
-        self.children.push(child.into());
-    }
-
+    /// Conditional existence: when `false`, the parent drops this form.
     pub fn when(mut self, cond: bool) -> Self {
         self.included = cond;
         self
     }
 
-    pub fn guard_unsaved(mut self, enabled: bool) -> Self {
-        self.unsaved_guard = Some(enabled);
-        self
-    }
-
-    /// Iterates all fields in this form, including fields nested inside `section`/`grid`/`stack`/`row`/`tabs`.
+    /// All fields of this form, including those nested in layout containers
+    /// (not repeater item fields: see [`FieldBuilder::nested_fields`]).
+    #[must_use]
     pub fn all_fields(&self) -> Vec<&FieldBuilder> {
         let mut out = Vec::new();
         for child in &self.children {
             match child {
-                FormChild::Field(f) => out.push(f),
-                FormChild::Node(n) => {
-                    for f in &n.attached_fields {
-                        out.push(f);
+                FormChild::Field(f) => out.push(f.as_ref()),
+                FormChild::Node(n) => walk::form_members(n, &mut |member| {
+                    if let Interactive::Field(f) = member {
+                        out.push(f.as_ref());
                     }
-                }
-                _ => {}
+                }),
+                FormChild::LiveRegion(_) | FormChild::Action(_) => {}
             }
         }
         out
     }
 
-    /// Iterates all live regions in this form, including those nested inside layout containers.
+    /// All live regions of this form, including those nested in layout containers.
+    #[must_use]
     pub fn all_live_regions(&self) -> Vec<&LiveRegion> {
         let mut out = Vec::new();
         for child in &self.children {
             match child {
                 FormChild::LiveRegion(r) => out.push(r),
-                FormChild::Node(n) => {
-                    for r in &n.attached_live_regions {
-                        out.push(r);
+                FormChild::Node(n) => walk::form_members(n, &mut |member| {
+                    if let Interactive::LiveRegion(r) = member {
+                        out.push(r.as_ref());
                     }
-                }
-                _ => {}
+                }),
+                FormChild::Field(_) | FormChild::Action(_) => {}
             }
         }
         out
     }
 
-    /// Collects all validation rules across fields in this form (including nested layout containers and repeaters).
+    /// Validation rules keyed by field path (repeater items as `name.*.field`).
+    #[must_use]
     pub fn collect_rules(&self) -> Map<String, Value> {
-        let mut rules = Map::new();
-        for field in self.all_fields() {
-            collect_field_rules("", field, &mut rules);
-        }
-        rules
+        self.field_rule_entries()
+            .into_iter()
+            .map(|(path, rules)| {
+                let list = rules.into_iter().map(Value::String).collect();
+                (path, Value::Array(list))
+            })
+            .collect()
     }
 
-    /// Collects validation rules as a `Vec<(field_path, Vec<rule_string>)>`.
+    /// Validation rules as `(field_path, rules)` pairs in document order.
+    #[must_use]
     pub fn field_rule_entries(&self) -> Vec<(String, Vec<String>)> {
         let mut out = Vec::new();
         for field in self.all_fields() {
@@ -332,51 +353,21 @@ impl FormBuilder {
         out
     }
 
-    /// Finds a field builder by name (including inside nested layout containers and repeaters).
+    /// Finds a field by name (including nested layout containers and repeater items).
+    #[must_use]
     pub fn find_field(&self, name: &str) -> Option<&FieldBuilder> {
-        for f in self.all_fields() {
-            if f.name == name {
+        self.all_fields().into_iter().find_map(|f| {
+            if f.name() == name {
                 return Some(f);
             }
-            for nested in &f.nested_fields {
-                if nested.name == name {
-                    return Some(nested);
-                }
-            }
-        }
-        None
+            f.nested_fields.iter().find(|nested| nested.name() == name)
+        })
     }
 
-    /// Finds a live region by name inside this form (including inside nested layout containers).
+    /// Finds a live region by name (including nested layout containers).
+    #[must_use]
     pub fn find_live_region(&self, name: &str) -> Option<&LiveRegion> {
         self.all_live_regions().into_iter().find(|r| r.name == name)
-    }
-}
-
-fn collect_field_rules(prefix: &str, field: &FieldBuilder, out: &mut Map<String, Value>) {
-    let path = if prefix.is_empty() {
-        field.name.clone()
-    } else {
-        format!("{prefix}.{}", field.name)
-    };
-    if !field.field_rules().is_empty() {
-        out.insert(
-            path.clone(),
-            Value::Array(
-                field
-                    .field_rules()
-                    .iter()
-                    .cloned()
-                    .map(Value::String)
-                    .collect(),
-            ),
-        );
-    }
-    if field.kind == "repeater" {
-        let item_prefix = format!("{path}.*");
-        for nested in &field.nested_fields {
-            collect_field_rules(&item_prefix, nested, out);
-        }
     }
 }
 
@@ -386,14 +377,14 @@ fn collect_field_rule_entries(
     out: &mut Vec<(String, Vec<String>)>,
 ) {
     let path = if prefix.is_empty() {
-        field.name.clone()
+        field.name().to_string()
     } else {
-        format!("{prefix}.{}", field.name)
+        format!("{prefix}.{}", field.name())
     };
     if !field.field_rules().is_empty() {
         out.push((path.clone(), field.field_rules().to_vec()));
     }
-    if field.kind == "repeater" {
+    if field.kind() == "repeater" {
         let item_prefix = format!("{path}.*");
         for nested in &field.nested_fields {
             collect_field_rule_entries(&item_prefix, nested, out);
@@ -403,35 +394,9 @@ fn collect_field_rule_entries(
 
 impl IntoNode for FormBuilder {
     fn into_node(self) -> Node {
-        if self.included
-            && let Some(ref reg) = self.registry
-        {
-            for f in self.all_fields() {
-                reg.fields
-                    .write()
-                    .expect("fields lock")
-                    .insert(f.name.clone(), f.clone());
-                for nested in &f.nested_fields {
-                    reg.fields
-                        .write()
-                        .expect("fields lock")
-                        .insert(nested.name.clone(), nested.clone());
-                }
-            }
-            for r in self.all_live_regions() {
-                reg.live_regions
-                    .write()
-                    .expect("live_regions lock")
-                    .insert(r.name.clone(), r.clone());
-            }
-            reg.forms
-                .write()
-                .expect("forms lock")
-                .insert(self.name.clone(), self.clone());
-        }
-        let mut opts = Map::new();
-        opts.insert("name".into(), Value::String(self.name.clone()));
-        let mut serialized_children = Vec::with_capacity(self.children.len());
+        let snapshot = Interactive::Form(Box::new(self.clone()));
+        let mut embedded = Embedded::default();
+        let mut children = Vec::with_capacity(self.children.len());
         for child in self.children {
             let node = match child {
                 FormChild::Field(f) => f.materialize_with_record(&self.record),
@@ -439,14 +404,17 @@ impl IntoNode for FormBuilder {
                 FormChild::Action(a) => a.into_node(),
                 FormChild::Node(n) => n,
             };
-            if node.is_included() {
-                serialized_children.push(node.to_value());
-            }
+            children.extend(embedded.one(node));
         }
-        opts.insert("children".into(), Value::Array(serialized_children));
+        let mut opts = Map::new();
+        opts.insert("name".into(), Value::String(self.name.clone()));
+        opts.insert("children".into(), Value::Array(children));
         if let Some(guard) = self.unsaved_guard {
             opts.insert("unsavedGuard".into(), Value::Bool(guard));
         }
-        Node::with_parts("form", opts, Some(self.name), Map::new()).when(self.included)
+        Node::with_parts("form", opts, Some(self.name), Map::new())
+            .when(self.included)
+            .with_interactive(snapshot)
+            .with_embedded(embedded)
     }
 }

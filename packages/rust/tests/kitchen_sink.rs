@@ -1,11 +1,7 @@
 use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
-use tbtop_admin::{
-    BadgeSpec, Breakpoints, Column, Cond, DisabledRange, Effects, Embed, FieldOption, FlexOpts,
-    FormChild, IconMapSpec, IntoNode, LayoutOpts, ListItem, Node, RenderContext, Rule, S,
-    SectionOpts, Summary, Tab, TabSpec, fields,
-};
+use tbtop_admin::prelude::*;
 
 fn contracts_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -39,10 +35,10 @@ fn build_kitchen_sink() -> Node {
 
     s.stack([
         s.display_text("Kitchen sink")
-            .variant("heading")
+            .variant(TextVariant::Heading)
             .into_node(),
         s.display_text("Every node kind the PHP DSL can emit.")
-            .variant("muted")
+            .variant(TextVariant::Muted)
             .into_node(),
         s.display_divider(),
         s.section(
@@ -51,7 +47,7 @@ fn build_kitchen_sink() -> Node {
                 .description("Read-only render blocks for detail/show pages.")
                 .icon("monitor")
                 .collapsible(true)
-                .columns(2u32),
+                .columns(2),
             [
                 s.display_value("active")
                     .badge([("active", BadgeSpec::new("Active", "success"))])
@@ -113,11 +109,11 @@ fn build_kitchen_sink() -> Node {
             [
                 s.stat("Revenue")
                     .value(42)
-                    .delta("+8%", "up")
+                    .delta("+8%", DeltaDirection::Up)
                     .icon("dollar-sign")
                     .tooltip("Monthly revenue")
                     .url("/admin/orders")
-                    .hidden_if(Cond::eq("period", "all"))
+                    .hidden_if(Cond::equals("period", "all"))
                     .into_node(),
                 s.stat("Signups")
                     .value_fn(|_| json!(7))
@@ -129,12 +125,13 @@ fn build_kitchen_sink() -> Node {
                         ])
                         .default_value("7d")])
                     .into_node(),
-                s.chart("byMonth", "line", by_month_opts).into_node(),
-                s.chart("byStatus", "donut", by_status_opts)
-                    .query(|_| json!([]))
-                    .hidden_if(Cond::neq("view", "status"))
+                s.chart("byMonth", ChartType::Line, by_month_opts)
                     .into_node(),
-                s.chart("byInterval", "bar", by_interval_opts)
+                s.chart("byStatus", ChartType::Donut, by_status_opts)
+                    .query(|_| json!([]))
+                    .hidden_if(Cond::not_equals("view", "status"))
+                    .into_node(),
+                s.chart("byInterval", ChartType::Bar, by_interval_opts)
                     .query(|_| json!([]))
                     .params(fields![
                         s.select("interval")
@@ -165,34 +162,37 @@ fn build_kitchen_sink() -> Node {
                         .meta("2h")
                         .url("/admin/pages/1")
                         .open_url_in_new_tab(),
-                    s.list_item("About").color("success").url("/admin/pages/2"),
+                    s.list_item("About")
+                        .color(ListItemColor::Success)
+                        .url("/admin/pages/2"),
                 ])
                 .into_node()],
         ),
         s.section(
             SectionOpts::new()
                 .title("Form")
-                .icon_pos("file-text", "right")
+                .icon_pos("file-text", IconPosition::Right)
                 .aside(
                     s.display_text("Fill every field to see full validation coverage.")
-                        .variant("muted"),
+                        .variant(TextVariant::Muted),
                 ),
             [post_form(&s)],
         ),
         s.tabs(
             [
                 TabSpec::new("main", "Main")
-                    .body(s.display_text("Tab body").variant("subheading"))
+                    .body(s.display_text("Tab body").variant(TextVariant::Subheading))
                     .icon("star")
                     .badge("3")
                     .active(true),
-                TabSpec::new("more", "More").body(s.display_text("Second tab").variant("muted")),
+                TabSpec::new("more", "More")
+                    .body(s.display_text("Second tab").variant(TextVariant::Muted)),
                 TabSpec::new("grid", "Grid")
                     .children([
-                        s.display_text("Left").variant("body"),
-                        s.display_text("Right").variant("body"),
+                        s.display_text("Left").variant(TextVariant::Body),
+                        s.display_text("Right").variant(TextVariant::Body),
                     ])
-                    .columns(2u32),
+                    .columns(2),
             ],
             Some("content"),
         ),
@@ -216,15 +216,15 @@ fn build_kitchen_sink() -> Node {
                     .open_url_in_new_tab(),
                 s.action("archive")
                     .label("Archive")
-                    .handle(|_| Effects::make(), ["row"]),
+                    .handle(|_| Effects::new(), [Need::Row]),
             ],
         ),
         s.flex(
             [s.text("flex_a"), s.text("flex_b")],
             FlexOpts::new()
-                .direction("row")
-                .justify("between")
-                .align("center")
+                .direction(FlexDirection::Row)
+                .justify(Justify::Between)
+                .align(Align::Center)
                 .gap(4)
                 .wrap(true),
         ),
@@ -280,7 +280,7 @@ fn post_form(s: &S) -> Node {
                         .suffix("stars")
                         .step(0.01)
                         .rules([Rule::Integer, Rule::Min(0.0), Rule::Max(5.0)])
-                        .column_start(2u32),
+                        .column_start(2),
                 ),
                 FormChild::from(s.boolean("published")),
                 FormChild::from(
@@ -294,7 +294,7 @@ fn post_form(s: &S) -> Node {
                 FormChild::from(s.radio("archived").label("Archived").boolean_options()),
                 FormChild::from(
                     s.date("publishedAt")
-                        .hidden_if(Cond::eq("published", false)),
+                        .hidden_if(Cond::equals("published", false)),
                 ),
                 FormChild::from(
                     s.daterange("promo_window")
@@ -322,16 +322,16 @@ fn post_form(s: &S) -> Node {
                 ),
                 FormChild::from(
                     s.text("video_url")
-                        .input_mode("url")
-                        .hidden_if(Cond::neq("type", "video")),
+                        .input_mode(InputMode::Url)
+                        .hidden_if(Cond::not_equals("type", "video")),
                 ),
                 FormChild::from(
                     s.text("company_name")
                         .label("Company name")
-                        .required_if(Cond::eq("type", "company")),
+                        .required_if(Cond::equals("type", "company")),
                 ),
                 FormChild::from(s.text("caption").disabled_if(Cond::all([
-                    Cond::eq("status", "archived"),
+                    Cond::equals("status", "archived"),
                     Cond::empty("published_at"),
                 ]))),
                 FormChild::from(
@@ -379,7 +379,7 @@ fn post_form(s: &S) -> Node {
                 FormChild::from(
                     s.richtext("content")
                         .placeholder("Start typing…")
-                        .embeds([Embed::make("callout")
+                        .embeds([Embed::new("callout")
                             .label("Callout")
                             .icon("info")
                             .summary("title")
@@ -390,10 +390,10 @@ fn post_form(s: &S) -> Node {
                         .label("Attachment")
                         .disk("public")
                         .directory("docs")
-                        .visibility("public")
+                        .visibility(Visibility::Public)
                         .accept("image/*")
                         .max_size(5 * 1024 * 1024)
-                        .convert_to("webp")
+                        .convert_to(ImageFormat::Webp)
                         .quality(80)
                         .crop_aspects(["16:9", "free"])
                         .crop_circle(),
@@ -477,7 +477,12 @@ fn post_form(s: &S) -> Node {
                             .get("title")
                             .and_then(Value::as_str)
                             .unwrap_or("No title yet");
-                        vec![S::new().display_text(txt).variant("muted").into_node()]
+                        vec![
+                            S::new()
+                                .display_text(txt)
+                                .variant(TextVariant::Muted)
+                                .into_node(),
+                        ]
                     },
                 )),
                 FormChild::Node(
@@ -492,17 +497,17 @@ fn post_form(s: &S) -> Node {
                 ),
             ],
         )
-        .record_json(json!({ "title": "Hello" }))
-        .on_submit(|_| Effects::make());
+        .record(json!({ "title": "Hello" }))
+        .on_submit(|_| Effects::new());
 
-    s.register_form(form).into_node()
+    (form).into_node()
 }
 
 fn posts_table(s: &S) -> Node {
     let table = s
         .table("posts")
         .columns([
-            Column::make("title")
+            Column::new("title")
                 .label("Title")
                 .kind("text")
                 .sticky()
@@ -510,32 +515,32 @@ fn posts_table(s: &S) -> Node {
                 .no_wrap()
                 .description("Headline"),
             Column::text("views", "Views"),
-            Column::make("published_at")
+            Column::new("published_at")
                 .time("H:i")
                 .label("Published time"),
-            Column::make("cover").image().circular().alt("Avatar"),
-            Column::make("brand_color").color().rounded().label("Color"),
-            Column::make("excerpt")
+            Column::new("cover").image().circular().alt("Avatar"),
+            Column::new("brand_color").color().rounded().label("Color"),
+            Column::new("excerpt")
                 .label("Excerpt")
                 .line_clamp(2)
                 .export(Some("Summary"), false),
-            Column::make("amount").money("USD").summarize([
+            Column::new("amount").money("USD").summarize([
                 Summary::sum().label("Total"),
                 Summary::count(),
                 Summary::using(|_| json!("n/a")).label("Note"),
             ]),
-            Column::make("status")
+            Column::new("status")
                 .badge([("in_progress", BadgeSpec::new("In progress", "warning"))]),
-            Column::make("published")
+            Column::new("published")
                 .label("Published")
                 .toggle()
-                .on_save(|_, _| Some(Effects::make().refresh_table("posts"))),
-            Column::make("title_edit")
+                .on_save(|_, _| Some(Effects::new().refresh_table("posts"))),
+            Column::new("title_edit")
                 .label("Title (editable)")
                 .text_input()
                 .rules([Rule::Required, Rule::Max(200.0)])
                 .on_save(|_, _| None),
-            Column::make("status_edit")
+            Column::new("status_edit")
                 .label("Status (editable)")
                 .select_column()
                 .options([
@@ -547,15 +552,15 @@ fn posts_table(s: &S) -> Node {
                     Rule::In(vec!["draft".into(), "published".into()]),
                 ])
                 .on_save(|_, _| None),
-            Column::make("price")
+            Column::new("price")
                 .label("Price (editable)")
                 .number_input()
                 .step(0.01)
                 .suffix("USD")
                 .rules([Rule::Required, Rule::Numeric, Rule::Min(0.0)])
                 .on_save(|_, _| None),
-            Column::make("rank").number().prefix("#").label("Rank"),
-            Column::make("view").label("View").link(
+            Column::new("rank").number().prefix("#").label("Rank"),
+            Column::new("view").label("View").link(
                 |row| {
                     json!(format!(
                         "/admin/posts/{}",
@@ -565,9 +570,9 @@ fn posts_table(s: &S) -> Node {
                 true,
                 Some("external-link"),
             ),
-            Column::make("car").label("Авто").group([
-                Column::make("car_name").emphasized(),
-                Column::make("car_plate").muted(),
+            Column::new("car").label("Авто").group([
+                Column::new("car_name").emphasized(),
+                Column::new("car_plate").muted(),
             ]),
         ])
         .searchable(["title"])
@@ -577,7 +582,7 @@ fn posts_table(s: &S) -> Node {
         ])])
         .defer_filters()
         .poll(30)
-        .filters_in("inline")
+        .filters_in(FiltersLayout::Inline)
         .filters_form_columns(2)
         .search_placeholder("Search posts…")
         .column_toggle(false)
@@ -595,12 +600,12 @@ fn posts_table(s: &S) -> Node {
         ])
         .record_url(|_| json!("/admin/posts/1"))
         .open_record_url_in_new_tab()
-        .default_sort("views", "desc")
+        .default_sort("views", SortDir::Desc)
         .reorderable("sort_order")
         .groups("views", true, true)
         .tabs([
-            Tab::make("all"),
-            Tab::make("published")
+            Tab::new("all"),
+            Tab::new("published")
                 .label("Published")
                 .icon("check")
                 .tooltip("Published posts")
@@ -613,28 +618,28 @@ fn posts_table(s: &S) -> Node {
                 .label("Edit")
                 .icon("pencil")
                 .tooltip("Edit this record")
-                .hidden_if(Cond::eq("published", true))
+                .hidden_if(Cond::equals("published", true))
                 .authorize("kitchen-sink-edit")
-                .handle(|_| Effects::make(), ["row"]),
+                .handle(|_| Effects::new(), [Need::Row]),
             s.action("delete")
                 .label("Delete")
                 .color("danger")
                 .icon("trash")
                 .disabled_if(Cond::truthy("locked"))
                 .confirm("Delete?", Some("No undo."))
-                .handle(|_| Effects::make(), ["row"]),
+                .handle(|_| Effects::new(), [Need::Row]),
         ])
         .bulk_actions([s
             .action("bulk-delete")
             .label("Delete selected")
-            .hidden_if(Cond::eq("role", "manager"))
-            .handle(|_| Effects::make(), ["selection"])])
+            .hidden_if(Cond::equals("role", "manager"))
+            .handle(|_| Effects::new(), [Need::Selection])])
         .simple_pagination();
 
-    s.register_table(table).into_node()
+    (table).into_node()
 }
 
-fn modal_actions(s: &S) -> Vec<tbtop_admin::ActionBuilder> {
+fn modal_actions(s: &S) -> Vec<tbtop_admin::dsl::ActionBuilder> {
     let mut copy_params = Map::new();
     copy_params.insert("text".into(), json!("hi"));
 
@@ -643,15 +648,19 @@ fn modal_actions(s: &S) -> Vec<tbtop_admin::ActionBuilder> {
             .label("About")
             .modal(
                 "About",
-                Some(s.display_text("Modal body").variant("muted").into_node()),
+                Some(
+                    s.display_text("Modal body")
+                        .variant(TextVariant::Muted)
+                        .into_node(),
+                ),
                 None,
             )
-            .size("sm")
+            .size(ButtonSize::Sm)
             .outlined(),
         s.action("details")
             .label("Details")
             .modal("Details", None, Some("More info"))
-            .modal_width("4xl")
+            .modal_width(ModalSize::Xl4)
             .slide_over(),
         s.action("copy")
             .label("Copy")
@@ -672,7 +681,7 @@ fn modal_actions(s: &S) -> Vec<tbtop_admin::ActionBuilder> {
             ),
             "Edit post",
             |_| json!({ "title": "Hello", "published": true }),
-            |_| Effects::make(),
+            |_| Effects::new(),
         ),
         s.action("validate").label("Validate").modal(
             "Validate",
@@ -682,8 +691,8 @@ fn modal_actions(s: &S) -> Vec<tbtop_admin::ActionBuilder> {
                     .label("Check")
                     .color("primary")
                     .handle(
-                        |_| Effects::make().halt_modal("Title is required."),
-                        ["form"],
+                        |_| Effects::new().halt_modal("Title is required."),
+                        [Need::Form],
                     )]),
             ),
             None,
@@ -693,7 +702,7 @@ fn modal_actions(s: &S) -> Vec<tbtop_admin::ActionBuilder> {
                 "createPost",
                 vec![FormChild::from(s.text("title").label("Title").required())],
             ),
-            |_| Effects::make(),
+            |_| Effects::new(),
         ),
         s.view_action(
             s.display_value(Value::Null).field("title").into_node(),

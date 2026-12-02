@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
-use crate::dsl::{ActionCtx, AuthUser, FormSubmitCtx, RenderContext, S};
+use crate::dsl::{ActionCtx, AuthUser, FormSubmitCtx, PageRegistry, RenderContext, S};
 use crate::error::AdminError;
 use crate::validation::validate_with_driver;
 
@@ -425,6 +425,7 @@ impl TabletopAdmin {
             Ok(node) => node,
             Err(err) => return AdminResponse::from_error(err),
         };
+        let registry = PageRegistry::collect(&structure);
 
         if sub_segments.is_empty()
             && (req.method.eq_ignore_ascii_case("GET") || req.method.eq_ignore_ascii_case("HEAD"))
@@ -432,14 +433,14 @@ impl TabletopAdmin {
             return self.render_page(
                 page.as_ref(),
                 &matched_slug,
-                &s,
+                &registry,
                 structure.to_value(),
                 &ctx,
                 &req,
             );
         }
 
-        self.handle_page_endpoint(&s, &sub_segments, &req, &ctx)
+        self.handle_page_endpoint(&registry, &sub_segments, &req, &ctx)
             .await
     }
 
@@ -666,7 +667,7 @@ impl TabletopAdmin {
         &self,
         page: &dyn Page,
         matched_slug: &str,
-        s: &S,
+        registry: &PageRegistry,
         structure: Value,
         ctx: &RenderContext,
         req: &AdminRequest,
@@ -676,10 +677,8 @@ impl TabletopAdmin {
         let nav_groups = self.navigation_groups(ctx);
 
         let mut form_data = Map::new();
-        if let Ok(forms) = s.registry.forms.read() {
-            for (name, form) in forms.iter() {
-                form_data.insert(name.clone(), Value::Object(form.record.clone()));
-            }
+        for form in registry.forms() {
+            form_data.insert(form.name.clone(), Value::Object(form.record.clone()));
         }
 
         let env_wire = self
@@ -1135,7 +1134,7 @@ impl TabletopAdmin {
 
     async fn handle_page_endpoint(
         &self,
-        s: &S,
+        registry: &PageRegistry,
         segs: &[String],
         req: &AdminRequest,
         ctx: &RenderContext,
@@ -1157,10 +1156,7 @@ impl TabletopAdmin {
         ) {
             // POST .../form/<name> or POST .../forms/<name>
             ("POST", ["form", form_name]) | ("POST", ["forms", form_name]) => {
-                let form = {
-                    let guard = s.registry.forms.read().expect("forms lock");
-                    guard.get(*form_name).cloned()
-                };
+                let form = registry.form(form_name).cloned();
                 let Some(form) = form else {
                     return AdminResponse::json(404, json!({ "message": "Form not found." }));
                 };
@@ -1234,10 +1230,7 @@ impl TabletopAdmin {
 
             // POST .../action/<name> or POST .../actions/<name>
             ("POST", ["action", action_name]) | ("POST", ["actions", action_name]) => {
-                let action = {
-                    let guard = s.registry.actions.read().expect("actions lock");
-                    guard.get(*action_name).cloned()
-                };
+                let action = registry.action(action_name).cloned();
                 let Some(action) = action else {
                     return AdminResponse::json(404, json!({ "message": "Action not found." }));
                 };
@@ -1266,13 +1259,7 @@ impl TabletopAdmin {
                         .or_else(|| body_map.get("formName"))
                         .and_then(Value::as_str)
                 {
-                    let form = s
-                        .registry
-                        .forms
-                        .read()
-                        .expect("forms lock")
-                        .get(form_name)
-                        .cloned();
+                    let form = registry.form(form_name).cloned();
                     if let Some(form) = form
                         && let Err(errors) = validate_with_driver(
                             &form_data,
@@ -1308,10 +1295,7 @@ impl TabletopAdmin {
             // POST .../modal/<name>/query or POST .../actions/<name>/data
             ("POST", ["modal", action_name, "query"])
             | ("POST", ["actions", action_name, "data"]) => {
-                let action = {
-                    let guard = s.registry.actions.read().expect("actions lock");
-                    guard.get(*action_name).cloned()
-                };
+                let action = registry.action(action_name).cloned();
                 let Some(action) = action else {
                     return AdminResponse::json(
                         404,
@@ -1344,33 +1328,31 @@ impl TabletopAdmin {
 
             // GET .../table/<name> (flat) or GET .../tables/<name> (`@tbtop/inertia-admin` `{ data: TablePage }`)
             ("GET", ["table", table_name]) => {
-                self.handle_table_query(s, table_name, req, false).await
+                self.handle_table_query(registry, table_name, req, false)
+                    .await
             }
             ("GET", ["tables", table_name]) => {
-                self.handle_table_query(s, table_name, req, true).await
+                self.handle_table_query(registry, table_name, req, true)
+                    .await
             }
 
             // PATCH .../table/<name>/inline or POST .../cells/<table>/<column>
             ("PATCH", ["table", table_name, "inline"]) => {
                 let payload = unwrap_payload(&body_map);
-                self.handle_table_inline(s, table_name, payload).await
+                self.handle_table_inline(registry, table_name, payload)
+                    .await
             }
             ("POST", ["cells", table_name, column]) => {
                 let mut patched = unwrap_payload(&body_map).clone();
                 patched.insert("column".into(), Value::String((*column).to_string()));
-                self.handle_table_inline(s, table_name, &patched).await
+                self.handle_table_inline(registry, table_name, &patched)
+                    .await
             }
 
             // POST .../table/<name>/reorder or POST .../tables/<name>/reorder
             ("POST", ["table", table_name, "reorder"])
             | ("POST", ["tables", table_name, "reorder"]) => {
-                let table = s
-                    .registry
-                    .tables
-                    .read()
-                    .expect("tables lock")
-                    .get(*table_name)
-                    .cloned();
+                let table = registry.table(table_name).cloned();
                 let Some(table) = table else {
                     return AdminResponse::json(404, json!({ "message": "Table not found." }));
                 };
@@ -1395,26 +1377,15 @@ impl TabletopAdmin {
             // GET .../table/<name>/export or GET .../tables/<name>/export/<action>
             ("GET", ["table", table_name, "export"])
             | ("GET", ["tables", table_name, "export", _]) => {
-                self.handle_table_export(s, table_name, req).await
+                self.handle_table_export(registry, table_name, req).await
             }
 
             // POST .../tables/<table>/filters/<filter>/options (P0 #6)
             ("POST", ["tables", table_name, "filters", filter_name, "options"]) => {
-                let field = s
-                    .registry
-                    .tables
-                    .read()
-                    .expect("tables lock")
-                    .get(*table_name)
-                    .and_then(|t| t.filters.iter().find(|f| f.name == *filter_name).cloned())
-                    .or_else(|| {
-                        s.registry
-                            .fields
-                            .read()
-                            .expect("fields lock")
-                            .get(*filter_name)
-                            .cloned()
-                    });
+                let field = registry
+                    .table(table_name)
+                    .and_then(|t| t.filters.iter().find(|f| f.name() == *filter_name).cloned())
+                    .or_else(|| registry.field(filter_name).cloned());
                 let Some(field) = field else {
                     return AdminResponse::json(
                         404,
@@ -1428,13 +1399,7 @@ impl TabletopAdmin {
             ("GET", ["field", field_name, "options"])
             | ("POST", ["select-options", field_name])
             | ("POST", ["relation-search", field_name]) => {
-                let field = s
-                    .registry
-                    .fields
-                    .read()
-                    .expect("fields lock")
-                    .get(*field_name)
-                    .cloned();
+                let field = registry.field(field_name).cloned();
                 let Some(field) = field else {
                     return AdminResponse::json(404, json!({ "message": "Field not found." }));
                 };
@@ -1445,13 +1410,7 @@ impl TabletopAdmin {
             ("POST", ["field", field_name, "create"])
             | ("POST", ["select-create", field_name])
             | ("POST", ["relation-create", field_name]) => {
-                let field = s
-                    .registry
-                    .fields
-                    .read()
-                    .expect("fields lock")
-                    .get(*field_name)
-                    .cloned();
+                let field = registry.field(field_name).cloned();
                 let Some(field) = field else {
                     return AdminResponse::json(404, json!({ "message": "Field not found." }));
                 };
@@ -1459,7 +1418,7 @@ impl TabletopAdmin {
                     .create_fields
                     .iter()
                     .filter(|f| !f.field_rules().is_empty())
-                    .map(|f| (f.name.clone(), f.field_rules().to_vec()))
+                    .map(|f| (f.name().to_string(), f.field_rules().to_vec()))
                     .collect();
                 if let Err(errors) =
                     validate_with_driver(&body_map, &rules, Some(self.driver.as_ref())).await
@@ -1475,20 +1434,17 @@ impl TabletopAdmin {
                         json!({ "message": "Field is not creatable." }),
                     );
                 };
-                let option = handler(body_map).await;
+                let option = match handler(body_map).await {
+                    Ok(v) => v,
+                    Err(err) => return AdminResponse::from_error(err),
+                };
                 AdminResponse::json(200, json!({ "option": option }))
             }
 
             // POST .../field/<name>/disabled-ranges or POST .../daterange-ranges/<name>
             ("POST", ["field", field_name, "disabled-ranges"])
             | ("POST", ["daterange-ranges", field_name]) => {
-                let field = s
-                    .registry
-                    .fields
-                    .read()
-                    .expect("fields lock")
-                    .get(*field_name)
-                    .cloned();
+                let field = registry.field(field_name).cloned();
                 let Some(field) = field else {
                     return AdminResponse::json(404, json!({ "message": "Field not found." }));
                 };
@@ -1501,13 +1457,7 @@ impl TabletopAdmin {
 
             // POST .../live-region/<name>
             ("POST", ["live-region", region_name]) => {
-                let region = s
-                    .registry
-                    .live_regions
-                    .read()
-                    .expect("live_regions lock")
-                    .get(*region_name)
-                    .cloned();
+                let region = registry.live_region(region_name).cloned();
                 let Some(region) = region else {
                     return AdminResponse::json(
                         404,
@@ -1520,32 +1470,26 @@ impl TabletopAdmin {
 
             // GET .../data/<name> (unified chart/stat endpoint for `@tbtop/inertia-admin`)
             ("GET", ["data", name]) => {
-                let chart = s
-                    .registry
-                    .charts
-                    .read()
-                    .expect("charts lock")
-                    .get(*name)
-                    .cloned();
+                let chart = registry.chart(name).cloned();
                 if let Some(chart) = chart {
                     let params = query_to_map(&req.query);
                     let data = match chart.query_fn {
-                        Some(f) => f(params).await,
+                        Some(f) => match f(params).await {
+                            Ok(v) => v,
+                            Err(err) => return AdminResponse::from_error(err),
+                        },
                         None => Value::Null,
                     };
                     return AdminResponse::json(200, json!({ "data": data }));
                 }
-                let stat = s
-                    .registry
-                    .stats
-                    .read()
-                    .expect("stats lock")
-                    .get(*name)
-                    .cloned();
+                let stat = registry.stat(name).cloned();
                 if let Some(stat) = stat {
                     let params = query_to_map(&req.query);
                     let value = match stat.value_fn {
-                        Some(f) => f(params).await,
+                        Some(f) => match f(params).await {
+                            Ok(v) => v,
+                            Err(err) => return AdminResponse::from_error(err),
+                        },
                         None => Value::Null,
                     };
                     return AdminResponse::json(200, json!({ "data": value }));
@@ -1555,19 +1499,16 @@ impl TabletopAdmin {
 
             // GET .../stat/<label>
             ("GET", ["stat", label]) => {
-                let stat = s
-                    .registry
-                    .stats
-                    .read()
-                    .expect("stats lock")
-                    .get(*label)
-                    .cloned();
+                let stat = registry.stat(label).cloned();
                 let Some(stat) = stat else {
                     return AdminResponse::json(404, json!({ "message": "Stat not found." }));
                 };
                 let params = query_to_map(&req.query);
                 let value = match stat.value_fn {
-                    Some(f) => f(params).await,
+                    Some(f) => match f(params).await {
+                        Ok(v) => v,
+                        Err(err) => return AdminResponse::from_error(err),
+                    },
                     None => Value::Null,
                 };
                 AdminResponse::json(200, json!({ "value": value }))
@@ -1575,19 +1516,16 @@ impl TabletopAdmin {
 
             // GET .../chart/<name>
             ("GET", ["chart", name]) => {
-                let chart = s
-                    .registry
-                    .charts
-                    .read()
-                    .expect("charts lock")
-                    .get(*name)
-                    .cloned();
+                let chart = registry.chart(name).cloned();
                 let Some(chart) = chart else {
                     return AdminResponse::json(404, json!({ "message": "Chart not found." }));
                 };
                 let params = query_to_map(&req.query);
                 let data = match chart.query_fn {
-                    Some(f) => f(params).await,
+                    Some(f) => match f(params).await {
+                        Ok(v) => v,
+                        Err(err) => return AdminResponse::from_error(err),
+                    },
                     None => Value::Array(Vec::new()),
                 };
                 AdminResponse::json(200, json!({ "data": data }))
@@ -1663,17 +1601,22 @@ impl TabletopAdmin {
         // Single-value hydration: `{ value, deps }` -> `{ option }`
         if let Some(val) = body_map.get("value") {
             let hydrated = if let Some(ref load) = field.options_load {
-                load(vec![val.clone()], deps.clone()).await
+                match load((vec![val.clone()], deps.clone())).await {
+                    Ok(v) => v,
+                    Err(err) => return AdminResponse::from_error(err),
+                }
             } else if let Some(ref q) = field.options_query {
                 let needle = match val {
                     Value::String(s) => s.clone(),
                     other => other.to_string(),
                 };
-                q(String::new(), deps.clone())
-                    .await
-                    .into_iter()
-                    .filter(|o| o.value == needle)
-                    .collect()
+                match q((String::new(), deps.clone())).await {
+                    Ok(v) => v,
+                    Err(err) => return AdminResponse::from_error(err),
+                }
+                .into_iter()
+                .filter(|o| o.value == needle)
+                .collect()
             } else {
                 Vec::new()
             };
@@ -1684,7 +1627,10 @@ impl TabletopAdmin {
         // Multi-value hydration: `{ values, deps }` -> `{ options }`
         if let Some(vals) = body_map.get("values").and_then(Value::as_array) {
             let hydrated = if let Some(ref load) = field.options_load {
-                load(vals.clone(), deps.clone()).await
+                match load((vals.clone(), deps.clone())).await {
+                    Ok(v) => v,
+                    Err(err) => return AdminResponse::from_error(err),
+                }
             } else if let Some(ref q) = field.options_query {
                 let needles: Vec<String> = vals
                     .iter()
@@ -1693,11 +1639,13 @@ impl TabletopAdmin {
                         other => other.to_string(),
                     })
                     .collect();
-                q(String::new(), deps.clone())
-                    .await
-                    .into_iter()
-                    .filter(|o| needles.contains(&o.value))
-                    .collect()
+                match q((String::new(), deps.clone())).await {
+                    Ok(v) => v,
+                    Err(err) => return AdminResponse::from_error(err),
+                }
+                .into_iter()
+                .filter(|o| needles.contains(&o.value))
+                .collect()
             } else {
                 Vec::new()
             };
@@ -1706,11 +1654,13 @@ impl TabletopAdmin {
         }
 
         let options: Vec<Value> = match field.options_query {
-            Some(q) => q(search, deps)
-                .await
-                .into_iter()
-                .map(|o| o.to_value())
-                .collect(),
+            Some(q) => match q((search, deps)).await {
+                Ok(v) => v,
+                Err(err) => return AdminResponse::from_error(err),
+            }
+            .into_iter()
+            .map(|o| o.to_value())
+            .collect(),
             None => Vec::new(),
         };
         AdminResponse::json(200, json!({ "options": options }))
@@ -1718,18 +1668,12 @@ impl TabletopAdmin {
 
     async fn handle_table_query(
         &self,
-        s: &S,
+        registry: &PageRegistry,
         table_name: &str,
         req: &AdminRequest,
         envelope: bool,
     ) -> AdminResponse {
-        let table = s
-            .registry
-            .tables
-            .read()
-            .expect("tables lock")
-            .get(table_name)
-            .cloned();
+        let table = registry.table(table_name).cloned();
         let Some(table) = table else {
             return AdminResponse::json(404, json!({ "message": "Table not found." }));
         };
@@ -1778,9 +1722,9 @@ impl TabletopAdmin {
                     custom(&rows)
                 } else {
                     self.driver
-                        .aggregate(source, &tq, &sum.kind, &col.name)
+                        .aggregate(source, &tq, sum.kind.as_str(), &col.name)
                         .await
-                        .unwrap_or_else(|_| compute_aggregate(&rows, &sum.kind, &col.name))
+                        .unwrap_or_else(|_| compute_aggregate(&rows, sum.kind.as_str(), &col.name))
                 };
                 if envelope {
                     col_sums.push(val);
@@ -1841,17 +1785,11 @@ impl TabletopAdmin {
 
     async fn handle_table_inline(
         &self,
-        s: &S,
+        registry: &PageRegistry,
         table_name: &str,
         body: &Map<String, Value>,
     ) -> AdminResponse {
-        let table = s
-            .registry
-            .tables
-            .read()
-            .expect("tables lock")
-            .get(table_name)
-            .cloned();
+        let table = registry.table(table_name).cloned();
         let Some(table) = table else {
             return AdminResponse::json(404, json!({ "message": "Table not found." }));
         };
@@ -1896,10 +1834,10 @@ impl TabletopAdmin {
         }
 
         let effects = if let Some(ref on_save) = col.on_save_fn {
-            match on_save(id.clone(), value).await {
+            match on_save((id.clone(), value)).await {
                 Ok(Some(e)) => e.to_value(),
                 Ok(None) => Value::Array(Vec::new()),
-                Err(err) => return AdminResponse::json(500, json!({ "message": err })),
+                Err(err) => return AdminResponse::from_error(err),
             }
         } else {
             Value::Array(Vec::new())
@@ -1910,17 +1848,11 @@ impl TabletopAdmin {
 
     async fn handle_table_export(
         &self,
-        s: &S,
+        registry: &PageRegistry,
         table_name: &str,
         req: &AdminRequest,
     ) -> AdminResponse {
-        let table = s
-            .registry
-            .tables
-            .read()
-            .expect("tables lock")
-            .get(table_name)
-            .cloned();
+        let table = registry.table(table_name).cloned();
         let Some(table) = table else {
             return AdminResponse::json(404, json!({ "message": "Table not found." }));
         };
@@ -2053,7 +1985,7 @@ fn build_table_query(
         tq.sort_dir = query.get("dir").cloned().unwrap_or_else(|| "asc".into());
     } else if let Some((field, dir)) = table.default_sort_spec() {
         tq.sort_field = Some(field);
-        tq.sort_dir = dir;
+        tq.sort_dir = dir.as_str().into();
     }
 
     let mut bracket_in: HashMap<String, Vec<Value>> = HashMap::new();

@@ -7,11 +7,12 @@ use std::sync::Arc;
 
 use laravel::http::{Request, Response};
 use laravel::prelude::*;
-use tbtop_admin::{
+use tbtop_admin::prelude::{
     AuthUser, Color, Effects, InMemoryNotificationStore, LoginPage, MaxWidth, Notification,
     PanelConfig, ProfilePage, StylePreset, TabletopAdmin, TabletopServiceProvider, UserMenuItem,
-    serve_vite_asset, vite_dev_tags, vite_manifest_tags,
+    serve_vite_asset,
 };
+use tbtop_admin::server::{vite_dev_tags, vite_manifest_tags};
 
 use crate::db::BlogStore;
 use crate::pages::{DashboardPage, PostCreatePage, PostDetailPage, PostEditPage, PostsIndexPage};
@@ -85,11 +86,11 @@ fn build_admin() -> TabletopAdmin {
         })
         .page(PostDetailPage { store })
         .page(
-            ProfilePage::new(|_| Effects::make().notify("Profile updated."))
-                .on_update_password(|_| Effects::make().notify("Password updated.")),
+            ProfilePage::new(|_| Effects::new().notify("Profile updated."))
+                .on_update_password(|_| Effects::new().notify("Password updated.")),
         )
         .page(LoginPage::new(|_| {
-            Effects::make().notify("Signed in.").redirect("/admin")
+            Effects::new().notify("Signed in.").redirect("/admin")
         }))
 }
 

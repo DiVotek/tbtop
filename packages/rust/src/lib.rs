@@ -1,7 +1,9 @@
 //! Tabletop Admin for Laravel for Rust (`tbtop-admin`).
 //!
-//! Contract-first admin panel DSL, runtime validation, query driver,
-//! and Laravel for Rust `ServiceProvider` / Inertia integration.
+//! Contract-first admin panel DSL ([`dsl`]), runtime validation ([`validation`]),
+//! the panel HTTP surface ([`server`]), and the Laravel for Rust `ServiceProvider` /
+//! Inertia integration ([`provider`]). Page authors usually start with
+//! `use tbtop_admin::prelude::*;`.
 
 pub mod auth;
 pub mod dsl;
@@ -11,10 +13,40 @@ pub mod server;
 pub mod validation;
 
 pub use async_trait::async_trait;
-pub use auth::*;
-pub use dsl::*;
 pub use error::AdminError;
 pub use laravel;
 pub use provider::{PanelRegistry, TabletopServiceProvider, serve_vite_asset};
-pub use server::*;
-pub use validation::{ValidationErrors, validate, validate_with_driver};
+pub use server::{AdminRequest, AdminResponse, Page, PanelConfig, TabletopAdmin};
+
+/// Everything a page author needs: the DSL builders, the panel types, and the auth pages.
+pub mod prelude {
+    pub use crate::auth::{
+        EmailVerificationPage, ForgotPasswordPage, LoginPage, ProfilePage, ResetPasswordPage,
+        TwoFactorChallengePage,
+    };
+    pub use crate::dsl::field_kind;
+    pub use crate::dsl::{
+        ActionBuilder, ActionCtx, AlertBlock, Align, AuthUser, BadgeSpec, Breakpoints, ButtonSize,
+        ChartBuilder, ChartType, CmpOp, Color, Column, ColumnAlign, ColumnsSpec, Cond,
+        DeltaDirection, Density, DisabledRange, DisplayImageBlock, DisplayKeyValueBlock,
+        DisplayRichtextBlock, DisplayValueBlock, Dynamic, Effect, Effects, Embed, FieldBuilder,
+        FieldOption, FiltersFormWidth, FiltersLayout, FlexDirection, FlexOpts, FormBuilder,
+        FormChild, FormSubmitCtx, HtmlBlock, Icon, IconMapSpec, IconPosition, ImageFormat,
+        InputMode, IntoFormChildren, IntoNode, IntoNodes, IntoRuleStrings, Justify, LayoutOpts,
+        ListBuilder, ListItem, ListItemColor, LiveRegion, MarkdownBlock, MaxWidth, MenuStyle,
+        ModalSize, Need, Node, NotifyLevel, OptionDisplay, PageRegistry, RenderContext, Rule, S,
+        SectionOpts, SectionVariant, SortDir, Stat, StylePreset, Summary, SummaryKind, Tab,
+        TabSpec, TableBuilder, TextBlock, TextVariant, ThemeMode, Visibility, export_action,
+    };
+    pub use crate::error::AdminError;
+    pub use crate::provider::{PanelRegistry, TabletopServiceProvider, serve_vite_asset};
+    pub use crate::server::{
+        AdminBody, AdminRequest, AdminResponse, Appearance, Brand, Chrome, Clause, DefaultChrome,
+        Disk, EnvironmentIndicator, InMemoryDisk, InMemoryDriver, InMemoryMediaLibrary,
+        InMemoryNotificationStore, MediaFolder, MediaItem, MediaLibrary, MediaListQuery,
+        MediaListResult, NavItem, Notification, NotificationStore, Page, PanelConfig, QueryDriver,
+        QueryResult, StoredFile, TableQuery, TabletopAdmin, UserMenuItem, json_map,
+    };
+    pub use crate::validation::{ValidationErrors, validate, validate_with_driver};
+    pub use crate::{async_trait, fields, form_children, nodes};
+}
