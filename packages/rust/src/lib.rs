@@ -42,7 +42,8 @@ pub mod prelude {
         ListBuilder, ListItem, ListItemColor, LiveRegion, MarkdownBlock, MaxWidth, MenuStyle,
         ModalSize, Need, Node, NotifyLevel, OptionDisplay, PageRegistry, RenderContext, RowCtx,
         Rule, S, SectionVariant, SelectionCtx, SortDir, Stat, StylePreset, Summary, SummaryKind,
-        Tab, TableBuilder, TextBlock, TextVariant, ThemeMode, Visibility, export_action,
+        Tab, TableBuilder, TextBlock, TextVariant, ThemeMode, Visibility, WhenParentEmpty,
+        export_action,
     };
     pub use crate::dsl::{
         CollapsibleBuilder, FlexBuilder, GridBuilder, RowBuilder, SectionBuilder, StackBuilder,

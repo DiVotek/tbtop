@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use crate::error::AdminError;
 
 use crate::dsl::callback::{CallbackData, decode_fields, decoding, from_async};
-use crate::dsl::enums::InputMode;
+use crate::dsl::enums::{InputMode, WhenParentEmpty};
 use crate::dsl::node::serialize_detached;
 use crate::dsl::rules::Rule;
 
@@ -85,6 +85,12 @@ impl<K: HasAsyncOptions> FieldBuilder<K> {
     /// Re-queries options when these fields change (passed as `deps`).
     pub fn depends_on(self, fields: impl IntoIterator<Item = impl Into<String>>) -> Self {
         put_depends_on(self, fields)
+    }
+
+    /// What the field does while a [`depends_on`](Self::depends_on) parent is empty
+    /// (default [`WhenParentEmpty::Disabled`]).
+    pub fn when_parent_empty(self, mode: WhenParentEmpty) -> Self {
+        self.put("whenParentEmpty", mode.as_str())
     }
 
     /// Options from a closure: `(search, deps)` -> options, for a source that is not a

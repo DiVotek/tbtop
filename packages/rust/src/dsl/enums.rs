@@ -267,6 +267,16 @@ wire_enum! {
 }
 
 wire_enum! {
+    /// What a dependent options field does while a `depends_on()` parent is empty.
+    WhenParentEmpty {
+        /// `disabled`: the field is disabled and fires no request (the client default).
+        Disabled => "disabled",
+        /// `empty`: the field stays enabled and lists nothing.
+        Empty => "empty",
+    }
+}
+
+wire_enum! {
     /// Image conversion target for `upload`.
     ImageFormat {
         /// `webp`

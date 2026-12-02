@@ -69,6 +69,19 @@ fn numeric_bounds_are_options_and_length_bounds_are_rules() {
 }
 
 #[test]
+fn a_dependent_field_declares_what_it_does_while_its_parent_is_empty() {
+    let s = S::new();
+    let user = s
+        .relation("user_id")
+        .depends_on(["city_id"])
+        .when_parent_empty(WhenParentEmpty::Empty)
+        .into_node()
+        .to_value();
+    assert_eq!(user["options"]["dependsOn"], json!(["city_id"]));
+    assert_eq!(user["options"]["whenParentEmpty"], "empty");
+}
+
+#[test]
 #[should_panic(expected = "column count must be within 1..=8")]
 fn column_counts_outside_the_schema_range_are_rejected() {
     let _ = ColumnsSpec::from(9);

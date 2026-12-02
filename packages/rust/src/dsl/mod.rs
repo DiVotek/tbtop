@@ -32,7 +32,7 @@ pub use enums::{
     Align, ButtonSize, ChartType, Color, ColumnAlign, DeltaDirection, Density, FiltersFormWidth,
     FiltersLayout, FlexDirection, ImageFormat, InputMode, Justify, ListItemColor, MaxWidth,
     MenuStyle, ModalSize, Need, SectionVariant, SortDir, StylePreset, TextVariant, ThemeMode,
-    Visibility,
+    Visibility, WhenParentEmpty,
 };
 pub use fields::{
     DisabledRange, Dynamic, Embed, FIELD_KINDS, FieldBuilder, FieldOption, HasAsyncOptions,
