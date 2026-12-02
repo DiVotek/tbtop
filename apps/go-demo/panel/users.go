@@ -29,7 +29,7 @@ func brandsPage() *admin.Page {
 	return &admin.Page{
 		Path:  "brands",
 		Title: "Brands",
-		Nav:   &admin.NavEntry{Label: "Brands", Icon: "star", Group: "Content", Order: 2},
+		Nav:   &admin.NavEntry{Label: "Brands", Icon: "star", Group: "Content", Order: 3},
 		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
 			return s.Table("brands").Source(admin.TableSource{Table: "brands"}).Columns(
 				admin.Col("name").Label("Name").Translatable().Sortable().Searchable(),
