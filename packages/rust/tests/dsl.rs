@@ -1,0 +1,140 @@
+//! DSL-level behaviour: condition wire shapes, typed vocabularies, and the page walk.
+
+use serde_json::json;
+use tbtop_admin::prelude::*;
+
+#[test]
+fn conditions_serialize_to_the_schema_shapes() {
+    let cond = Cond::all([
+        Cond::equals("status", "draft"),
+        Cond::is_in("type", ["a", "b"]),
+        !Cond::empty("title"),
+        Cond::server(),
+    ]);
+    assert_eq!(
+        cond.into_value(),
+        json!({
+            "op": "all",
+            "conds": [
+                { "op": "eq", "field": "status", "value": "draft" },
+                { "op": "in", "field": "type", "value": ["a", "b"] },
+                { "op": "not", "cond": { "op": "empty", "field": "title" } },
+                { "op": "server" },
+            ],
+        })
+    );
+}
+
+#[test]
+fn shorthand_operators_parse_into_typed_comparisons() {
+    let op: CmpOp = "not in".parse().expect("known operator");
+    assert_eq!(
+        Cond::compare("role", op, "guest").into_value(),
+        json!({ "op": "notIn", "field": "role", "value": ["guest"] })
+    );
+    assert!("~=".parse::<CmpOp>().is_err());
+}
+
+#[test]
+fn conditions_round_trip_through_serde() {
+    let cond = Cond::any([Cond::gt("age", 18), Cond::truthy("admin")]);
+    let back: Cond = serde_json::from_value(cond.clone().into_value()).expect("deserialize");
+    assert_eq!(back, cond);
+}
+
+#[test]
+fn effect_levels_are_typed() {
+    let effects = Effects::new()
+        .notify_level("Careful", NotifyLevel::Warning)
+        .halt_modal("Nope");
+    assert_eq!(
+        effects.to_value(),
+        json!([
+            { "kind": "notify", "message": "Careful", "level": "warning" },
+            { "kind": "haltModal", "message": "Nope", "level": "error" },
+        ])
+    );
+}
+
+#[test]
+fn numeric_bounds_are_options_and_length_bounds_are_rules() {
+    let s = S::new();
+    let slider = s.slider("volume").min(0).max(10).into_node().to_value();
+    assert_eq!(slider["options"]["min"], 0);
+    assert_eq!(slider["options"]["max"], 10);
+
+    let text = s.text("title").min(3).into_node().to_value();
+    assert!(text["options"].get("min").is_none());
+    assert_eq!(text["options"]["constraints"]["min"], 3);
+}
+
+#[test]
+#[should_panic(expected = "column count must be within 1..=8")]
+fn column_counts_outside_the_schema_range_are_rejected() {
+    let _ = ColumnsSpec::from(9);
+}
+
+#[test]
+fn the_page_walk_finds_builders_nested_in_tables_and_modals() {
+    let ctx = RenderContext::default();
+    ctx.define_ability("never", |_, _| false);
+    let s = S::with_context(ctx);
+
+    let edit_form = s.form(
+        "editPost",
+        s.grid(2, [s.select("author").query(|_, _| Vec::new()).into_node()]),
+    );
+    let page = s.stack((
+        s.table("posts").row_actions([
+            s.action("edit")
+                .modal("Edit", Some(edit_form.into_node()), None)
+                .on_row(|_| Effects::new()),
+            s.action("purge")
+                .authorize("never")
+                .on_row(|_| Effects::new()),
+            s.action("hidden").when(false).on_row(|_| Effects::new()),
+        ]),
+        s.stat("Posts").value(3),
+    ));
+
+    let wire = page.to_value();
+    let row_actions = &wire["options"]["children"][0]["options"]["rowActions"];
+    assert_eq!(row_actions.as_array().map(Vec::len), Some(1));
+
+    let registry = PageRegistry::collect(&page);
+    assert!(registry.table("posts").is_some());
+    assert!(registry.action("edit").is_some());
+    assert!(registry.form("editPost").is_some());
+    assert!(
+        registry
+            .field("author")
+            .is_some_and(|f| f.options_query.is_some())
+    );
+    assert!(registry.stat("Posts").is_some());
+    // Denied by a gate: off the wire, but resolvable so the endpoint answers 403.
+    assert!(registry.action("purge").is_some());
+    // Excluded with `when(false)`: gone.
+    assert!(registry.action("hidden").is_none());
+}
+
+#[test]
+fn form_rules_include_fields_nested_in_layout() {
+    let s = S::new();
+    let form = s.form(
+        "profile",
+        (
+            s.text("name").required(),
+            s.section(
+                SectionOpts::new().title("Contact"),
+                s.text("email").email().into_node(),
+            ),
+            s.repeater("links").fields(fields![s.text("url").url()]),
+        ),
+    );
+    let paths: Vec<String> = form
+        .field_rule_entries()
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(paths, ["name", "email", "links.*.url"]);
+}
