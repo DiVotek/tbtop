@@ -208,7 +208,11 @@ async fn sign_in(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let email = field("email");
-    let key = format!("tbtop-login|{}|{}", email.trim().to_lowercase(), client_ip()?);
+    let key = format!(
+        "tbtop-login|{}|{}",
+        email.trim().to_lowercase(),
+        client_ip()?
+    );
     let limit = rate_limit::Limit::per_minute(max_attempts);
     // Every attempt takes its slot before the password is checked (a success gives the count
     // back below), so parallel submissions cannot all slip past one check.

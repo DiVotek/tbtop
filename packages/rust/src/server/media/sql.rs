@@ -376,7 +376,10 @@ impl MediaLibrary for SqlMediaLibrary {
             .set("width", width.map(i64::from))
             .set("height", height.map(i64::from))
             .set("sizes", "{}");
-        self.update(MEDIA, id, values).await;
+        if !self.update(MEDIA, id, values).await {
+            tracing::warn!(id, "media.replace_failed");
+            return None;
+        }
         self.get(id).await
     }
 
