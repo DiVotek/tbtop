@@ -37,6 +37,7 @@ pub struct TableBuilder {
     pub reorder_column: Option<String>,
     pub table_source: Option<String>,
     pub(crate) groups_column: Option<String>,
+    pub(crate) uses: Vec<String>,
     opts: Map<String, Value>,
     pagination_per_page: u64,
     pagination_options: Vec<u64>,
@@ -75,6 +76,7 @@ impl TableBuilder {
             reorder_column: None,
             table_source: None,
             groups_column: None,
+            uses: Vec::new(),
             opts: Map::new(),
             pagination_per_page: 25,
             pagination_options: vec![10, 25, 50, 100],
@@ -290,6 +292,32 @@ impl TableBuilder {
     pub fn meta_columns(&self) -> impl Iterator<Item = &Column> {
         self.visible_columns()
             .flat_map(|c| std::iter::once(c).chain(c.group_columns.iter()))
+    }
+
+    /// Row fields the table's own closures read (`record_url`, custom summaries), so the
+    /// driver selects them; columns declare theirs with [`Column::uses`].
+    pub fn uses(mut self, fields: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.uses.extend(fields.into_iter().map(Into::into));
+        self
+    }
+
+    /// The row fields projecting this table reads: `key`, the visible value columns, the
+    /// group column and every declared [`uses`](Self::uses) field — what a driver selects.
+    #[must_use]
+    pub fn selected_fields(&self, key: &str) -> Vec<String> {
+        let mut fields = vec![key.to_string()];
+        let mut add = |name: &str| {
+            if !fields.iter().any(|f| f == name) {
+                fields.push(name.to_string());
+            }
+        };
+        self.value_columns().for_each(|c| add(&c.name));
+        self.meta_columns()
+            .flat_map(|c| &c.uses)
+            .for_each(|f| add(f));
+        self.groups_column().into_iter().for_each(&mut add);
+        self.uses.iter().for_each(|f| add(f));
+        fields
     }
 
     /// The [`groups`](Self::groups) column the client partitions rows by.

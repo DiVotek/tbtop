@@ -364,9 +364,20 @@ impl QueryDriver for SqlDriver {
         let per_page = query.per_page.max(1);
         let offset = (query.page.max(1) - 1).saturating_mul(per_page);
         let total = base.count().await.map_err(backend)?;
-        // Only the source's columns leave the database: a source declaring its columns
-        // keeps the others (a password hash) out of the rows.
-        let selected: Vec<&str> = schema.columns.keys().map(String::as_str).collect();
+        // Only the columns the caller reads leave the database, and only the source's: a
+        // column no table shows (a password hash) stays out of the rows.
+        let selected: Vec<&str> = schema
+            .columns
+            .keys()
+            .map(String::as_str)
+            .filter(|name| {
+                *name == schema.key
+                    || query
+                        .select
+                        .as_ref()
+                        .is_none_or(|wanted| wanted.iter().any(|w| w == name))
+            })
+            .collect();
         let found: Vec<JsonRow> = rows
             .select(selected)
             .limit(per_page as u64)

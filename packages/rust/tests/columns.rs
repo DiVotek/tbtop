@@ -294,3 +294,76 @@ async fn export_writes_the_cells_the_table_shows() {
         .await
         .assert_status(422);
 }
+
+#[cfg(feature = "database-sqlite")]
+mod sql {
+    use laravel::config::database::{ConnectionConfig, Database};
+    use laravel::db::{DatabaseManager, Values};
+    use tbtop_admin::server::SqlDriver;
+
+    use super::*;
+
+    struct UsersPage;
+
+    #[async_trait]
+    impl Page for UsersPage {
+        fn path(&self) -> &str {
+            "users"
+        }
+
+        fn title(&self) -> &str {
+            "Users"
+        }
+
+        async fn structure(&self, s: &S) -> Result<Node, AdminError> {
+            Ok(s.table("users")
+                .columns([
+                    Column::new("name").label("Name"),
+                    Column::new("email").label("Email").searchable(),
+                ])
+                .into_node())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_password_column_never_reaches_the_browser() {
+        let mut config = ConnectionConfig::new("sqlite::memory:");
+        config.max_connections = 1;
+        let connection = DatabaseManager::new(&Database::default(), ".")
+            .connect(config)
+            .expect("sqlite connection");
+        connection
+            .query(
+                "create table users (id integer primary key, name text, email text, password text)",
+            )
+            .statement()
+            .await
+            .expect("create users");
+        connection
+            .table("users")
+            .insert(
+                Values::new()
+                    .set("id", 1)
+                    .set("name", "Ann")
+                    .set("email", "ann@example.com")
+                    .set("password", "$2y$hash"),
+            )
+            .await
+            .expect("seed users");
+        let admin = TabletopAdmin::in_memory(PanelConfig::new("admin", "/admin"))
+            .driver(Arc::new(SqlDriver::on(connection)))
+            .page(UsersPage);
+        let app = support::app([admin]);
+        let user = User::new(1, "Admin", "admin@example.com");
+        let res = app
+            .get("/admin/users/tables/users?search=ann")
+            .acting_as(&user)
+            .await;
+        res.assert_ok();
+        assert_eq!(
+            res.json()["data"]["data"],
+            json!([{ "id": 1, "_key": 1, "name": "Ann", "email": "ann@example.com" }])
+        );
+        assert!(!res.text().contains("$2y$hash"));
+    }
+}

@@ -56,16 +56,18 @@ pub(crate) async fn index(
     page: ResolvedPage,
 ) -> Result<Response, AdminError> {
     let table = find_table(&page, &route.table)?;
-    let tq = params.to_query(&table)?;
+    let mut tq = params.to_query(&table)?;
     let driver = page.admin().query_driver()?;
     let source = source(&table);
+    let key = driver.key_name_for(source);
+    tq.select = Some(table.selected_fields(key));
     let res = driver.query(source, &tq).await?;
 
     let summaries = summaries(driver, &table, &tq, &res.rows).await;
     let locale = content_locale(&page);
     let rows = Projection {
         table: &table,
-        key: driver.key_name_for(source),
+        key,
         locale: &locale,
     }
     .rows(&res.rows);

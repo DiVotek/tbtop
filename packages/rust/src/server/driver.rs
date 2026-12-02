@@ -29,6 +29,11 @@ pub struct TableQuery {
     pub sort_dir: SortDir,
     pub page: usize,
     pub per_page: usize,
+    /// The row fields the caller reads (the table's visible columns, its key, group column
+    /// and the fields its closures declare with `uses`); `None` reads every column. A
+    /// driver should select only these, so a column no table shows (a password hash) never
+    /// leaves the database. A name that is not a column of the source is ignored.
+    pub select: Option<Vec<String>>,
 }
 
 impl Default for TableQuery {
@@ -47,6 +52,7 @@ impl TableQuery {
             sort_dir: SortDir::Asc,
             page: 1,
             per_page: 25,
+            select: None,
         }
     }
 }

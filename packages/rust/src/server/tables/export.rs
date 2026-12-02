@@ -90,6 +90,7 @@ pub(crate) async fn download(
     }
     tq.page = 1;
     tq.per_page = total.max(1);
+    tq.select = Some(table.selected_fields(driver.key_name_for(source(&table))));
     let res = driver.query(source(&table), &tq).await?;
     let Some(columns) = export_columns(&table, &query.columns) else {
         return Ok(respond::message(

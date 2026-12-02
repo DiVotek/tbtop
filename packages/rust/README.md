@@ -113,6 +113,11 @@ let admin = TabletopAdmin::new(panel).driver(Arc::new(driver));
   migration), and one of the source's declared columns when it declares them. Anything else fails
   with `DriverError::Unsupported`. Values bind as their column's type (`"20"` against an integer
   column binds `20`), so PostgreSQL's strict comparisons work with query-string input.
+- A table query selects only what the table reads (`TableQuery::select`): its key, visible
+  columns, group column and the fields its closures declare with `Column::uses` /
+  `TableBuilder::uses` (e.g. `.link(|r| …r["slug"]…, false, None).uses(["slug"])`). A column no
+  table shows, such as a password hash, never leaves the database; responses also carry only the
+  projected columns.
 - A `<=` day bound (`2024-01-31`) on a date-time column compares by date, like `whereDate`, so the
   whole end day is kept. Rows order by the key after the requested sort, so pages are stable.
 

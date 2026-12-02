@@ -476,3 +476,39 @@ async fn a_scope_limits_every_query_and_write_of_its_source() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn only_the_selected_columns_leave_the_database() {
+    let connection = database().await;
+    connection
+        .query("create table users (id integer primary key, name text, password text)")
+        .statement()
+        .await
+        .expect("create users");
+    connection
+        .table("users")
+        .insert(
+            Values::new()
+                .set("id", 1)
+                .set("name", "Ann")
+                .set("password", "$2y$hash"),
+        )
+        .await
+        .expect("seed users");
+    let driver = SqlDriver::on(connection);
+    let mut query = TableQuery::new();
+    // A name that is no column (a link column) is ignored; the key always comes back.
+    query.select = Some(vec!["name".into(), "profile".into()]);
+    let rows = driver.query("users", &query).await.unwrap().rows;
+    assert_eq!(
+        Value::Object(rows[0].clone()),
+        json!({ "id": 1, "name": "Ann" })
+    );
+    // Without a selection every column is read, as validation lookups do.
+    let all = driver
+        .query("users", &TableQuery::new())
+        .await
+        .unwrap()
+        .rows;
+    assert_eq!(all[0]["password"], json!("$2y$hash"));
+}
