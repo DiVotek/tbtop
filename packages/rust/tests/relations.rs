@@ -8,7 +8,7 @@ use tbtop_admin::prelude::*;
 
 mod support;
 use laravel::testing::MakesHttpRequests;
-use support::User;
+use support::{InertiaVisit, User};
 
 struct PostsPage;
 
@@ -132,4 +132,66 @@ async fn export_writes_the_related_value() {
     let mut lines = csv.trim_start_matches('\u{feff}').lines();
     assert_eq!(lines.next(), Some("Title,Author"));
     assert_eq!(lines.next(), Some("One,Zed"));
+}
+
+/// A host driver that loads no relations: it keeps `QueryDriver::check`'s default.
+struct PlainDriver(InMemoryDriver);
+
+#[async_trait]
+impl QueryDriver for PlainDriver {
+    async fn query(
+        &self,
+        source: &TableSource,
+        query: &TableQuery,
+    ) -> Result<QueryResult, DriverError> {
+        self.0.query(source, query).await
+    }
+
+    async fn update_row(
+        &self,
+        source: &TableSource,
+        id: &Value,
+        patch: &Map<String, Value>,
+    ) -> Result<(), DriverError> {
+        self.0.update_row(source, id, patch).await
+    }
+}
+
+#[tokio::test]
+async fn a_driver_without_relations_fails_when_the_page_renders() {
+    let driver = PlainDriver(InMemoryDriver::new().with_table("posts", Vec::new()));
+    let admin = TabletopAdmin::in_memory(PanelConfig::new("admin", "/admin"))
+        .driver(Arc::new(driver))
+        .page(PostsPage);
+    let app = support::app([admin]);
+    app.get("/admin/posts")
+        .acting_as(&user())
+        .inertia()
+        .await
+        .assert_status(500);
+}
+
+#[tokio::test]
+async fn a_relation_to_a_missing_collection_fails_when_the_page_renders() {
+    let driver = InMemoryDriver::new().with_table("posts", Vec::new());
+    let admin = TabletopAdmin::in_memory(PanelConfig::new("admin", "/admin"))
+        .driver(Arc::new(driver))
+        .page(PostsPage);
+    let app = support::app([admin]);
+    app.get("/admin/posts")
+        .acting_as(&user())
+        .inertia()
+        .await
+        .assert_status(500);
+    // With the related collection the page renders.
+    app_page_renders().await;
+}
+
+async fn app_page_renders() {
+    app()
+        .get("/admin/posts")
+        .acting_as(&user())
+        .inertia()
+        .await
+        .assert_ok();
 }

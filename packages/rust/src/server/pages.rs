@@ -12,6 +12,7 @@ use super::context::{PanelRequest, PanelUser, ResolvedPage};
 
 /// `GET {page-path}` — the page as Inertia page `admin/page`.
 pub(crate) async fn show(page: ResolvedPage, inertia: Inertia) -> Result<Response, AdminError> {
+    super::tables::check_tables(&page).await?;
     let form_data: Map<String, Value> = page
         .registry
         .forms()

@@ -42,9 +42,10 @@ pub(crate) enum FilterValue {
 
 impl TableParams {
     /// The query for `table`: search, sort (or the table's default), pagination, the active
-    /// tab, per-column search and filters. A sort on a column that isn't sortable, a column
-    /// search on one that isn't individually searchable, a filter the table doesn't declare,
-    /// or a page window of `0` is a `400`, never a name handed to the driver.
+    /// tab, per-column search and filters. A column search on a column that isn't
+    /// individually searchable, a filter the table doesn't declare, or a page window of `0`
+    /// is a `400`, never a name handed to the driver; a sort the table doesn't allow falls
+    /// back to its default sort.
     pub(crate) fn to_query(&self, table: &TableBuilder) -> Result<TableQuery, AdminError> {
         let mut tq = TableQuery::new();
         tq.search_fields = table.search_fields();
@@ -56,23 +57,9 @@ impl TableParams {
             self.per_page
                 .unwrap_or_else(|| usize::try_from(table.default_per_page()).unwrap_or(usize::MAX)),
         )?;
-        let default_sort = table.default_sort_spec();
-        match (&self.sort, default_sort) {
-            (Some(field), default) => {
-                let column = columns(table).find(|c| c.sortable && &c.name == field);
-                let is_default = default.is_some_and(|(f, _)| &f == field);
-                tq.sort_field = Some(match column {
-                    Some(column) => column.sort_field().to_string(),
-                    None if is_default => field.clone(),
-                    None => return Err(unknown("sortable column", field, table)),
-                });
-                tq.sort_dir = self.dir.unwrap_or(SortDir::Asc);
-            }
-            (None, Some((field, dir))) => {
-                tq.sort_field = Some(field);
-                tq.sort_dir = dir;
-            }
-            (None, None) => {}
+        if let Some((field, dir)) = self.sort(table) {
+            tq.sort_field = Some(field);
+            tq.sort_dir = dir;
         }
         tq.clauses.extend(self.tab_clause(table));
         for (col, text) in &self.col_search {
@@ -91,6 +78,24 @@ impl TableParams {
             tq.clauses.extend(value.clauses(name));
         }
         Ok(tq)
+    }
+
+    /// PHP `TableSortApplier`: the requested sort when it names a sortable column or the
+    /// default sort's field, else the default sort. Only a declared name reaches the
+    /// driver, so an unknown `sort` (a stale bookmark, a probe) is ignored, not an error.
+    fn sort(&self, table: &TableBuilder) -> Option<(String, SortDir)> {
+        let default = table.default_sort_spec();
+        let requested = self.sort.as_deref().filter(|name| {
+            columns(table).any(|c| c.sortable && c.name == *name)
+                || default.as_ref().is_some_and(|(field, _)| field == name)
+        });
+        match requested {
+            Some(name) => {
+                let dir = self.dir.or(default.map(|(_, dir)| dir));
+                Some((sort_target(table, name), dir.unwrap_or(SortDir::Asc)))
+            }
+            None => default.map(|(field, dir)| (sort_target(table, &field), dir)),
+        }
     }
 
     fn tab_clause(&self, table: &TableBuilder) -> Option<Clause> {
@@ -137,8 +142,17 @@ impl FilterValue {
 
 /// Every visible column of the table, group columns' children included: a hidden column
 /// cannot be probed through sort or search.
-fn columns(table: &TableBuilder) -> impl Iterator<Item = &Column> {
+pub(crate) fn columns(table: &TableBuilder) -> impl Iterator<Item = &Column> {
     table.meta_columns()
+}
+
+/// The field the query orders by to sort by `name`: its column's
+/// [`sort_field`](Column::sort_field), else `name` itself.
+pub(crate) fn sort_target(table: &TableBuilder, name: &str) -> String {
+    columns(table)
+        .find(|c| c.name == name)
+        .map_or(name, Column::sort_field)
+        .to_string()
 }
 
 fn unknown(what: &str, name: &str, table: &TableBuilder) -> AdminError {
@@ -190,18 +204,52 @@ mod tests {
     }
 
     #[test]
-    fn sort_and_column_search_names_must_be_declared() {
+    fn column_search_names_must_be_declared() {
         use crate::dsl::Column;
         let table = S::new().table("posts").columns([
-            Column::new("title").sortable().individually_searchable(),
+            Column::new("title").individually_searchable(),
             Column::new("secret"),
         ]);
         let bad = |q: &str| params(q).unwrap().to_query(&table);
-        assert!(bad("sort=title&colSearch[title]=a").is_ok());
-        assert!(matches!(bad("sort=secret"), Err(AdminError::BadRequest(_))));
+        assert!(bad("colSearch[title]=a").is_ok());
         assert!(matches!(
             bad("colSearch[secret]=a"),
             Err(AdminError::BadRequest(_))
         ));
+    }
+
+    #[test]
+    fn an_undeclared_sort_falls_back_to_the_default_sort() {
+        use crate::dsl::Column;
+        let table = S::new()
+            .table("posts")
+            .columns([
+                Column::new("title").sortable().sort_by("title_sort"),
+                Column::new("secret"),
+                Column::new("position").sort_by("sort_order"),
+            ])
+            .default_sort("position", SortDir::Desc);
+        let sort = |q: &str| {
+            let tq = params(q).unwrap().to_query(&table).unwrap();
+            (tq.sort_field, tq.sort_dir)
+        };
+        let default = (Some("sort_order".to_string()), SortDir::Desc);
+        // Not sortable, not a column, or not visible: the default sort, as PHP.
+        assert_eq!(sort("sort=secret&dir=asc"), default);
+        assert_eq!(sort("sort=password"), default);
+        assert_eq!(sort(""), default);
+        assert_eq!(
+            sort("sort=title&dir=asc"),
+            (Some("title_sort".into()), SortDir::Asc)
+        );
+        // Without a `dir` the default sort's direction applies.
+        assert_eq!(
+            sort("sort=title"),
+            (Some("title_sort".into()), SortDir::Desc)
+        );
+
+        let unsorted = S::new().table("posts").columns([Column::new("title")]);
+        let tq = params("sort=title").unwrap().to_query(&unsorted).unwrap();
+        assert_eq!(tq.sort_field, None);
     }
 }

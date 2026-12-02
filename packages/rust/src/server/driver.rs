@@ -40,7 +40,7 @@ pub struct TableQuery {
     /// (`author.name`). A sort, search field or clause naming one of these keys sorts or
     /// filters by the related value; a driver loads each one into the rows it returns (when
     /// [`select`](Self::select) asks for it). Empty unless the table has
-    /// `Column::related` columns.
+    /// `Column::related` columns, which a driver must accept in [`QueryDriver::check`].
     pub related: Vec<RelatedField>,
 }
 
@@ -70,6 +70,19 @@ impl TableQuery {
     pub fn related_field(&self, name: &str) -> Option<&RelatedField> {
         self.related.iter().find(|field| field.key() == name)
     }
+}
+
+/// Every name a table can send its driver, checked by [`QueryDriver::check`] when a page with
+/// the table renders, before any of its requests.
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct TablePlan {
+    /// The fields the table sorts by: its sortable columns' sort fields and its default sort.
+    pub sortable: Vec<String>,
+    /// The fields the table searches: table-wide and per-column search.
+    pub searchable: Vec<String>,
+    /// The values its relation columns read.
+    pub related: Vec<RelatedField>,
 }
 
 /// Aggregate function computed over a column for a table summary.
@@ -154,6 +167,22 @@ pub trait QueryDriver: Send + Sync {
         id: &Value,
         patch: &Map<String, Value>,
     ) -> Result<(), DriverError>;
+
+    /// Whether this driver can run every query `plan` names, so a misconfigured table fails
+    /// when its page renders, not as a `500` on the first click on a column header.
+    ///
+    /// The default accepts any column name and rejects relation columns: a driver that loads
+    /// [`TableQuery::related`] overrides it.
+    async fn check(&self, source: &TableSource, plan: &TablePlan) -> Result<(), DriverError> {
+        match plan.related.first() {
+            Some(field) => Err(DriverError::Unsupported(format!(
+                "relation column `{}` on `{}`: this driver does not load relations",
+                field.key(),
+                source.name()
+            ))),
+            None => Ok(()),
+        }
+    }
 
     async fn reorder(
         &self,
@@ -502,6 +531,19 @@ impl QueryDriver for InMemoryDriver {
         field: &str,
     ) -> Result<Value, DriverError> {
         aggregate_in_memory(self, source, query, func, field).await
+    }
+
+    /// Relation columns read collections of this driver: each related table must be one.
+    async fn check(&self, _source: &TableSource, plan: &TablePlan) -> Result<(), DriverError> {
+        let tables = self.tables.read().expect("tables lock");
+        match plan
+            .related
+            .iter()
+            .find(|field| !tables.contains_key(field.link().table()))
+        {
+            Some(field) => Err(DriverError::UnknownSource(field.link().table().to_string())),
+            None => Ok(()),
+        }
     }
 
     fn key_name(&self) -> &str {

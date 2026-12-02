@@ -27,7 +27,7 @@ use self::bind::{coerce, coerce_write, date_only};
 use self::related::Related;
 use self::row::{JsonRow, float, normalize};
 use self::schema::{ColumnKind, TableSchema, is_identifier, is_table_name};
-use super::driver::{Aggregate, Clause, QueryDriver, QueryResult, TableQuery};
+use super::driver::{Aggregate, Clause, QueryDriver, QueryResult, TablePlan, TableQuery};
 use super::relation::RelatedField;
 use super::source::TableSource;
 use crate::dsl::SortDir;
@@ -367,6 +367,25 @@ impl QueryDriver for SqlDriver {
             rows,
             total: usize::try_from(total).map_err(DriverError::backend)?,
         })
+    }
+
+    /// Every sorted and searched name is a column of the source or one of its relation
+    /// columns, and every relation column reads real columns of a real table.
+    async fn check(&self, source: &TableSource, plan: &TablePlan) -> Result<(), DriverError> {
+        let (connection, schema) = self.resolve(source).await?;
+        let related = self.related(&connection, &schema, &plan.related).await?;
+        for (verb, names) in [("sorts", &plan.sortable), ("searches", &plan.searchable)] {
+            let unknown = names
+                .iter()
+                .find(|name| find(&related, name).is_none() && schema.column(name).is_err());
+            if let Some(name) = unknown {
+                return Err(DriverError::Unsupported(format!(
+                    "the table {verb} by `{name}`, which is not a column of `{}`",
+                    schema.source
+                )));
+            }
+        }
+        Ok(())
     }
 
     async fn count(&self, source: &TableSource, query: &TableQuery) -> Result<usize, DriverError> {

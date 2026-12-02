@@ -215,3 +215,35 @@ async fn a_relation_outside_the_schema_is_rejected_before_sql() {
         );
     }
 }
+
+fn plan(sortable: &[&str], searchable: &[&str], related: Vec<RelatedField>) -> TablePlan {
+    let names = |list: &[&str]| list.iter().map(|s| s.to_string()).collect();
+    TablePlan {
+        sortable: names(sortable),
+        searchable: names(searchable),
+        related,
+    }
+}
+
+#[tokio::test]
+async fn check_rejects_a_sort_or_search_the_source_cannot_run() {
+    let driver = SqlDriver::on(database().await);
+    let source: TableSource = "articles".into();
+    let ok = plan(
+        &["title", "author.name"],
+        &["author.name"],
+        vec![author("name")],
+    );
+    driver.check(&source, &ok).await.unwrap();
+
+    // A computed column marked sortable: caught before any click.
+    let computed = plan(&["full_title"], &[], Vec::new());
+    let err = driver.check(&source, &computed).await.unwrap_err();
+    assert!(err.to_string().contains("sorts by `full_title`"), "{err}");
+    // A dotted name that is no relation column of the table.
+    let dotted = plan(&[], &["author.name"], Vec::new());
+    assert!(driver.check(&source, &dotted).await.is_err());
+    // A relation column reading a column its table lacks.
+    let missing = plan(&[], &[], vec![author("nope")]);
+    assert!(driver.check(&source, &missing).await.is_err());
+}

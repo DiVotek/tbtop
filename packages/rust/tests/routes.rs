@@ -205,7 +205,6 @@ async fn a_malformed_or_undeclared_table_param_is_a_400() {
         "page=abc",
         "dir=sideways",
         "perPage=0",
-        "sort=status",
         "filters%5Bsecret%5D=1",
         "colSearch%5Btitle%5D=a",
     ] {
@@ -213,6 +212,11 @@ async fn a_malformed_or_undeclared_table_param_is_a_400() {
         assert_eq!(res.status(), 400, "{query}: {}", res.text());
     }
     app.get("/admin/posts/tables/nope").await.assert_status(404);
+    // An undeclared sort is ignored for the default sort, as PHP's `TableSortApplier`.
+    let unsorted = app.get("/admin/posts/tables/posts?sort=status").await;
+    unsorted.assert_ok();
+    let plain = app.get("/admin/posts/tables/posts").await;
+    assert_eq!(unsorted.json(), plain.json());
 }
 
 #[tokio::test]

@@ -126,6 +126,11 @@ impl PageRegistry {
         self.tables.get(name)
     }
 
+    /// Every table on the page.
+    pub fn tables(&self) -> impl Iterator<Item = &TableBuilder> {
+        self.tables.values()
+    }
+
     /// The action named `name` (including actions hidden by `authorize()`).
     #[must_use]
     pub fn action(&self, name: &str) -> Option<&ActionBuilder> {
