@@ -146,7 +146,7 @@ mod database {
             self.options_rows = Some(rows);
             self.options_query = None;
             self.options_load = None;
-            self
+            self.fetched_options()
         }
 
         /// The column whose value an option stores (default `id`): set it when the query's
