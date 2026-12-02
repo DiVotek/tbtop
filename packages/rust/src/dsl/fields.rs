@@ -7,7 +7,7 @@ use serde_json::{Map, Number, Value};
 use super::blocks::TextBlock;
 use super::cond::Cond;
 use super::node::{ColumnsSpec, IntoNode, Node, collect_children};
-use super::rules::{IntoRuleStrings, Rule, append_rules, cond_to_required_rule, to_constraints};
+use super::rules::{IntoRules, Rule, append_rules, cond_to_required_rule, to_constraints};
 
 /// All 26 wire field kinds defined in `packages/contracts/structure.schema.json`.
 pub const FIELD_KINDS: &[&str] = &[
@@ -216,7 +216,7 @@ pub struct FieldBuilder {
     pub name: String,
     options: Map<String, Value>,
     meta: Map<String, Value>,
-    rules: Vec<String>,
+    rules: Vec<Rule>,
     image_opts: Map<String, Value>,
     crop_opts: Map<String, Value>,
     included: bool,
@@ -259,7 +259,7 @@ impl FieldBuilder {
         }
     }
 
-    pub fn field_rules(&self) -> &[String] {
+    pub fn field_rules(&self) -> &[Rule] {
         &self.rules
     }
 
@@ -307,24 +307,24 @@ impl FieldBuilder {
 
     pub fn required(mut self) -> Self {
         self.options.insert("required".into(), Value::Bool(true));
-        append_rules(&mut self.rules, vec!["required".into()]);
+        append_rules(&mut self.rules, vec![Rule::Required]);
         self
     }
 
     pub fn nullable(mut self) -> Self {
-        append_rules(&mut self.rules, vec!["nullable".into()]);
+        append_rules(&mut self.rules, vec![Rule::Nullable]);
         self
     }
 
     /// Adds a single Rust-idiomatic [`Rule`].
     pub fn rule(mut self, rule: Rule) -> Self {
-        append_rules(&mut self.rules, vec![rule.to_rule_string()]);
+        append_rules(&mut self.rules, rule.into_rules(&self.name));
         self
     }
 
     /// Adds typed [`Rule`]s, arrays of rules, or pipe-delimited Laravel rule strings.
-    pub fn rules(mut self, rules: impl IntoRuleStrings) -> Self {
-        let parsed = rules.into_rule_strings(&self.name);
+    pub fn rules(mut self, rules: impl IntoRules) -> Self {
+        let parsed = rules.into_rules(&self.name);
         append_rules(&mut self.rules, parsed);
         self
     }
@@ -350,7 +350,7 @@ impl FieldBuilder {
         if self.kind == "slider" || self.kind == "number" {
             self.options.insert("min".into(), num_value(v));
         } else {
-            append_rules(&mut self.rules, vec![Rule::Min(v).to_rule_string()]);
+            append_rules(&mut self.rules, vec![Rule::Min(v)]);
         }
         self
     }
@@ -360,7 +360,7 @@ impl FieldBuilder {
         if self.kind == "slider" || self.kind == "number" {
             self.options.insert("max".into(), num_value(v));
         } else {
-            append_rules(&mut self.rules, vec![Rule::Max(v).to_rule_string()]);
+            append_rules(&mut self.rules, vec![Rule::Max(v)]);
         }
         self
     }

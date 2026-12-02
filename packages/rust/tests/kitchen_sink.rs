@@ -374,7 +374,7 @@ fn post_form(s: &S) -> Node {
                 FormChild::from(
                     s.slug("slug")
                         .from_field("title")
-                        .rule(Rule::Regex("/^[a-z0-9-]+$/".into())),
+                        .rule(Rule::regex("/^[a-z0-9-]+$/")),
                 ),
                 FormChild::from(
                     s.richtext("content")

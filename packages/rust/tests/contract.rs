@@ -10,7 +10,7 @@ use tbtop_admin::{
     InMemoryDriver, InMemoryNotificationStore, IntoNode, LoginPage, MaxWidth, ModalSize, Node,
     Notification, Page, PanelConfig, PanelRegistry, ProfilePage, ResetPasswordPage, Rule, S,
     SectionOpts, SortDir, StylePreset, Summary, Tab, TabletopAdmin, TwoFactorChallengePage,
-    UserMenuItem, async_trait, fields, validate, validate_with_driver,
+    UserMenuItem, ValidationFailure, async_trait, fields, validate, validate_with_driver,
 };
 
 fn contracts_dir() -> PathBuf {
@@ -116,7 +116,7 @@ impl Page for TestPostsPage {
                     s.slug("slug")
                         .from_field("title")
                         .required()
-                        .rule(Rule::Regex("/^[a-z0-9-]+$/".into())),
+                        .rule(Rule::regex("/^[a-z0-9-]+$/")),
                     s.select("category")
                         .query(|search, _| {
                             let all = vec![
@@ -339,9 +339,10 @@ async fn end_to_end_admin_contract_endpoints() {
             AdminRequest::post(
                 "/admin/posts/form/postForm",
                 json!({
-                    "title": "Valid Title",
+                    "title": "  Valid Title  ",
                     "slug": "valid-title",
-                    "sections": [{ "heading": "Intro" }]
+                    "sections": [{ "heading": "Intro" }],
+                    "is_admin": true
                 }),
             )
             .with_user(admin_user.clone()),
@@ -350,6 +351,10 @@ async fn end_to_end_admin_contract_endpoints() {
     assert_eq!(ok_form.status, 200);
     assert_eq!(ok_form.as_json().unwrap()["effects"][0]["kind"], "notify");
     assert_eq!(driver.all_rows("posts").len(), 4);
+    // The handler sees the validated data: trimmed, undeclared keys dropped.
+    let saved = driver.all_rows("posts").pop().unwrap();
+    assert_eq!(saved["title"], "Valid Title");
+    assert!(!saved.contains_key("is_admin"));
 
     // 5. Table query: default sort, filter, tab, summaries, tabCounts
     let tbl = admin
@@ -1248,8 +1253,11 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
             ("end".into(), vec!["after:2026-06-01".into()]),
             ("groups.*.items.*.code".into(), vec!["required".into()]),
         ],
-    );
-    let errs = date_res.unwrap_err();
+    )
+    .await;
+    let Err(ValidationFailure::Invalid(errs)) = date_res else {
+        panic!("expected validation errors, got {date_res:?}");
+    };
     assert!(errs.contains_key("start"));
     assert!(errs.contains_key("end"));
     assert!(errs.contains_key("groups.0.items.0.code"));
@@ -1263,8 +1271,10 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
         ],
         Some(driver.as_ref()),
     )
-    .await
-    .unwrap_err();
+    .await;
+    let Err(ValidationFailure::Invalid(drv_errs)) = drv_errs else {
+        panic!("expected validation errors, got {drv_errs:?}");
+    };
     assert!(drv_errs.contains_key("title"));
     assert!(drv_errs.contains_key("missing_id"));
 

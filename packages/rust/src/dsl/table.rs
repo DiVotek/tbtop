@@ -9,7 +9,7 @@ use super::context::RenderContext;
 use super::effects::Effects;
 use super::fields::{FieldBuilder, FieldOption};
 use super::node::{IntoNode, Node, collect_children, icon_value};
-use super::rules::{IntoRuleStrings, append_rules, to_constraints};
+use super::rules::{IntoRules, Rule, append_rules, to_constraints};
 use super::s::Registry;
 
 pub type RowFn = Arc<dyn Fn(&Map<String, Value>) -> Value + Send + Sync>;
@@ -126,7 +126,7 @@ pub struct Column {
     pub prefix: Option<Value>,
     pub suffix: Option<Value>,
     pub editable_as: Option<String>,
-    pub editable_rules: Vec<String>,
+    pub editable_rules: Vec<Rule>,
     pub editable_options: Option<Vec<Value>>,
     pub editable_input: Map<String, Value>,
     pub on_save_fn: Option<InlineSaveFn>,
@@ -379,8 +379,8 @@ impl Column {
         self
     }
 
-    pub fn rules(mut self, rules: impl IntoRuleStrings) -> Self {
-        let parsed = rules.into_rule_strings(&self.name);
+    pub fn rules(mut self, rules: impl IntoRules) -> Self {
+        let parsed = rules.into_rules(&self.name);
         append_rules(&mut self.editable_rules, parsed);
         self
     }
