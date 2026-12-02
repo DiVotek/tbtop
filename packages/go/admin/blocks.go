@@ -2,6 +2,7 @@ package admin
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"unicode/utf8"
 
@@ -238,9 +239,47 @@ func (s *S) DisplayRichtext(state map[string]any) *Node {
 	return newNode("displayRichtext", map[string]any{"state": state}, "", nil)
 }
 
-// DisplayKeyValue is a read-only list of key/value pairs.
-func (s *S) DisplayKeyValue(entries map[string]any) *Node {
-	return newNode("displayKeyValue", map[string]any{"entries": entries}, "", nil)
+// DisplayKeyValue is a read-only list of key/value pairs, shown in the order given:
+// s.DisplayKeyValue(admin.KV("SKU", sku), admin.KV("Weight", weight)).
+func (s *S) DisplayKeyValue(entries ...Entry) *Node {
+	return newNode("displayKeyValue", map[string]any{"entries": Entries(entries)}, "", nil)
+}
+
+// Entry is one key/value pair of an ordered object.
+type Entry struct {
+	Key   string
+	Value any
+}
+
+// KV is an Entry.
+func KV(key string, value any) Entry { return Entry{Key: key, Value: value} }
+
+// Entries is a JSON object that keeps its keys in order (a Go map sorts them).
+type Entries []Entry
+
+// MarshalJSON writes the entries as one object, in order; a repeated key keeps its last value.
+func (e Entries) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	buf.WriteByte('{')
+	for i, entry := range e {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		key, err := json.Marshal(entry.Key)
+		if err != nil {
+			return nil, err
+		}
+		value, err := json.Marshal(entry.Value)
+		if err != nil {
+			return nil, err
+		}
+		buf.Write(key)
+		buf.WriteByte(':')
+		buf.Write(value)
+	}
+	buf.WriteByte('}')
+
+	return buf.Bytes(), nil
 }
 
 // DisplayValueBlock is one read-only value, formatted like a table column:

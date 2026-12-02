@@ -140,9 +140,10 @@ func userCard(ctx *admin.Ctx, deps map[string]string, r *admin.S) ([]any, error)
 		return *v
 	}
 
-	return []any{r.Section(r.DisplayKeyValue(map[string]any{
-		"Email": user.Email, "Role": orDash(user.Role), "City": orDash(user.City), "Country": orDash(user.Country),
-	})).Title(user.Name).Variant("card")}, nil
+	return []any{r.Section(r.DisplayKeyValue(
+		admin.KV("Email", user.Email), admin.KV("Role", orDash(user.Role)),
+		admin.KV("City", orDash(user.City)), admin.KV("Country", orDash(user.Country)),
+	)).Title(user.Name).Variant("card")}, nil
 }
 
 func parentKey(v string) string {

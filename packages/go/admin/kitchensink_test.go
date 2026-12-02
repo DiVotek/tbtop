@@ -36,7 +36,7 @@ func kitchenSink(s *admin.S) any {
 			s.DisplayImage("/img/thumb.png").Square(),
 			s.DisplayImage("/files/report.pdf").AsLink(),
 			s.DisplayRichtext(lexicalHello()),
-			s.DisplayKeyValue(map[string]any{"SKU": "A-1", "Weight": "2kg"}),
+			s.DisplayKeyValue(admin.KV("SKU", "A-1"), admin.KV("Weight", "2kg")),
 		).Title("Display primitives").Description("Read-only render blocks for detail/show pages.").
 			Icon("monitor").Collapsible().Columns(admin.Cols(2)),
 		s.Grid(admin.Breakpoints{SM: 1, MD: 2, LG: 4},
@@ -389,4 +389,19 @@ func short(v any) string {
 	}
 
 	return string(raw)
+}
+
+func TestKeyValueEntriesKeepTheirOrder(t *testing.T) {
+	s := admin.NewS(nil)
+	wired, err := admin.Materialize(nil, s.DisplayKeyValue(admin.KV("Zeta", 1), admin.KV("Alpha", "two")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(wired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"entries":{"Zeta":1,"Alpha":"two"}`) {
+		t.Fatalf("entries lost their order: %s", raw)
+	}
 }

@@ -158,6 +158,17 @@ func materialize(ctx *Ctx, value any) (any, error) {
 		return materialize(ctx, wired)
 	case map[string]any:
 		return materializeMap(ctx, v)
+	case Entries:
+		out := make(Entries, len(v))
+		for i, entry := range v {
+			value, err := materialize(ctx, entry.Value)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", entry.Key, err)
+			}
+			out[i] = Entry{Key: entry.Key, Value: value}
+		}
+
+		return out, nil
 	case []any:
 		return materializeList(ctx, v)
 	case string, bool, int, int64, float64, json.Number:

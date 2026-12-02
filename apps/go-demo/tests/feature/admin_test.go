@@ -48,7 +48,7 @@ func TestTheSidebarListsEveryRootPage(t *testing.T) {
 	signedIn(t).Get("/admin/posts").AssertInertiaMatches(func(props *webtest.JSON) {
 		props.Count("tbtop.nav", 4)
 		props.Count("tbtop.nav.0.items", 2)
-		props.Count("tbtop.nav.1.items", 4)
+		props.Count("tbtop.nav.1.items", 5)
 		props.Where("tbtop.nav.0.items.0.href", func(href string) bool { return href == "/admin" })
 		props.Etc()
 	})
