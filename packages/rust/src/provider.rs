@@ -137,10 +137,17 @@ impl ServiceProvider for TabletopServiceProvider {
             async move { Ok(registry) }
         });
 
-        // The media library's tables (`SqlMediaLibrary`), skipped where PHP made them.
+        // The media library's tables, only for a panel on `SqlMediaLibrary` (skipped where
+        // PHP made them).
         #[cfg(feature = "database")]
-        app.migrations()
-            .add(laravel::db::migrations!("database/migrations"));
+        if self
+            .panels
+            .iter()
+            .any(|p| p.media.as_ref().is_some_and(|m| m.uses_package_tables()))
+        {
+            app.migrations()
+                .add(laravel::db::migrations!("database/migrations"));
+        }
 
         let panels: Vec<Arc<TabletopAdmin>> = self.panels.iter().cloned().map(Arc::new).collect();
         let guard = self.guard.clone();

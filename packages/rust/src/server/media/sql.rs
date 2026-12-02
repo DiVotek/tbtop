@@ -33,7 +33,9 @@ const ITEM_COLUMNS: [&str; 13] = [
 /// A [`MediaLibrary`] on Laravel for Rust's database, sharing PHP tbtop/admin's tables, so a
 /// site that reads `tbtop_media` (tbtop/cms) finds what the panel uploads. Files go to
 /// `tbtop-media/{random}.{ext}` on the disk (the `public` storage disk by default, served
-/// at `/storage`). The migrations come with [`TabletopServiceProvider`](crate::TabletopServiceProvider).
+/// at `/storage`), the extension taken from the stored type, not the client's file name.
+/// [`TabletopServiceProvider`](crate::TabletopServiceProvider) adds the tables' migrations
+/// for a panel on this library.
 ///
 /// ```no_run
 /// use std::sync::Arc;
@@ -44,8 +46,9 @@ const ITEM_COLUMNS: [&str; 13] = [
 ///     .media(Arc::new(SqlMediaLibrary::new()));
 /// ```
 ///
-/// Not ported from PHP: resized variants (`sizes` stays empty), SVG sanitizing, file
-/// deletion with the row, and fetching an imported URL (its row has no file).
+/// Not ported from PHP: resized variants (`sizes` stays empty), SVG sanitizing (the upload
+/// route refuses SVG), file deletion with the row or on replace, and fetching an imported
+/// URL (its row has no file).
 #[must_use]
 pub struct SqlMediaLibrary {
     connection: ConnectionRef,
@@ -194,15 +197,10 @@ fn now() -> String {
         .to_string()
 }
 
-/// `tbtop-media/{40 random}.{ext}`, the shape PHP's `$file->store('tbtop-media')` gives.
-fn new_path(name: &str) -> String {
-    let ext: String = name
-        .rsplit_once('.')
-        .map(|(_, ext)| ext.to_ascii_lowercase())
-        .filter(|ext| {
-            !ext.is_empty() && ext.len() <= 8 && ext.bytes().all(|b| b.is_ascii_alphanumeric())
-        })
-        .unwrap_or_else(|| "bin".into());
+/// `tbtop-media/{40 random}.{ext}`, the shape PHP's `$file->store('tbtop-media')` gives, with
+/// the extension of the stored type.
+fn new_path(name: &str, mime: &str) -> String {
+    let ext = super::mime::extension(mime, name);
     format!("tbtop-media/{}.{ext}", laravel::str::random(40))
 }
 
@@ -225,7 +223,8 @@ impl MediaLibrary for SqlMediaLibrary {
             None => col("folder_id").is_null(),
         });
         if let Some(term) = query.search.as_deref().filter(|s| !s.is_empty()) {
-            base = base.filter(col("name").like(format!("%{term}%")));
+            // `%` and `_` in the term match only themselves.
+            base = base.filter(col("name").contains(term));
         }
         let total = match base.clone().count().await {
             Ok(total) => total as usize,
@@ -287,7 +286,7 @@ impl MediaLibrary for SqlMediaLibrary {
             .set("folder_id", folder_id)
             .set("name", name.clone())
             .set("disk", self.disk_name.clone())
-            .set("path", new_path(&name))
+            .set("path", new_path(&name, &mime))
             .set("mime", mime.chars().take(100).collect::<String>())
             .set("size", size as i64)
             .set("sizes", "{}")
@@ -344,7 +343,7 @@ impl MediaLibrary for SqlMediaLibrary {
         bytes: Vec<u8>,
     ) -> Option<MediaItem> {
         self.row(id).await?;
-        let path = new_path(&name);
+        let path = new_path(&name, &mime);
         if let Err(e) = self.disk.put(&path, bytes.clone()).await {
             tracing::warn!(id, error = %e, "media.store_failed");
             return None;
@@ -447,6 +446,10 @@ impl MediaLibrary for SqlMediaLibrary {
     }
 
     /// Its items and subfolders move to the root, as PHP's `nullOnDelete` keys do.
+    fn uses_package_tables(&self) -> bool {
+        true
+    }
+
     async fn delete_folder(&self, id: i64) -> bool {
         let Some(db) = self.db() else { return false };
         let to_root = |column: &'static str| Values::new().set(column, None::<i64>);
@@ -537,6 +540,37 @@ mod tests {
             stored.url
         );
         assert_eq!(media.get_bytes(item.id).await, Some(png(640, 480)));
+    }
+
+    #[tokio::test]
+    async fn the_stored_extension_follows_the_type_and_search_is_literal() {
+        let media = library().await;
+        let item = media
+            .create_item(
+                "evil.html".into(),
+                "image/png".into(),
+                1,
+                String::new(),
+                None,
+            )
+            .await;
+        assert!(item.url.ends_with(".png"), "{}", item.url);
+        media
+            .create_item(
+                "50%_off.png".into(),
+                "image/png".into(),
+                1,
+                String::new(),
+                None,
+            )
+            .await;
+
+        let search = |term: &str| MediaListQuery {
+            search: Some(term.into()),
+            ..MediaListQuery::default()
+        };
+        assert_eq!(media.list(&search("%")).await.total, 1);
+        assert_eq!(media.list(&search("_")).await.total, 1);
     }
 
     #[tokio::test]

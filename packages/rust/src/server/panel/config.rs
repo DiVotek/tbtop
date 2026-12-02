@@ -265,6 +265,9 @@ pub struct PanelConfig {
     /// Ability (see `TabletopAdmin::configure_abilities`) every media-library request must
     /// pass; `None` lets every user who passes the panel's auth use the media API.
     pub media_gate: Option<String>,
+    /// MIME patterns (`fnmatch`) the media library stores; empty allows every type. HTML,
+    /// the XML family and SVG are refused whatever this says (PHP `Media\MimePolicy`).
+    pub media_accept: Vec<String>,
 }
 
 impl std::fmt::Debug for PanelConfig {
@@ -300,6 +303,10 @@ impl Default for PanelConfig {
             user_menu_items: Vec::new(),
             chrome: None,
             media_gate: None,
+            media_accept: crate::server::media::mime::DEFAULT_ACCEPT
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
         }
     }
 }
@@ -421,6 +428,19 @@ impl PanelConfig {
     #[must_use]
     pub fn media_gate(mut self, ability: impl Into<String>) -> Self {
         self.media_gate = Some(ability.into());
+        self
+    }
+
+    /// The MIME patterns (`fnmatch`, e.g. `image/*`) the media library accepts; an empty
+    /// list allows every type but active markup (PHP `tbtop-admin.media.accept`). The
+    /// default is PHP's list: images, PDF, text, Office documents, zip, audio and video.
+    #[must_use]
+    pub fn media_accept<I, P>(mut self, patterns: I) -> Self
+    where
+        I: IntoIterator<Item = P>,
+        P: Into<String>,
+    {
+        self.media_accept = patterns.into_iter().map(Into::into).collect();
         self
     }
 
