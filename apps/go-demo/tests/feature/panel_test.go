@@ -1,7 +1,7 @@
 package feature_test
 
 import (
-	"strings"
+	"fmt"
 	"testing"
 
 	"go.laravel.com/db"
@@ -91,18 +91,19 @@ func TestEveryPageOfThePanelRenders(t *testing.T) {
 
 // The demo's switchers keep a visitor's style preset and layout for the session.
 func TestTheStyleAndLayoutPicksStickForTheSession(t *testing.T) {
-	client := signedIn(t)
-	visit := func(path string) string {
-		return client.WithHeader("X-Inertia", "true").Get(path).AssertOK().Body
+	tester, _ := panelFor(t)
+	shell := func(path string) string {
+		page := tester.Page(path).AssertOK()
+		props, _ := page.Response().JSON.(map[string]any)["props"].(map[string]any)
+		tbtop, _ := props["tbtop"].(map[string]any)
+		appearance, _ := tbtop["appearance"].(map[string]any)
+
+		return fmt.Sprint(appearance["stylePreset"], " ", tbtop["navigation"])
 	}
 
-	first := visit("/admin/posts?style=mira&nav=rail-sidebar")
-	for _, body := range []string{first, visit("/admin/users")} {
-		if !strings.Contains(body, `"stylePreset":"mira"`) || !strings.Contains(body, `"navigation":"rail-sidebar"`) {
-			t.Fatalf("pick not applied: %.300s", body)
+	for _, path := range []string{"posts?style=mira&nav=rail-sidebar", "users", "users?style=nope"} {
+		if got := shell(path); got != "mira rail-sidebar" {
+			t.Fatalf("%s: got %q, want the session's pick", path, got)
 		}
-	}
-	if body := visit("/admin/users?style=nope"); !strings.Contains(body, `"stylePreset":"mira"`) {
-		t.Fatal("an unknown style must keep the earlier pick")
 	}
 }
