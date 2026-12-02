@@ -29,7 +29,7 @@ pub mod sql_driver;
 mod tables;
 mod uploads;
 
-pub use admin::{LOCALE_SESSION_KEY, TabletopAdmin};
+pub use admin::{LOCALE_SESSION_KEY, PanelGate, TabletopAdmin};
 pub use driver::{
     Aggregate, Clause, InMemoryDriver, QueryDriver, QueryResult, TablePlan, TableQuery,
     aggregate_in_memory, compute_aggregate,

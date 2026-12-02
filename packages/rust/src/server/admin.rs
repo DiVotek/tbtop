@@ -42,6 +42,7 @@ pub struct TabletopAdmin {
     logout_handler: Option<LogoutHandler>,
     host_rules: HostRules,
     pub(crate) routes: Vec<PanelRoutes>,
+    pub(crate) gate: Option<Arc<dyn PanelGate>>,
 }
 
 impl TabletopAdmin {
@@ -59,6 +60,7 @@ impl TabletopAdmin {
             logout_handler: None,
             host_rules: HostRules::default(),
             routes: Vec::new(),
+            gate: None,
         }
     }
 
@@ -103,6 +105,15 @@ impl TabletopAdmin {
         routes: impl Fn(&mut laravel::routing::Router) + Send + Sync + 'static,
     ) -> Self {
         self.routes.push(Arc::new(routes));
+        self
+    }
+
+    /// Who of the signed-in users may use the panel: one the gate refuses gets a `403` on
+    /// every page and endpoint but the public ones (a guest is still sent to sign in). For a
+    /// package whose panel serves only some of the host's users (PHP's `EnsureCmsAdmin`).
+    #[must_use]
+    pub fn gate(mut self, gate: impl PanelGate + 'static) -> Self {
+        self.gate = Some(Arc::new(gate));
         self
     }
 
@@ -232,4 +243,10 @@ impl TabletopAdmin {
             _ => format!("{prefix}/{path}"),
         }
     }
+}
+
+/// Decides whether a signed-in user may use a panel ([`TabletopAdmin::gate`]).
+#[async_trait::async_trait]
+pub trait PanelGate: Send + Sync {
+    async fn allows(&self, user: &AuthUser) -> Result<bool, crate::error::AdminError>;
 }

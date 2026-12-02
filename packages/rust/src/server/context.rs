@@ -206,6 +206,19 @@ impl PanelRequest {
             _ => unauthenticated(),
         }))
     }
+
+    /// [`deny_guest`](Self::deny_guest), then the panel's [gate](crate::TabletopAdmin::gate):
+    /// a signed-in user it refuses gets a `403`.
+    pub async fn authorize(&self) -> Result<(), Rejection> {
+        self.deny_guest()?;
+        let (Some(gate), Some(user)) = (&self.admin.gate, &self.ctx.user) else {
+            return Ok(());
+        };
+        match gate.allows(user).await? {
+            true => Ok(()),
+            false => Err(AdminError::forbidden("Forbidden.").into()),
+        }
+    }
 }
 
 impl<St: Send + Sync> FromRequestParts<St> for PanelRequest {
@@ -244,7 +257,7 @@ impl<St: Send + Sync> FromRequestParts<St> for PanelUser {
 
     async fn from_request_parts(parts: &mut Parts, state: &St) -> Result<Self, Rejection> {
         let req = PanelRequest::from_request_parts(parts, state).await?;
-        req.deny_guest()?;
+        req.authorize().await?;
         Ok(Self(req))
     }
 }
@@ -283,7 +296,7 @@ impl<St: Send + Sync> FromRequestParts<St> for ResolvedPage {
                 AdminError::internal_message("page route without BindPage middleware")
             })?;
         if !page.is_public() {
-            req.deny_guest()?;
+            req.authorize().await?;
         }
         let route_params = parts
             .extensions

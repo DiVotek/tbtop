@@ -10,8 +10,8 @@ use laravel::testing::prelude::*;
 use serde_json::json;
 use tbtop_admin::auth::current_auth;
 use tbtop_admin::prelude::{
-    AdminError, AuthUser, Effects, FormSubmitCtx, LoginPage, Node, Page, PanelConfig, ProfilePage,
-    S, TabletopAdmin, TabletopServiceProvider, ValidationErrors,
+    AdminError, AuthUser, Effects, FormSubmitCtx, LoginPage, Node, Page, PanelConfig, PanelGate,
+    ProfilePage, S, TabletopAdmin, TabletopServiceProvider, ValidationErrors,
 };
 
 #[derive(Clone, Debug, Authenticatable)]
@@ -99,6 +99,16 @@ async fn whoami() -> laravel::Result<laravel::http::Response> {
     Ok(Json(json!({ "email": user.map(|u| u.email) })).into_response())
 }
 
+/// The panel's gate: only `@admin.com` addresses may use it.
+struct AdminsOnly;
+
+#[async_trait]
+impl PanelGate for AdminsOnly {
+    async fn allows(&self, user: &AuthUser) -> Result<bool, AdminError> {
+        Ok(user.email.ends_with("@admin.com"))
+    }
+}
+
 async fn app() -> laravel::Application {
     let users = Arc::new(Users::default());
     let seeded = Arc::clone(&users);
@@ -113,7 +123,8 @@ async fn app() -> laravel::Application {
             )
             .routes(|route| {
                 route.post("/whoami", whoami);
-            });
+            })
+            .gate(AdminsOnly);
 
     let app = laravel::Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -132,11 +143,19 @@ async fn app() -> laravel::Application {
         .create();
     app.scope(async || {
         let password = hash::make("password").await.unwrap();
+        let customer = password.clone();
         seeded.all().push(User {
             id: 1,
             name: "Admin".into(),
             email: "admin@admin.com".into(),
             password: Some(password),
+            remember_token: None,
+        });
+        seeded.all().push(User {
+            id: 2,
+            name: "Customer".into(),
+            email: "customer@example.com".into(),
+            password: Some(customer),
             remember_token: None,
         });
     })
@@ -362,4 +381,33 @@ async fn a_host_route_sits_under_the_prefix_behind_the_sign_in() {
         .await;
     res.assert_ok();
     assert_eq!(res.json()["email"], "admin@admin.com");
+}
+
+#[tokio::test]
+async fn a_signed_in_user_the_gate_refuses_gets_a_403_everywhere_but_the_public_pages() {
+    let app = app().await;
+    let signed_in = app
+        .post("/admin/login/forms/login")
+        .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
+        .json(json!({ "email": "customer@example.com", "password": "password" }))
+        .await;
+    signed_in.assert_status(303);
+
+    app.get("/admin/dash")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_status(403);
+    app.post("/admin/whoami")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_status(403);
+    app.get("/admin/api/notifications")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_status(403);
+    app.get("/admin/login")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_ok();
 }
