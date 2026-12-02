@@ -47,7 +47,7 @@ impl TableParams {
     /// or a page window of `0` is a `400`, never a name handed to the driver.
     pub(crate) fn to_query(&self, table: &TableBuilder) -> Result<TableQuery, AdminError> {
         let mut tq = TableQuery::new();
-        tq.search_fields = table.searchable_fields.clone();
+        tq.search_fields = table.search_fields();
         tq.search_text = self.search.clone();
         tq.page = positive("page", self.page.unwrap_or(1))?;
         tq.per_page = positive(
@@ -58,11 +58,13 @@ impl TableParams {
         let default_sort = table.default_sort_spec();
         match (&self.sort, default_sort) {
             (Some(field), default) => {
+                let column = columns(table).find(|c| c.sortable && &c.name == field);
                 let is_default = default.is_some_and(|(f, _)| &f == field);
-                if !is_default && !columns(table).any(|c| c.sortable && &c.name == field) {
-                    return Err(unknown("sortable column", field, table));
-                }
-                tq.sort_field = Some(field.clone());
+                tq.sort_field = Some(match column {
+                    Some(column) => column.sort_field().to_string(),
+                    None if is_default => field.clone(),
+                    None => return Err(unknown("sortable column", field, table)),
+                });
                 tq.sort_dir = self.dir.unwrap_or(SortDir::Asc);
             }
             (None, Some((field, dir))) => {
@@ -132,12 +134,10 @@ impl FilterValue {
     }
 }
 
-/// Every column of the table, group columns' children included.
+/// Every visible column of the table, group columns' children included: a hidden column
+/// cannot be probed through sort or search.
 fn columns(table: &TableBuilder) -> impl Iterator<Item = &Column> {
-    table
-        .columns
-        .iter()
-        .flat_map(|c| std::iter::once(c).chain(c.group_columns.iter()))
+    table.meta_columns()
 }
 
 fn unknown(what: &str, name: &str, table: &TableBuilder) -> AdminError {

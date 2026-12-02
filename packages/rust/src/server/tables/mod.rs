@@ -4,6 +4,7 @@
 pub(crate) mod cells;
 pub(crate) mod export;
 pub(crate) mod params;
+pub(crate) mod projection;
 
 use laravel::http::{IntoResponse, Json, Response};
 use laravel::routing::Params;
@@ -17,6 +18,7 @@ use super::context::ResolvedPage;
 use super::driver::{Aggregate, Clause, QueryDriver, TableQuery};
 use super::query::QueryParams;
 use params::TableParams;
+use projection::Projection;
 
 #[derive(Deserialize)]
 pub(crate) struct TableRoute {
@@ -36,6 +38,17 @@ pub(crate) fn source(table: &TableBuilder) -> &str {
     table.table_source.as_deref().unwrap_or(&table.name)
 }
 
+/// The content locale translatable cells show: the panel's default locale when it is a
+/// content locale, else the first content locale (PHP `LocaleService::defaultContentLocale`).
+pub(crate) fn content_locale(page: &ResolvedPage) -> String {
+    let config = &page.admin().config;
+    let locales = &config.content_locales;
+    if locales.contains(&config.default_locale) {
+        return config.default_locale.clone();
+    }
+    locales.first().cloned().unwrap_or_else(|| "en".into())
+}
+
 /// `GET …/tables/{tbtopTable}` — `{data: {data, total, page, perPage, tabCounts?, summaries?}}`.
 pub(crate) async fn index(
     Params(route): Params<TableRoute>,
@@ -48,18 +61,14 @@ pub(crate) async fn index(
     let source = source(&table);
     let res = driver.query(source, &tq).await?;
 
-    let mut rows = res.rows;
-    for row in &mut rows {
-        if let Some(ref url_fn) = table.record_url_fn {
-            row.insert("_recordUrl".into(), url_fn(row));
-        }
-        for col in &table.columns {
-            if let Some(ref link_fn) = col.link_fn {
-                row.insert(format!("_link_{}", col.name), link_fn(row));
-            }
-        }
+    let summaries = summaries(driver, &table, &tq, &res.rows).await;
+    let locale = content_locale(&page);
+    let rows = Projection {
+        table: &table,
+        key: driver.key_name_for(source),
+        locale: &locale,
     }
-    let summaries = summaries(driver, &table, &tq, &rows).await;
+    .rows(&res.rows);
     let tab_counts = tab_counts(driver, &table).await?;
 
     let mut payload = Map::new();
@@ -85,7 +94,7 @@ async fn summaries(
     rows: &[Map<String, Value>],
 ) -> Map<String, Value> {
     let mut out = Map::new();
-    for col in table.columns.iter().filter(|c| !c.summaries.is_empty()) {
+    for col in table.value_columns().filter(|c| !c.summaries.is_empty()) {
         let mut values = Vec::new();
         for sum in &col.summaries {
             values.push(match sum.custom_fn {

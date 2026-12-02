@@ -47,9 +47,9 @@ pub(crate) async fn update(
         ));
     }
     let CellEdit { id, mut value } = serde_json::from_value(Value::Object(edit))?;
+    // A column gated out by `hidden()` / `visible(false)` is never editable.
     let col = table
-        .columns
-        .iter()
+        .visible_columns()
         .find(|c| c.name == route.column)
         .ok_or_else(|| AdminError::not_found("Column not found."))?;
     if col.editable_as.is_none() {

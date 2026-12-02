@@ -10,6 +10,7 @@ pub mod effects;
 pub mod enums;
 pub mod fields;
 pub mod form;
+pub mod format;
 pub mod layout;
 pub mod node;
 pub mod rules;
@@ -21,8 +22,7 @@ pub mod widgets;
 pub use action::{ActionBuilder, ActionCtx, RowCtx, SelectionCtx, export_action};
 pub use blocks::{
     AlertBlock, BadgeSpec, DisplayImageBlock, DisplayKeyValueBlock, DisplayRichtextBlock,
-    DisplayValueBlock, HtmlBlock, IconMapSpec, MarkdownBlock, TextBlock, format_decimal,
-    format_php_date,
+    DisplayValueBlock, HtmlBlock, IconMapSpec, MarkdownBlock, TextBlock,
 };
 pub use callback::{Callback, CallbackData};
 pub use cond::{CmpOp, Cond, UnknownCmpOp};
@@ -40,6 +40,7 @@ pub use fields::{
     OptionDisplay, kind as field_kind,
 };
 pub use form::{FormBuilder, FormChild, FormSubmitCtx, IntoFormChildren, rule_entries_of};
+pub use format::{format_php_date, kind_format, number_format};
 pub use layout::{
     CollapsibleBuilder, FlexBuilder, GridBuilder, RowBuilder, SectionBuilder, StackBuilder,
     TabPanel, TabsBuilder,
@@ -50,7 +51,7 @@ pub use rules::{
     to_constraints,
 };
 pub use s::S;
-pub use table::{Column, InlineSaveCtx, Summary, SummaryKind, Tab, TableBuilder};
+pub use table::{BooleanDisplay, Column, InlineSaveCtx, Summary, SummaryKind, Tab, TableBuilder};
 pub use walk::PageRegistry;
 pub use widgets::{ChartBuilder, ListBuilder, ListItem, LiveRegion, Stat};
 
