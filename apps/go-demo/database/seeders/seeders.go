@@ -2,6 +2,7 @@ package seeders
 
 import (
 	"context"
+	tbtop "github.com/DiVotek/tbtop/packages/go/admin"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"go.laravel.com/model"
 
 	"app/models"
+	"app/panel"
 )
 
 var All = []laravel.Seeder{
@@ -48,9 +50,11 @@ func database(ctx context.Context) error {
 		return err
 	}
 
-	_, _, err = model.FirstOrCreate[models.Setting](ctx, db.Values{}, db.Values{})
+	if _, _, err = model.FirstOrCreate[models.Setting](ctx, db.Values{}, db.Values{}); err != nil {
+		return err
+	}
 
-	return err
+	return seedNotifications(ctx, admin)
 }
 
 type location struct {
@@ -236,4 +240,17 @@ func bodyWithEmbeds() map[string]any {
 			paragraph("The legacy block above is not declared by this field."),
 		},
 	}}
+}
+
+// seedNotifications gives the admin a welcome in the header bell, once.
+func seedNotifications(ctx context.Context, admin models.User) error {
+	count, err := db.Table("notifications").WhereEq("notifiable_id", admin.ID).Count(ctx)
+	if err != nil || count > 0 {
+		return err
+	}
+
+	return tbtop.NewNotification("Welcome to the Go demo").
+		Body("Every page here is served by the Go port of tbtop admin.").
+		Success().Link("Open posts", "/admin/posts").
+		SendTo(ctx, panel.Notifications, &admin)
 }

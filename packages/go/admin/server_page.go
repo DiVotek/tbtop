@@ -139,7 +139,7 @@ func (p *Panel) sharedProps(r *web.Request, ctx *Ctx) (map[string]any, error) {
 		"messages":             p.clientMessages(ctx.Locale),
 		"contentLocales":       ctx.ContentLocales,
 		"defaultContentLocale": ctx.DefaultLocale(),
-		"notifications":        map[string]any{"pollInterval": nil},
+		"notifications":        map[string]any{"pollInterval": p.Notifications.pollProp()},
 		"palette":              p.paletteProp(ctx),
 	}, nil
 }

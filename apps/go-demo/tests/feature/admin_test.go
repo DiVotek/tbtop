@@ -19,6 +19,14 @@ func signedIn(t *testing.T) *laraveltest.Client {
 	return client.ActingAs(&admin)
 }
 
+func signedOut(t *testing.T) *laraveltest.Client {
+	t.Helper()
+	client := tests.New(t)
+	client.Seed("database")
+
+	return client
+}
+
 func TestGuestsCannotReachPanelPages(t *testing.T) {
 	client := tests.New(t)
 

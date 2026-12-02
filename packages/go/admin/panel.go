@@ -154,6 +154,8 @@ type Panel struct {
 	Logout func(r *web.Request) error
 	// Driver runs table, relation and reorder queries; DefaultDriver when nil.
 	Driver QueryDriver
+	// Notifications turns on the header bell and its API under {prefix}/api/notifications.
+	Notifications *Notifications
 	// HostRules are rules only the host can check (unique, exists).
 	HostRules map[string]HostRule
 	// TrimExcept names more keys TrimStrings leaves alone; DisableTrim turns trimming off.

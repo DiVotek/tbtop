@@ -78,6 +78,9 @@ func (p *Panel) Handle(r *web.Request) *web.Response {
 	if res := p.panelRoute(r, path); res != nil {
 		return res
 	}
+	if res := p.notificationsRoute(r, path); res != nil {
+		return res
+	}
 	if res := p.endpoint(r, path); res != nil {
 		return res
 	}

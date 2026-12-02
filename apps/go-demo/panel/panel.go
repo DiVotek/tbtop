@@ -10,6 +10,9 @@ import (
 	"app/models"
 )
 
+// Notifications is the bell's store, on Laravel's notifications table.
+var Notifications = admin.SQLNotifications{}
+
 // Admin is the demo panel served under /admin.
 func Admin() *admin.Panel {
 	return &admin.Panel{
@@ -24,6 +27,7 @@ func Admin() *admin.Panel {
 		ContentLocales: []string{"en", "uk"},
 		Driver:         admin.SQLDriver{},
 		HostRules:      admin.DatabaseHostRules(),
+		Notifications:  &admin.Notifications{Store: Notifications},
 		Pages: []*admin.Page{
 			dashboardPage(),
 			postsPage(),

@@ -10,4 +10,5 @@ var All = []db.Migration{
 	{Name: "2026_12_02_000002_add_role_and_city_to_users_table", Run: addRoleAndCityToUsersTable},
 	{Name: "2026_12_02_000003_create_posts_table", Run: createPostsTable},
 	{Name: "2026_12_02_000004_create_brands_and_settings_tables", Run: createBrandsAndSettingsTables},
+	{Name: "2026_12_02_000005_create_notifications_table", Run: createNotificationsTable},
 }
