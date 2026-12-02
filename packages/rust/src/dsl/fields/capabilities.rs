@@ -100,7 +100,7 @@ impl<K: HasAsyncOptions> FieldBuilder<K> {
     {
         self.options_query = Some(from_async(move |(search, deps)| f(search, deps)));
         self.options_rows = None;
-        self
+        self.fetched_options()
     }
 
     /// Resolves stored value(s) to options (`{ value }` / `{ values }` requests) for

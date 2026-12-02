@@ -170,3 +170,31 @@ async fn a_custom_field_answers_its_own_options() {
         .unwrap();
     assert_eq!(found[0].label, "found home");
 }
+
+#[test]
+fn a_select_with_server_options_is_marked_async_on_the_wire() {
+    let s = S::new();
+    let using = s
+        .select("tag")
+        .options_using(|_, _| async { Ok(vec![]) })
+        .into_node();
+    let erased: FieldBuilder = s.select("tag").multiple().into();
+    let erased = erased
+        .options_using(|_, _| async { Ok(vec![]) })
+        .into_node();
+    let fixed = s
+        .select("tag")
+        .options([FieldOption::new("a", "A")])
+        .into_node();
+    let custom = FieldBuilder::custom("link", "target")
+        .options_using(|_, _| async { Ok(vec![]) })
+        .into_node();
+    assert_eq!(using.options.get("async"), Some(&serde_json::json!(true)));
+    assert_eq!(erased.options.get("async"), Some(&serde_json::json!(true)));
+    assert_eq!(fixed.options.get("async"), None);
+    assert_eq!(
+        custom.options.get("async"),
+        None,
+        "a custom kind fetches on its own terms"
+    );
+}

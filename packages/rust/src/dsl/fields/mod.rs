@@ -264,6 +264,16 @@ impl<K> FieldBuilder<K> {
         self
     }
 
+    /// A select whose options come from the server says so on the wire (`async`): the
+    /// client fetches them from the `select-options` endpoint only then.
+    fn fetched_options(self) -> Self {
+        if self.kind == "select" {
+            self.put("async", true)
+        } else {
+            self
+        }
+    }
+
     fn push_rule(mut self, rule: Rule) -> Self {
         append_rules(&mut self.rules, vec![rule]);
         self
@@ -405,7 +415,7 @@ impl FieldBuilder<Dynamic> {
     {
         self.options_query = Some(from_async(move |(search, deps)| f(search, deps)));
         self.options_rows = None;
-        self
+        self.fetched_options()
     }
 
     /// Resolves a custom field's stored value(s) to options (`{ value }` / `{ values }`).
