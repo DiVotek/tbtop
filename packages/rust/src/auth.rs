@@ -4,41 +4,131 @@
 //! these pages provide the standard Tabletop auth screens (`layout: "auth"` for
 //! guest flows, `layout: "admin"` for profile) wired to host callbacks.
 
+use std::collections::HashMap;
+use std::future::Future;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
-use crate::dsl::{Color, Effects, FormSubmitCtx, IntoNode, Node, Rule, S, SectionOpts};
+use crate::dsl::{AuthUser, Color, Effects, FormSubmitCtx, IntoNode, Node, Rule, S, SectionOpts};
 use crate::error::AdminError;
 use crate::server::Page;
 
 pub type AuthSubmitHandler = Arc<dyn Fn(FormSubmitCtx) -> Effects + Send + Sync>;
 
+/// The host's authentication guard, as seen by one request.
+///
+/// The host owns authentication: [`TabletopServiceProvider::auth`](crate::TabletopServiceProvider::auth)
+/// adapts Laravel for Rust's session guard (`laravel::auth::Auth<U>`) to this trait, and
+/// the panel only ever reads the signed-in user through it — never from a request header.
+#[async_trait]
+pub trait RequestAuth: Send + Sync {
+    /// The signed-in user, or `None` for a guest.
+    async fn user(&self) -> Result<Option<AuthUser>, AdminError>;
+
+    /// Checks the credentials and, when they match, signs the user in (new session id).
+    /// Returns `None` when they don't match.
+    async fn attempt(
+        &self,
+        login: &str,
+        password: &str,
+        remember: bool,
+    ) -> Result<Option<AuthUser>, AdminError>;
+
+    /// Signs the user out and invalidates the session.
+    async fn logout(&self) -> Result<(), AdminError>;
+}
+
+tokio::task_local! {
+    static CURRENT_AUTH: Arc<dyn RequestAuth>;
+}
+
+/// The request's guard, while a panel request is being handled; `None` outside one or
+/// when the host registered no guard.
+///
+/// Form and action handlers (e.g. a custom sign-in page) use it to sign users in or out.
+pub fn current_auth() -> Option<Arc<dyn RequestAuth>> {
+    CURRENT_AUTH.try_with(Arc::clone).ok()
+}
+
+/// Runs `fut` with `auth` as the [`current_auth`] guard.
+pub(crate) async fn with_auth<F: Future>(auth: Option<Arc<dyn RequestAuth>>, fut: F) -> F::Output {
+    match auth {
+        Some(auth) => CURRENT_AUTH.scope(auth, fut).await,
+        None => fut.await,
+    }
+}
+
+const FAILED_LOGIN: &str = "These credentials do not match our records.";
+
 /// Email + password sign-in page (`/admin/login`, `layout: "auth"`).
+///
+/// Submitting checks the credentials against the host's guard ([`current_auth`]): a match
+/// signs the user in and redirects to [`LoginPage::redirect_to`] (default: the panel home,
+/// `/admin`); a mismatch answers a validation error on `email`.
 pub struct LoginPage {
     path: String,
     forgot_password_url: Option<String>,
-    on_submit: AuthSubmitHandler,
+    redirect_to: String,
+}
+
+impl Default for LoginPage {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl LoginPage {
-    pub fn new(on_submit: impl Fn(FormSubmitCtx) -> Effects + Send + Sync + 'static) -> Self {
+    pub fn new() -> Self {
         Self {
             path: "login".into(),
             forgot_password_url: None,
-            on_submit: Arc::new(on_submit),
+            redirect_to: "/admin".into(),
         }
     }
 
+    #[must_use]
     pub fn path(mut self, path: impl Into<String>) -> Self {
         self.path = path.into();
         self
     }
 
+    #[must_use]
     pub fn forgot_password_url(mut self, url: impl Into<String>) -> Self {
         self.forgot_password_url = Some(url.into());
         self
+    }
+
+    /// Where a successful sign-in lands (default `/admin`).
+    #[must_use]
+    pub fn redirect_to(mut self, url: impl Into<String>) -> Self {
+        self.redirect_to = url.into();
+        self
+    }
+}
+
+async fn sign_in(ctx: FormSubmitCtx, redirect_to: String) -> Result<Effects, AdminError> {
+    let auth = current_auth().ok_or_else(|| {
+        AdminError::internal_message(
+            "LoginPage needs an auth guard: register one with TabletopServiceProvider::auth::<User>()",
+        )
+    })?;
+    let field = |name: &str| ctx.data.get(name).and_then(Value::as_str).unwrap_or("");
+    let remember = ctx
+        .data
+        .get("remember")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    match auth
+        .attempt(field("email"), field("password"), remember)
+        .await?
+    {
+        Some(_) => Ok(Effects::make().redirect(redirect_to)),
+        None => Err(AdminError::Validation(HashMap::from([(
+            "email".to_string(),
+            vec![FAILED_LOGIN.to_string()],
+        )]))),
     }
 }
 
@@ -74,7 +164,7 @@ impl Page for LoginPage {
         if let Some(ref url) = self.forgot_password_url {
             actions.push(s.action("forgot").label("Forgot password?").url(url).link());
         }
-        let handler = Arc::clone(&self.on_submit);
+        let redirect_to = self.redirect_to.clone();
         let form = s
             .form(
                 "login",
@@ -90,7 +180,7 @@ impl Page for LoginPage {
             )
             .guard_unsaved(false)
             .record(json!({ "email": "", "password": "", "remember": false }))
-            .on_submit(move |ctx| handler(ctx));
+            .on_submit_async(move |ctx| sign_in(ctx, redirect_to.clone()));
 
         Ok(s.stack((s.heading("Sign in"), form)))
     }

@@ -29,13 +29,17 @@ regex = "1"
 chrono = { version = "0.4", features = ["serde"] }
 ammonia = "4"
 pulldown-cmark = "0.13"
-base64 = "0.22"
 hmac = "0.12"
 sha2 = "0.10"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 async-trait = "0.1"
 futures = "0.3"
+tokio = { version = "1", features = ["rt", "fs"] }
+tracing = "0.1"
+rust_xlsxwriter = "0.89"
+mime_guess = "2"
+csv = "1"
 sqlx = { version = "0.8", optional = true, default-features = false, features = ["runtime-tokio", "json"] }
 
 [dev-dependencies]

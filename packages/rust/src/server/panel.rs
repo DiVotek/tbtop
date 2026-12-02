@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::dsl::{AuthUser, Node, RenderContext, S};
-use crate::error::AdminError;
+use crate::error::{AdminError, StorageError};
 
 /// A single admin page authored in the Tabletop Rust DSL.
 #[async_trait]
@@ -257,6 +257,9 @@ pub struct PanelConfig {
     pub extra_nav: Vec<NavItem>,
     pub user_menu_items: Vec<UserMenuItem>,
     pub chrome: Option<Arc<dyn Chrome>>,
+    /// Ability (see `TabletopAdmin::configure_abilities`) every media-library request must
+    /// pass; `None` lets every user who passes the panel's auth use the media API.
+    pub media_gate: Option<String>,
 }
 
 impl std::fmt::Debug for PanelConfig {
@@ -291,6 +294,7 @@ impl Default for PanelConfig {
             extra_nav: Vec::new(),
             user_menu_items: Vec::new(),
             chrome: None,
+            media_gate: None,
         }
     }
 }
@@ -404,6 +408,14 @@ impl PanelConfig {
     pub fn require_auth(mut self, login_url: impl Into<String>) -> Self {
         self.require_auth = true;
         self.login_url = Some(login_url.into());
+        self
+    }
+
+    /// Restricts the media API (`{prefix}/api/media/*`) to users the named ability allows;
+    /// everyone else gets `403` (PHP `PanelConfig::mediaGate`).
+    #[must_use]
+    pub fn media_gate(mut self, ability: impl Into<String>) -> Self {
+        self.media_gate = Some(ability.into());
         self
     }
 
@@ -535,27 +547,48 @@ impl NotificationStore for InMemoryNotificationStore {
     }
 }
 
-/// Stored upload metadata returned to the client.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// A stored upload as the client receives it (`{path, url}`); `url` is the public disk URL,
+/// or a short-lived signed view URL for a private field.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredFile {
     pub path: String,
     pub url: String,
-    pub name: String,
-    pub size: usize,
 }
 
 /// Storage abstraction for `upload` fields.
+///
+/// `path` arguments are relative paths the panel built itself (`{directory}/{name}`);
+/// implementations must still refuse absolute paths and `..` segments.
 #[async_trait]
 pub trait Disk: Send + Sync {
-    async fn put(
-        &self,
-        directory: &str,
-        filename: &str,
-        bytes: Vec<u8>,
-    ) -> Result<StoredFile, String>;
-    async fn get(&self, path: &str) -> Option<Vec<u8>>;
+    /// Stores `bytes` at `path`, replacing any file there.
+    async fn put(&self, path: &str, bytes: Vec<u8>) -> Result<(), StorageError>;
+
+    /// The file at `path`, or `None` when there is none.
+    async fn get(&self, path: &str) -> Result<Option<Vec<u8>>, StorageError>;
+
+    /// The public URL of a file on a public disk (`/storage/{path}` by default).
+    fn url(&self, path: &str) -> String {
+        format!("/storage/{path}")
+    }
 }
 
+/// Rejects absolute paths, `..`, and empty segments.
+pub fn ensure_relative_path(path: &str) -> Result<(), StorageError> {
+    let valid = !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains('\\')
+        && path
+            .split('/')
+            .all(|seg| !seg.is_empty() && seg != "." && seg != "..");
+    if valid {
+        Ok(())
+    } else {
+        Err(StorageError::InvalidPath(path.to_string()))
+    }
+}
+
+/// In-memory [`Disk`] for tests and prototypes.
 #[derive(Debug, Clone, Default)]
 pub struct InMemoryDisk {
     files: Arc<RwLock<HashMap<String, Vec<u8>>>>,
@@ -569,38 +602,20 @@ impl InMemoryDisk {
 
 #[async_trait]
 impl Disk for InMemoryDisk {
-    async fn put(
-        &self,
-        directory: &str,
-        filename: &str,
-        bytes: Vec<u8>,
-    ) -> Result<StoredFile, String> {
-        let dir = directory.trim_matches('/');
-        let path = if dir.is_empty() {
-            filename.to_string()
-        } else {
-            format!("{dir}/{filename}")
-        };
-        let size = bytes.len();
+    async fn put(&self, path: &str, bytes: Vec<u8>) -> Result<(), StorageError> {
+        ensure_relative_path(path)?;
         self.files
             .write()
             .expect("disk lock")
-            .insert(path.clone(), bytes);
-        Ok(StoredFile {
-            url: format!("/storage/{path}"),
-            path,
-            name: filename.to_string(),
-            size,
-        })
+            .insert(path.to_string(), bytes);
+        Ok(())
     }
 
-    async fn get(&self, path: &str) -> Option<Vec<u8>> {
-        self.files.read().expect("disk lock").get(path).cloned()
+    async fn get(&self, path: &str) -> Result<Option<Vec<u8>>, StorageError> {
+        ensure_relative_path(path)?;
+        Ok(self.files.read().expect("disk lock").get(path).cloned())
     }
 }
-
-/// Host-supplied user resolver hook (packages never register auth guards themselves).
-pub type UserResolver = Arc<dyn Fn(&HashMap<String, String>) -> Option<AuthUser> + Send + Sync>;
 
 /// Ability registration callback invoked per request on `RenderContext`.
 pub type AbilityConfigurer = Arc<dyn Fn(&RenderContext) + Send + Sync>;

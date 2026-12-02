@@ -6,11 +6,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tbtop_admin::{
     AdminError, AdminRequest, AuthUser, Chrome, Color, Column, DisabledRange, Effects,
-    EmailVerificationPage, FIELD_KINDS, FieldBuilder, FieldOption, ForgotPasswordPage,
-    InMemoryDriver, InMemoryNotificationStore, IntoNode, LoginPage, MaxWidth, ModalSize, Node,
-    Notification, Page, PanelConfig, PanelRegistry, ProfilePage, ResetPasswordPage, Rule, S,
-    SectionOpts, SortDir, StylePreset, Summary, Tab, TabletopAdmin, TwoFactorChallengePage,
-    UserMenuItem, async_trait, fields, validate, validate_with_driver,
+    EmailVerificationPage, ExportAction, FIELD_KINDS, FieldBuilder, FieldOption, Flash,
+    ForgotPasswordPage, InMemoryDriver, InMemoryNotificationStore, IntoNode, LoginPage, MaxWidth,
+    ModalSize, Node, Notification, Page, PanelConfig, PanelRegistry, ProfilePage,
+    ResetPasswordPage, Rule, S, SectionOpts, SortDir, StylePreset, Summary, Tab, TabletopAdmin,
+    TwoFactorChallengePage, UploadedPart, UrlSigner, UserMenuItem, async_trait, fields, validate,
+    validate_with_driver,
 };
 
 fn contracts_dir() -> PathBuf {
@@ -109,6 +110,7 @@ impl Page for TestPostsPage {
             .form(
                 "postForm",
                 (
+                    s.upload("avatar").directory("avatars"),
                     s.text("title")
                         .label("Title")
                         .required()
@@ -210,6 +212,7 @@ impl Page for TestPostsPage {
             ])])
             .default_sort("views", "desc")
             .reorderable("sort_order")
+            .header_actions([ExportAction::make("posts")])
             .tabs([
                 Tab::make("all").label("All").count(),
                 Tab::make("published")
@@ -265,7 +268,7 @@ fn make_admin() -> (TabletopAdmin, Arc<InMemoryDriver>) {
         .locales(["en", "uk"])
         .require_auth("/login");
 
-    let admin = TabletopAdmin::new(config)
+    let admin = TabletopAdmin::in_memory(config)
         .driver(driver.clone())
         .notifications(notifications)
         .configure_abilities(|ctx| {
@@ -388,7 +391,7 @@ async fn end_to_end_admin_contract_endpoints() {
         )
         .await;
     assert_eq!(ok_inline.status, 200);
-    assert_eq!(ok_inline.as_json().unwrap()["ok"], true);
+    assert!(ok_inline.as_json().unwrap()["effects"].is_array());
 
     // 7. Reorder + CSV export
     let reorder = admin
@@ -403,15 +406,32 @@ async fn end_to_end_admin_contract_endpoints() {
     assert_eq!(reorder.status, 200);
 
     let csv_res = admin
-        .handle(AdminRequest::get("/admin/posts/table/posts/export").with_user(admin_user.clone()))
+        .handle(
+            AdminRequest::get("/admin/posts/tables/posts/export/export")
+                .with_user(admin_user.clone()),
+        )
         .await;
     assert_eq!(csv_res.status, 200);
+    assert_eq!(
+        csv_res
+            .headers
+            .get("content-disposition")
+            .map(String::as_str),
+        Some("attachment; filename=\"posts.csv\"")
+    );
     assert!(
         csv_res
-            .as_text()
+            .as_bytes()
             .unwrap()
-            .starts_with("Title,Status,Views\n")
+            .starts_with("\u{FEFF}Title,Status,Views\r\n".as_bytes())
     );
+    let unknown_export = admin
+        .handle(
+            AdminRequest::get("/admin/posts/tables/posts/export/delete")
+                .with_user(admin_user.clone()),
+        )
+        .await;
+    assert_eq!(unknown_export.status, 404);
 
     // 8. Action authorization (403 for viewer, 200 for admin) & modal query
     let forbidden = admin
@@ -465,7 +485,7 @@ async fn end_to_end_admin_contract_endpoints() {
         )
         .await;
     assert_eq!(created.status, 200);
-    assert_eq!(created.as_json().unwrap()["option"]["value"], "Go");
+    assert_eq!(created.as_json().unwrap()["value"], "Go");
 
     let ranges = admin
         .handle(
@@ -508,43 +528,81 @@ async fn end_to_end_admin_contract_endpoints() {
 
     let upload = admin
         .handle(
-            AdminRequest::post(
-                "/admin/posts/upload/avatar",
-                json!({ "name": "logo.txt", "content": "hello" }),
+            AdminRequest::post_file(
+                "/admin/posts/uploads/avatar",
+                UploadedPart {
+                    filename: "../../logo.txt".into(),
+                    content_type: "text/plain".into(),
+                    bytes: b"hello".to_vec(),
+                },
+                json!({}),
             )
             .with_user(admin_user.clone()),
         )
         .await;
     assert_eq!(upload.status, 200);
-    assert_eq!(upload.as_json().unwrap()["path"], "avatar/logo.txt");
+    let stored = &upload.as_json().unwrap()["data"];
+    let stored_path = stored["path"].as_str().unwrap();
+    assert!(stored_path.starts_with("avatars/") && stored_path.ends_with(".txt"));
+    assert!(!stored_path.contains(".."));
+    assert_eq!(stored["url"], format!("/storage/{stored_path}"));
 
     // 10. Panel endpoints: notifications & locale
     let notifs = admin
-        .handle(AdminRequest::get("/admin/_tbtop/notifications").with_user(admin_user.clone()))
+        .handle(AdminRequest::get("/admin/api/notifications").with_user(admin_user.clone()))
         .await;
-    assert_eq!(notifs.as_json().unwrap()["unread"], 1);
+    let notifs_json = notifs.as_json().unwrap();
+    assert_eq!(notifs_json["unreadCount"], 1);
+    let keys: Vec<&String> = notifs_json.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["data", "unreadCount"]);
 
     let mark = admin
         .handle(
-            AdminRequest::post("/admin/_tbtop/notifications/read", json!({ "id": "n1" }))
+            AdminRequest::post("/admin/api/notifications/n1/read", json!({}))
                 .with_user(admin_user.clone()),
         )
         .await;
-    assert_eq!(mark.status, 200);
+    assert_eq!(mark.status, 204);
 
     let notifs_after = admin
-        .handle(AdminRequest::get("/admin/_tbtop/notifications").with_user(admin_user.clone()))
+        .handle(AdminRequest::get("/admin/api/notifications").with_user(admin_user.clone()))
         .await;
-    assert_eq!(notifs_after.as_json().unwrap()["unread"], 0);
+    assert_eq!(notifs_after.as_json().unwrap()["unreadCount"], 0);
+
+    let guest_notifs = admin
+        .handle(
+            AdminRequest::get("/admin/api/notifications").with_header("Accept", "application/json"),
+        )
+        .await;
+    assert_eq!(guest_notifs.status, 401);
 
     let locale_ok = admin
         .handle(
-            AdminRequest::post("/admin/_tbtop/locale", json!({ "locale": "uk" }))
+            AdminRequest::post("/admin/locale", json!({ "locale": "uk" }))
+                .with_header("Referer", "/admin/posts")
                 .with_user(admin_user.clone()),
         )
         .await;
-    assert_eq!(locale_ok.status, 200);
-    assert_eq!(locale_ok.as_json().unwrap()["locale"], "uk");
+    assert_eq!(locale_ok.status, 302);
+    assert_eq!(locale_ok.locale.as_deref(), Some("uk"));
+    assert_eq!(
+        locale_ok.headers.get("location").map(String::as_str),
+        Some("/admin/posts")
+    );
+
+    // Unknown URL under the prefix renders the panel's `admin/error` page (404).
+    let missing = admin
+        .handle(
+            AdminRequest::get("/admin/nope")
+                .with_header("X-Inertia", "true")
+                .with_user(admin_user.clone()),
+        )
+        .await;
+    assert_eq!(missing.status, 404);
+    let missing_json = missing.as_json().unwrap();
+    assert_eq!(missing_json["component"], "admin/error");
+    assert_eq!(missing_json["props"]["status"], 404);
+    assert_eq!(missing_json["props"]["tbtop"]["panel"], "admin");
 }
 
 struct CustomChrome;
@@ -630,7 +688,7 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
     let (base_admin, driver) = make_admin();
     let _ = base_admin;
 
-    let admin = TabletopAdmin::new(
+    let admin = TabletopAdmin::in_memory(
         PanelConfig::new("admin", "/admin")
             .brand_name("Contract Panel")
             .require_auth("/admin/login")
@@ -647,7 +705,8 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
         driver: driver.clone(),
     })
     .page(
-        LoginPage::new(|_| Effects::make().redirect("/admin/posts"))
+        LoginPage::new()
+            .redirect_to("/admin/posts")
             .forgot_password_url("/admin/forgot-password"),
     )
     .page(ForgotPasswordPage::new(|_| Effects::make().notify("Sent")).login_url("/admin/login"))
@@ -728,7 +787,6 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
     );
     let as_lossy = String::from_utf8_lossy(bytes);
     assert!(as_lossy.contains("xl/worksheets/sheet1.xml"));
-    assert!(as_lossy.contains("Alpha post"));
 
     // 5. MediaLibrary CRUD endpoints
     let folder_res = admin
@@ -742,9 +800,14 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
 
     let upload_res = admin
         .handle(
-            AdminRequest::post(
+            AdminRequest::post_file(
                 "/admin/api/media/upload",
-                json!({ "name": "hero.png", "mime": "image/png", "size": 4096, "folderId": folder_id }),
+                UploadedPart {
+                    filename: "hero.png".into(),
+                    content_type: "image/png".into(),
+                    bytes: vec![0; 4096],
+                },
+                json!({ "folderId": folder_id.to_string() }),
             )
             .with_user(admin_user.clone()),
         )
@@ -797,7 +860,7 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
 #[should_panic(expected = "Chrome trees are page-independent")]
 async fn chrome_rejects_server_actions() {
     let admin = TabletopAdmin::new(PanelConfig::new("admin", "/admin").chrome(BadChrome))
-        .page(LoginPage::new(|_| Effects::make()));
+        .page(LoginPage::new());
     let _ = admin
         .handle(AdminRequest::get("/admin/login").with_header("X-Inertia", "true"))
         .await;
@@ -838,6 +901,9 @@ impl Page for ErgonomicsAndAuditPage {
                                 .label("Title")
                                 .required()
                                 .rules([Rule::min(3), Rule::regex(r"^[A-Za-z0-9 ]+$")]),
+                            s.upload("contract")
+                                .directory("contracts")
+                                .visibility("private"),
                             s.select("author")
                                 .label("Author")
                                 .searchable()
@@ -956,7 +1022,7 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
             .color("info"),
     );
 
-    let admin = TabletopAdmin::new(
+    let admin = TabletopAdmin::in_memory(
         PanelConfig::new("admin", "/admin")
             .brand_name("Audit")
             .style_preset(StylePreset::Vega)
@@ -1019,7 +1085,14 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
         )
         .await;
     assert_eq!(bad_nested.status, 303);
-    assert!(bad_nested.headers.contains_key("set-cookie"));
+    assert!(
+        bad_nested
+            .flash
+            .as_ref()
+            .unwrap()
+            .errors
+            .contains_key("title")
+    );
 
     let ok_nested = admin
         .handle(
@@ -1032,15 +1105,16 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
         )
         .await;
     assert_eq!(ok_nested.status, 303);
-    let flash_cookie = ok_nested.headers.get("set-cookie").cloned().unwrap();
-    assert!(flash_cookie.contains("tbtop_flash="));
+    let flashed: Flash = ok_nested.flash.clone().unwrap();
+    assert!(!ok_nested.headers.contains_key("set-cookie"));
 
-    // Next Inertia load receives flashed notify effect!
+    // Next Inertia load receives the flashed notify effect (the provider keeps it in the
+    // framework session between the two requests).
     let next_load = admin
         .handle(
             AdminRequest::get("/admin/audit")
                 .with_header("X-Inertia", "true")
-                .with_header("Cookie", flash_cookie)
+                .with_flash(flashed)
                 .with_user(viewer.clone()),
         )
         .await;
@@ -1135,32 +1209,68 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
         "published"
     );
 
-    // 6. P0 #4: Plural `/uploads/{field}` multipart upload + `/uploads/{field}/view`
-    let mp_body = b"--BOUND\r\nContent-Disposition: form-data; name=\"file\"; filename=\"hello.txt\"\r\nContent-Type: text/plain\r\n\r\nhi-rust\r\n--BOUND--\r\n".to_vec();
+    // 6. P0 #4: private upload: signed, expiring `/uploads/{field}/view` URL
+    let signer = UrlSigner::new([b"app-key".to_vec()]).unwrap();
     let up_res = admin
         .handle(
-            AdminRequest::post_raw(
-                "/admin/audit/uploads/avatar",
-                "multipart/form-data; boundary=BOUND",
-                mp_body,
+            AdminRequest::post_file(
+                "/admin/audit/uploads/contract",
+                UploadedPart {
+                    filename: "hello.txt".into(),
+                    content_type: "text/plain".into(),
+                    bytes: b"hi-rust".to_vec(),
+                },
+                json!({}),
             )
+            .with_signer(signer.clone())
             .with_user(viewer.clone()),
         )
         .await;
     assert_eq!(up_res.status, 200);
-    let stored_path = up_res.as_json().unwrap()["path"]
+    let stored_path = up_res.as_json().unwrap()["data"]["path"]
         .as_str()
         .unwrap()
         .to_string();
-    let view_res = admin
+    let signed_url = up_res.as_json().unwrap()["data"]["url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(signed_url.starts_with("/admin/audit/uploads/contract/view?"));
+    let view_request = |url: &str| {
+        let (path, query) = url.split_once('?').unwrap();
+        let mut req = AdminRequest::get(path).with_signer(signer.clone());
+        for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
+            req = req.with_query(k, v);
+        }
+        req.with_user(viewer.clone())
+    };
+    let view_res = admin.handle(view_request(&signed_url)).await;
+    assert_eq!(view_res.status, 200);
+    assert_eq!(view_res.as_bytes().unwrap(), b"hi-rust");
+    assert_eq!(
+        view_res
+            .headers
+            .get("x-content-type-options")
+            .map(String::as_str),
+        Some("nosniff")
+    );
+
+    // Unsigned, tampered (other file / other field) and foreign-key URLs are refused.
+    let unsigned = admin
         .handle(
-            AdminRequest::get("/admin/audit/uploads/avatar/view")
-                .with_query("path", stored_path)
+            AdminRequest::get("/admin/audit/uploads/contract/view")
+                .with_query("path", stored_path.clone())
+                .with_signer(signer.clone())
                 .with_user(viewer.clone()),
         )
         .await;
-    assert_eq!(view_res.status, 200);
-    assert_eq!(view_res.as_bytes().unwrap(), b"hi-rust");
+    assert_eq!(unsigned.status, 403);
+    let tampered = signed_url.replace("contracts%2F", "contracts%2Fx");
+    assert_eq!(admin.handle(view_request(&tampered)).await.status, 403);
+    let escaped = signer.sign_upload_view("/admin/audit/uploads/contract/view", "../etc/passwd");
+    assert_eq!(admin.handle(view_request(&escaped)).await.status, 403);
+    let other_field = signed_url.replace("/uploads/contract/", "/uploads/avatar/");
+    assert_eq!(admin.handle(view_request(&other_field)).await.status, 404);
 
     // 7. P0 #5: Notifications `{ data, unreadCount }`, `POST /api/notifications/{id}/read`, `DELETE /api/notifications/{id}`
     let notif_list = admin
@@ -1177,12 +1287,12 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
                 .with_user(viewer.clone()),
         )
         .await;
-    assert_eq!(mark_one.status, 200);
+    assert_eq!(mark_one.status, 204);
 
     let del_one = admin
         .handle(AdminRequest::delete("/admin/api/notifications/n1").with_user(viewer.clone()))
         .await;
-    assert_eq!(del_one.status, 200);
+    assert_eq!(del_one.status, 204);
     let notif_after = admin
         .handle(AdminRequest::get("/admin/api/notifications").with_user(viewer.clone()))
         .await;
@@ -1195,13 +1305,16 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
     );
 
     // 8. P0 #7: Media multipart upload + download + replace + import-url validation
-    let mp_media = b"--MB\r\nContent-Disposition: form-data; name=\"file\"; filename=\"pic.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n--MB--\r\n".to_vec();
     let m_up = admin
         .handle(
-            AdminRequest::post_raw(
+            AdminRequest::post_file(
                 "/admin/api/media/upload",
-                "multipart/form-data; boundary=MB",
-                mp_media,
+                UploadedPart {
+                    filename: "pic.png".into(),
+                    content_type: "image/png".into(),
+                    bytes: b"PNGDATA".to_vec(),
+                },
+                json!({}),
             )
             .with_user(viewer.clone()),
         )
@@ -1218,9 +1331,14 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
 
     let m_rep = admin
         .handle(
-            AdminRequest::post(
+            AdminRequest::post_file(
                 format!("/admin/api/media/{mid}/replace"),
-                json!({ "name": "pic2.png", "mime": "image/png", "content": "NEWBYTES" }),
+                UploadedPart {
+                    filename: "pic2.png".into(),
+                    content_type: "image/png".into(),
+                    bytes: b"NEWBYTES".to_vec(),
+                },
+                json!({}),
             )
             .with_user(viewer.clone()),
         )

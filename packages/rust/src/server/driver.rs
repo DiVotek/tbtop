@@ -1,8 +1,13 @@
 use std::collections::HashMap;
+use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+use crate::dsl::SortDir;
+use crate::error::DriverError;
 
 /// Filter predicate applied by a [`QueryDriver`].
 #[derive(Debug, Clone)]
@@ -15,15 +20,21 @@ pub enum Clause {
 }
 
 /// Parameters for a table query request.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct TableQuery {
     pub clauses: Vec<Clause>,
     pub search_fields: Vec<String>,
     pub search_text: Option<String>,
     pub sort_field: Option<String>,
-    pub sort_dir: String,
+    pub sort_dir: SortDir,
     pub page: usize,
     pub per_page: usize,
+}
+
+impl Default for TableQuery {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl TableQuery {
@@ -33,9 +44,53 @@ impl TableQuery {
             search_fields: Vec::new(),
             search_text: None,
             sort_field: None,
-            sort_dir: "asc".into(),
+            sort_dir: SortDir::Asc,
             page: 1,
             per_page: 25,
+        }
+    }
+}
+
+/// Aggregate function computed over a column for a table summary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum Aggregate {
+    Count,
+    Sum,
+    Avg,
+    Min,
+    Max,
+}
+
+impl Aggregate {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Count => "count",
+            Self::Sum => "sum",
+            Self::Avg => "avg",
+            Self::Min => "min",
+            Self::Max => "max",
+        }
+    }
+}
+
+/// The string is not one of `count` / `sum` / `avg` / `min` / `max`.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("unknown aggregate `{0}`")]
+pub struct UnknownAggregate(pub String);
+
+impl FromStr for Aggregate {
+    type Err = UnknownAggregate;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "count" => Ok(Self::Count),
+            "sum" => Ok(Self::Sum),
+            "avg" => Ok(Self::Avg),
+            "min" => Ok(Self::Min),
+            "max" => Ok(Self::Max),
+            other => Err(UnknownAggregate(other.to_string())),
         }
     }
 }
@@ -55,12 +110,16 @@ pub struct QueryResult {
 /// for prototyping and contract tests.
 #[async_trait]
 pub trait QueryDriver: Send + Sync {
-    async fn query(&self, source: &str, query: &TableQuery) -> Result<QueryResult, String>;
+    async fn query(&self, source: &str, query: &TableQuery) -> Result<QueryResult, DriverError>;
 
-    async fn count(&self, source: &str, query: &TableQuery) -> Result<usize, String> {
+    /// Number of rows matching `query` (pagination ignored).
+    ///
+    /// The default runs [`QueryDriver::query`] for a single row and reads its `total`;
+    /// override it with a `SELECT COUNT(*)` when your backend computes `total` lazily.
+    async fn count(&self, source: &str, query: &TableQuery) -> Result<usize, DriverError> {
         let mut q = query.clone();
         q.page = 1;
-        q.per_page = usize::MAX;
+        q.per_page = 1;
         Ok(self.query(source, &q).await?.total)
     }
 
@@ -69,14 +128,14 @@ pub trait QueryDriver: Send + Sync {
         source: &str,
         id: &Value,
         patch: &Map<String, Value>,
-    ) -> Result<(), String>;
+    ) -> Result<(), DriverError>;
 
     async fn reorder(
         &self,
         source: &str,
         column: &str,
         ordered_ids: &[Value],
-    ) -> Result<(), String> {
+    ) -> Result<(), DriverError> {
         for (idx, id) in ordered_ids.iter().enumerate() {
             let mut patch = Map::new();
             patch.insert(column.to_string(), Value::Number(((idx + 1) as u64).into()));
@@ -85,18 +144,26 @@ pub trait QueryDriver: Send + Sync {
         Ok(())
     }
 
+    /// Aggregate of `field` over every row matching `query` (pagination ignored).
+    ///
+    /// The default answers `count` through [`QueryDriver::count`] and reports every other
+    /// function as [`DriverError::Unsupported`]: scanning a whole table in memory is not a
+    /// safe default. Override it with a `SELECT SUM(..)`-style query, or opt into the
+    /// in-memory fallback with [`aggregate_in_memory`] for small sources.
     async fn aggregate(
         &self,
         source: &str,
         query: &TableQuery,
-        func: &str,
+        func: Aggregate,
         field: &str,
-    ) -> Result<Value, String> {
-        let mut q = query.clone();
-        q.page = 1;
-        q.per_page = usize::MAX;
-        let res = self.query(source, &q).await?;
-        Ok(compute_aggregate(&res.rows, func, field))
+    ) -> Result<Value, DriverError> {
+        match func {
+            Aggregate::Count => Ok(Value::from(self.count(source, query).await?)),
+            other => Err(DriverError::Unsupported(format!(
+                "aggregate `{}` on `{source}.{field}`: implement QueryDriver::aggregate",
+                other.as_str()
+            ))),
+        }
     }
 
     fn key_name(&self) -> &str {
@@ -104,14 +171,53 @@ pub trait QueryDriver: Send + Sync {
     }
 }
 
-/// Computes `sum`, `avg`, `min`, `max`, or `count` over a slice of JSON rows.
-pub fn compute_aggregate(rows: &[Map<String, Value>], func: &str, field: &str) -> Value {
-    if func == "count" {
-        return Value::Number((rows.len() as u64).into());
+/// Loads every row matching `query` and aggregates in memory. Only for small sources
+/// (in-memory drivers, prototypes): it reads the whole result set.
+pub async fn aggregate_in_memory(
+    driver: &(impl QueryDriver + ?Sized),
+    source: &str,
+    query: &TableQuery,
+    func: Aggregate,
+    field: &str,
+) -> Result<Value, DriverError> {
+    let total = driver.count(source, query).await?;
+    let mut q = query.clone();
+    q.page = 1;
+    q.per_page = total.max(1);
+    let res = driver.query(source, &q).await?;
+    Ok(compute_aggregate(&res.rows, func, field))
+}
+
+/// Computes an [`Aggregate`] over a slice of JSON rows.
+///
+/// Integer inputs keep integer results for `sum`/`min`/`max` (exact, no `f64` round-trip);
+/// `avg` and any float input produce a float.
+pub fn compute_aggregate(rows: &[Map<String, Value>], func: Aggregate, field: &str) -> Value {
+    if func == Aggregate::Count {
+        return Value::from(rows.len());
     }
-    let nums: Vec<f64> = rows
+    let values: Vec<&Value> = rows.iter().filter_map(|r| r.get(field)).collect();
+    let ints: Option<Vec<i128>> = values
         .iter()
-        .filter_map(|r| r.get(field))
+        .map(|v| match v {
+            Value::Number(n) => n.as_i64().map(i128::from).or(n.as_u64().map(i128::from)),
+            Value::String(s) => s.parse::<i128>().ok(),
+            _ => None,
+        })
+        .collect();
+    if let Some(ints) = ints.filter(|v| !v.is_empty() && func != Aggregate::Avg) {
+        let result = match func {
+            Aggregate::Sum => ints.iter().sum::<i128>(),
+            Aggregate::Min => ints.iter().copied().min().unwrap_or_default(),
+            _ => ints.iter().copied().max().unwrap_or_default(),
+        };
+        return i64::try_from(result)
+            .map(Value::from)
+            .or_else(|_| u64::try_from(result).map(Value::from))
+            .unwrap_or_else(|_| float_value(result as f64));
+    }
+    let nums: Vec<f64> = values
+        .iter()
         .filter_map(|v| match v {
             Value::Number(n) => n.as_f64(),
             Value::String(s) => s.parse::<f64>().ok(),
@@ -122,25 +228,26 @@ pub fn compute_aggregate(rows: &[Map<String, Value>], func: &str, field: &str) -
         return Value::Null;
     }
     let result = match func {
-        "sum" => nums.iter().sum::<f64>(),
-        "avg" => nums.iter().sum::<f64>() / (nums.len() as f64),
-        "min" => nums.iter().copied().fold(f64::INFINITY, f64::min),
-        "max" => nums.iter().copied().fold(f64::NEG_INFINITY, f64::max),
-        _ => return Value::Null,
+        Aggregate::Sum => nums.iter().sum::<f64>(),
+        Aggregate::Avg => nums.iter().sum::<f64>() / (nums.len() as f64),
+        Aggregate::Min => nums.iter().copied().fold(f64::INFINITY, f64::min),
+        _ => nums.iter().copied().fold(f64::NEG_INFINITY, f64::max),
     };
-    if result.fract() == 0.0 {
-        Value::Number((result as i64).into())
-    } else {
-        serde_json::Number::from_f64(result)
-            .map(Value::Number)
-            .unwrap_or(Value::Null)
-    }
+    float_value(result)
 }
+
+fn float_value(v: f64) -> Value {
+    serde_json::Number::from_f64(v)
+        .map(Value::Number)
+        .unwrap_or(Value::Null)
+}
+
+type Row = Map<String, Value>;
 
 /// Thread-safe in-memory [`QueryDriver`] keyed by table source name.
 #[derive(Debug, Clone, Default)]
 pub struct InMemoryDriver {
-    tables: Arc<RwLock<HashMap<String, Vec<Map<String, Value>>>>>,
+    tables: Arc<RwLock<HashMap<String, Vec<Row>>>>,
     key_name: String,
 }
 
@@ -258,7 +365,7 @@ fn compare_values(a: Option<&Value>, b: Option<&Value>) -> std::cmp::Ordering {
 
 #[async_trait]
 impl QueryDriver for InMemoryDriver {
-    async fn query(&self, source: &str, query: &TableQuery) -> Result<QueryResult, String> {
+    async fn query(&self, source: &str, query: &TableQuery) -> Result<QueryResult, DriverError> {
         let mut rows = self.all_rows(source);
 
         // Apply clauses
@@ -280,7 +387,7 @@ impl QueryDriver for InMemoryDriver {
 
         // Apply sort
         if let Some(ref field) = query.sort_field {
-            let desc = query.sort_dir.eq_ignore_ascii_case("desc");
+            let desc = query.sort_dir == SortDir::Desc;
             rows.sort_by(|a, b| {
                 let ord = compare_values(a.get(field), b.get(field));
                 if desc { ord.reverse() } else { ord }
@@ -305,11 +412,11 @@ impl QueryDriver for InMemoryDriver {
         source: &str,
         id: &Value,
         patch: &Map<String, Value>,
-    ) -> Result<(), String> {
+    ) -> Result<(), DriverError> {
         let mut guard = self.tables.write().expect("tables lock");
         let rows = guard
             .get_mut(source)
-            .ok_or_else(|| format!("Unknown table source: {source}"))?;
+            .ok_or_else(|| DriverError::UnknownSource(source.to_string()))?;
         let row = rows
             .iter_mut()
             .find(|r| {
@@ -317,11 +424,21 @@ impl QueryDriver for InMemoryDriver {
                     .map(|k| values_match(k, id))
                     .unwrap_or(false)
             })
-            .ok_or_else(|| format!("Row {id} not found in {source}"))?;
+            .ok_or_else(|| DriverError::record_not_found(source, id))?;
         for (k, v) in patch {
             row.insert(k.clone(), v.clone());
         }
         Ok(())
+    }
+
+    async fn aggregate(
+        &self,
+        source: &str,
+        query: &TableQuery,
+        func: Aggregate,
+        field: &str,
+    ) -> Result<Value, DriverError> {
+        aggregate_in_memory(self, source, query, func, field).await
     }
 
     fn key_name(&self) -> &str {
