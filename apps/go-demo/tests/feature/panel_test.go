@@ -46,8 +46,8 @@ func TestThePostsTableThroughTheTester(t *testing.T) {
 	published, draft := postID(true), postID(false)
 	table := panel.Page("posts").AssertOK().Table("posts")
 
-	table.AssertColumnVisible("author").AssertColumnHidden("slug")
-	table.Fetch().AssertCanSeeRecords(published, draft).AssertCell(published, "author", "Admin")
+	table.AssertColumnVisible("author.name").AssertColumnHidden("slug")
+	table.Fetch().AssertCanSeeRecords(published, draft).AssertCell(published, "author.name", "Admin")
 	table.Tab("published").Fetch().AssertCanSeeRecords(published).AssertCanNotSeeRecords(draft)
 	table.Search("Hello").Fetch().AssertCountRecords(1)
 	table.Sort("views", "desc").Search("").Tab("active").Fetch().AssertTabCount("published", 5)

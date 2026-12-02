@@ -68,7 +68,7 @@ func postDocumentsPage() *admin.Page {
 						Disk("local").Directory("post-docs").Visibility("private").
 						Accept("application/pdf", "image/*").MaxSize(10*1024*1024),
 					s.ActionsRow(s.SaveAction()),
-				).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
+				).OnSubmit(func(ctx *admin.ActionCtx, _ map[string]any) (admin.Outcome, error) {
 					return admin.Redirect(ctx.URL("posts.documents", ctx.Params["post"])), nil
 				}),
 			), nil
@@ -93,7 +93,7 @@ func centerLayoutPage() *admin.Page {
 					s.Text("email").Label("Email").Required(),
 					s.Password("password").Label("Password").Required(),
 					s.ActionsRow(s.Action("submit").Label("Submit demo form").Color(admin.ColorPrimary).Submit()),
-				).Record(map[string]any{"email": ""}).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
+				).Record(map[string]any{"email": ""}).OnSubmit(func(ctx *admin.ActionCtx, _ map[string]any) (admin.Outcome, error) {
 					return admin.NewEffects().Notify("Form submitted: " + admin.ToString(ctx.Form["email"])), nil
 				}),
 			), nil

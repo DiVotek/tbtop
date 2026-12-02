@@ -75,7 +75,6 @@ func (c *Ctx) location() *time.Location {
 	return c.Timezone
 }
 
-
 //go:embed lang/*.json
 var langFiles embed.FS
 

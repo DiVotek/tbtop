@@ -450,7 +450,7 @@ func optionsOf(field Field, options map[string]any) any {
 func isServed(field Field) bool {
 	switch f := field.(type) {
 	case *SelectField:
-		return f.QueryClosure() != nil
+		return f.SearchClosure() != nil
 	case *RelationField:
 		return f.QueryClosure() != nil
 	}

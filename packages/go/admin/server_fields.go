@@ -32,40 +32,36 @@ func selectOptions(c *endpointCtx) (any, error) {
 }
 
 // respondOptions answers three modes by body: {search} → options, {value} → option,
-// {values} → options. Only allowlisted option keys reach the browser.
+// {values} → options. Keys are looked up by key: a capped search never lends a label.
 func respondOptions(ctx *Ctx, field *SelectField, body map[string]any) (any, error) {
-	dependencies := deps(body, field)
+	lookup := Lookup{Deps: deps(body, field), Limit: field.SearchLimitValue()}
 	if raw, ok := body["values"]; ok {
-		choices, err := callOptions(ctx, field, dependencies, "")
+		list, _ := raw.([]any)
+		keys := []string{}
+		for _, v := range list {
+			if s, ok := scalarString(v); ok {
+				keys = append(keys, s)
+			}
+		}
+		labelled, err := lookupKeys(ctx, field, lookup, keys)
 		if err != nil {
 			return nil, err
 		}
-		list, _ := raw.([]any)
 		out := []any{}
-		for _, v := range list {
-			if s, ok := scalarString(v); ok {
-				option, err := resolveOne(ctx, field, choices, s)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, option)
-			}
+		for _, key := range keys {
+			out = append(out, labelled[key])
 		}
 
 		return map[string]any{"options": out}, nil
 	}
 	if raw, ok := body["value"]; ok {
-		choices, err := callOptions(ctx, field, dependencies, "")
-		if err != nil {
-			return nil, err
-		}
 		value, _ := scalarString(raw)
-		option, err := resolveOne(ctx, field, choices, value)
+		labelled, err := lookupKeys(ctx, field, lookup, []string{value})
 
-		return map[string]any{"option": option}, err
+		return map[string]any{"option": labelled[value]}, err
 	}
-	search, _ := scalarString(body["search"])
-	choices, err := callOptions(ctx, field, dependencies, search)
+	lookup.Search, _ = scalarString(body["search"])
+	choices, err := searchOptions(ctx, field, lookup)
 	if err != nil {
 		return nil, err
 	}
@@ -77,12 +73,33 @@ func respondOptions(ctx *Ctx, field *SelectField, body map[string]any) (any, err
 	return map[string]any{"options": out}, nil
 }
 
-func callOptions(ctx *Ctx, field *SelectField, dependencies map[string]string, search string) ([]Choice, error) {
-	if field.QueryClosure() == nil {
+func searchOptions(ctx *Ctx, field *SelectField, lookup Lookup) ([]Choice, error) {
+	if field.SearchClosure() == nil {
 		return nil, nil
 	}
 
-	return field.QueryClosure()(ctx, dependencies, search)
+	return field.SearchClosure()(ctx, lookup)
+}
+
+// lookupKeys labels each key; an unknown one keeps its value as the label.
+func lookupKeys(ctx *Ctx, field *SelectField, lookup Lookup, keys []string) (map[string]map[string]any, error) {
+	lookup.Keys = keys
+	choices, err := searchOptions(ctx, field, lookup)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]any{}
+	for _, key := range keys {
+		out[key] = map[string]any{"value": key, "label": key}
+	}
+	for _, choice := range choices {
+		value := phpString(choice.Value)
+		if _, asked := out[value]; asked {
+			out[value] = optionWire(choice, value)
+		}
+	}
+
+	return out, nil
 }
 
 func optionWire(choice Choice, value string) map[string]any {
@@ -98,26 +115,6 @@ func optionWire(choice Choice, value string) map[string]any {
 	return out
 }
 
-// resolveOne is a keyed lookup only: a capped search result must not lend a neighbour's label.
-func resolveOne(ctx *Ctx, field *SelectField, choices []Choice, value string) (map[string]any, error) {
-	for _, choice := range choices {
-		if phpString(choice.Value) == value {
-			return optionWire(choice, value), nil
-		}
-	}
-	if resolver := field.ResolveClosure(); resolver != nil {
-		choice, err := resolver(ctx, value)
-		if err != nil {
-			return nil, err
-		}
-		if choice != nil {
-			return optionWire(*choice, value), nil
-		}
-	}
-
-	return map[string]any{"value": value, "label": value}, nil
-}
-
 // miniForm validates a creatable mini-form's body against its fields.
 func (c *endpointCtx) miniForm(fields []Field) (map[string]any, error) {
 	children := make([]any, len(fields))
@@ -125,7 +122,9 @@ func (c *endpointCtx) miniForm(fields []Field) (map[string]any, error) {
 		children[i] = f
 	}
 	input := normalizeDatetimeInput(c.ctx(), bag(EmptyToNull(c.body())), children)
-	fr := formRules{rules: CollectRules(c.ctx(), children), attributes: CollectAttributes(c.ctx(), children), hostRules: c.panel.hostRules()}
+	rules, hostRules := CollectRules(c.ctx(), children), c.panel.hostRules()
+	bindSources(c.ctx(), rules, children, hostRules)
+	fr := formRules{rules: rules, attributes: CollectAttributes(c.ctx(), children), hostRules: hostRules}
 
 	return c.validated(input, fr)
 }
@@ -158,6 +157,9 @@ func relationSearch(c *endpointCtx) (any, error) {
 
 // relationOptions: {search} → options, {value} → option, over the driver.
 func (c *endpointCtx) relationOptions(field *RelationField, body map[string]any) (any, error) {
+	if field.source != nil {
+		return c.relationSourceOptions(field, body)
+	}
 	driver := c.panel.driver(nil)
 	base, err := field.QueryClosure()(c.ctx(), deps(body, field))
 	if err != nil {
@@ -198,6 +200,32 @@ func (c *endpointCtx) relationOptions(field *RelationField, body map[string]any)
 	}
 
 	return map[string]any{"options": out}, nil
+}
+
+// relationSourceOptions answers a relation read From a model query.
+func (c *endpointCtx) relationSourceOptions(field *RelationField, body map[string]any) (any, error) {
+	lookup := Lookup{Deps: deps(body, field), Limit: field.SearchLimitValue()}
+	if raw, ok := body["value"]; ok {
+		lookup.Keys = []string{phpString(raw)}
+	} else {
+		lookup.Search, _ = body["search"].(string)
+	}
+	choices, err := field.source(c.ctx(), lookup)
+	if err != nil {
+		return nil, err
+	}
+	out := []any{}
+	for _, choice := range choices {
+		out = append(out, map[string]any{"value": phpString(choice.Value), "label": choice.Label})
+	}
+	if lookup.Keys == nil {
+		return map[string]any{"options": out}, nil
+	}
+	if len(out) == 0 {
+		return map[string]any{"option": nil}, nil
+	}
+
+	return map[string]any{"option": out[0]}, nil
 }
 
 func (c *endpointCtx) relationOption(row Row, key, label string) map[string]any {

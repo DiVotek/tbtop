@@ -4,6 +4,9 @@ import (
 	"github.com/DiVotek/tbtop/packages/go/admin"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/model"
+
+	"app/models"
 )
 
 var softDeletes = admin.SQLSoftDeletes{Table: "posts"}
@@ -14,67 +17,94 @@ func postsPage() *admin.Page {
 		Title: "Posts",
 		Nav: &admin.NavEntry{Label: "Posts", Icon: "file-text", Group: "Content", Order: 1,
 			BadgeFn: func(ctx *admin.Ctx) (string, error) {
-				count, err := db.Table("posts").WhereNull("deleted_at").Count(ctx)
+				count, err := model.Query[models.Post]().WhereNull("deleted_at").Count(ctx)
 
 				return admin.ToString(count), err
 			}},
-		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
-			return s.SoftDeletes(postsTable(s), softDeletes), nil
+		View: func(s *admin.S, page *admin.PageCtx) (admin.Node, error) {
+			return s.SoftDeletes(postsTable(s, viewer(page.Ctx)), softDeletes), nil
 		},
 	}
 }
 
-func postsTable(s *admin.S) *admin.TableBuilder {
-	return s.Table("posts").Source(admin.TableSource{Table: "posts"}).Columns(
-		admin.Col("title").Label("Title").Translatable().Sortable().Searchable(),
-		admin.Col("author").Label("Author").Sortable().Searchable().
-			Related(admin.RelatedColumn{Relation: "author", Table: "users", Column: "name", ForeignKey: "author_id"}),
-		admin.Col("published").Label("Published").Toggle().OnSave(savePublished),
-		admin.Col("views").Label("Views").Number().Sortable().
-			Summarize(admin.SummarySum("Total"), admin.SummaryAvg("Average")),
-		admin.Col("published_at").Label("Published at").Date("Y-m-d").Sortable(),
-	).
+// viewer is the signed-in user; nil for a guest.
+func viewer(ctx *admin.Ctx) *models.User {
+	user, _ := ctx.User.(*models.User)
+
+	return user
+}
+
+// postsTable: admins see every post, other users only their own. The scope
+// holds for every query of the table: rows, counts, tabs, export, actions.
+func postsTable(s *admin.S, user *models.User) *admin.TableBuilder {
+	return s.TableFor[models.Post]().
+		Scope(func(q *model.Builder[models.Post]) *model.Builder[models.Post] {
+			if user == nil || user.Role != "admin" {
+				var id int64
+				if user != nil {
+					id = user.ID
+				}
+
+				return q.WhereEq("author_id", id)
+			}
+
+			return q
+		}).
+		Columns(
+			admin.Col("title").Label("Title").Translatable().Sortable().Searchable().
+				DescriptionUsing(func(post models.Post) string { return "/" + post.Slug }),
+			admin.Col("author.name").Label("Author").Sortable().Searchable(),
+			admin.Col("published").Label("Published").Toggle().OnSave(savePublished),
+			admin.Col("views").Label("Views").Number().Sortable().
+				Summarize(admin.SummarySum("Total"), admin.SummaryAvg("Average")),
+			admin.Col("published_at").Label("Published at").Date("Y-m-d").Sortable(),
+		).
 		Searchable("slug").
 		Filters(
-			s.Select("published").Label("Status").Options([]admin.Choice{
+			s.Select("published").Label("Status").Options(
 				admin.Opt("1", "Published"), admin.Opt("0", "Draft"),
-			}),
+			),
 		).
 		Tabs(
 			admin.NewTab("published").Label("Published").Count().
-				Query(func(_ *admin.Ctx, q any) (any, error) { return q.(*db.Query).WhereEq("published", true), nil }),
+				Scope(func(q *model.Builder[models.Post]) *model.Builder[models.Post] { return q.WhereEq("published", true) }),
 		).
 		DefaultSort("published_at", "desc").
-		Selects("id").
-		RecordURL(func(row admin.Row) string { return "/admin/posts/" + admin.ToString(row["id"]) + "/edit" }).
+		RecordURL(func(post models.Post) string { return editURL(post.ID) }).
 		HeaderActions(
 			s.Action("createPost").Label("New post").Icon("plus").URL("/admin/posts/new"),
 			s.ExportAction(admin.ExportOpts{Filename: "posts"}),
 		).
-		RowActions(s.DeleteAction(deletePost)).
-		BulkActions(s.BulkDeleteAction(bulkDeletePosts, "delete-selected")).
-		Query(func(*admin.Ctx) (any, error) { return db.Table("posts"), nil })
+		RowActions(
+			s.ViewActionFor(admin.ViewFor[models.Post]{
+				Title: "Post",
+				Body: s.Stack(
+					s.DisplayText("Slug").Variant("muted"), s.DisplayValue(nil).Field("slug"),
+					s.DisplayText("Views").Variant("muted"), s.DisplayValue(nil).Field("views"),
+				),
+			}),
+			s.RowAction("delete", deletePost).Label("Delete").Color("danger").
+				Confirm("Delete this post?", "It moves to the Trashed tab."),
+		).
+		BulkActions(s.BulkAction("delete-selected", bulkDeletePosts).Label("Delete selected").Color("danger").
+			Confirm("Delete the selected posts?", "They move to the Trashed tab."))
 }
 
-func savePublished(ctx *admin.ActionCtx, row admin.Row, value any) (*admin.Effects, error) {
-	_, err := db.Table("posts").WhereEq("id", row["id"]).Update(ctx, db.Values{"published": value == true})
-
-	return nil, err
+func savePublished(ctx *admin.ActionCtx, post models.Post, published bool) (*admin.Effects, error) {
+	return nil, model.Update(ctx, &post, db.Values{"published": published})
 }
 
 // Deletes are soft: the Trashed tab restores or force-deletes them.
-func deletePost(ctx *admin.ActionCtx) (*admin.Effects, error) {
-	_, err := db.Table("posts").WhereEq("id", ctx.Row["id"]).Update(ctx, db.Values{"deleted_at": date.Now(ctx)})
-
-	return nil, err
-}
-
-func bulkDeletePosts(ctx *admin.ActionCtx) (*admin.Effects, error) {
-	records, err := ctx.Records()
-	if err != nil {
+func deletePost(ctx *admin.ActionCtx, post models.Post) (*admin.Effects, error) {
+	if err := model.Update(ctx, &post, db.Values{"deleted_at": date.Now(ctx)}); err != nil {
 		return nil, err
 	}
-	_, err = records.(*db.Query).Update(ctx, db.Values{"deleted_at": date.Now(ctx)})
+
+	return admin.NewEffects().Notify("Post deleted.").RefreshTable(), nil
+}
+
+func bulkDeletePosts(ctx *admin.ActionCtx, posts *model.Builder[models.Post]) (*admin.Effects, error) {
+	_, err := posts.Update(ctx, db.Values{"deleted_at": date.Now(ctx)})
 
 	return nil, err
 }

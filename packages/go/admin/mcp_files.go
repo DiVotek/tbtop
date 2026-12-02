@@ -1,11 +1,11 @@
 package admin
 
 import (
-	"github.com/DiVotek/tbtop/packages/go/admin/internal/agent"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"github.com/DiVotek/tbtop/packages/go/admin/internal/agent"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -25,7 +25,6 @@ const maxRemotePerCall = 20
 // FetchRemote downloads a {url} an agent sent for an upload field. It owns the SSRF
 // policy: refuse private and loopback addresses, follow redirects with the same check.
 type FetchRemote func(ctx context.Context, url string) (*http.Response, error)
-
 
 // excludesKind is whether a field of kind stays out of MCP: a file field, unless
 // the host fetches URLs and it is an upload.

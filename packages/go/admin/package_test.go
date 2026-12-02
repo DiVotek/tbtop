@@ -212,7 +212,9 @@ type recorder struct {
 	errors []string
 }
 
-func (r *recorder) Errorf(format string, args ...any) { r.errors = append(r.errors, fmt.Sprintf(format, args...)) }
+func (r *recorder) Errorf(format string, args ...any) {
+	r.errors = append(r.errors, fmt.Sprintf(format, args...))
+}
 
 func TestCheckPagesReportsEveryBrokenPage(t *testing.T) {
 	panel := &admin.Panel{Prefix: "/admin", AllowGuests: true, Pages: []*admin.Page{

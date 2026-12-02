@@ -14,7 +14,7 @@ type User struct {
 	EmailVerifiedAt *time.Time `json:"email_verified_at"`
 	Password        string     `json:"-"`
 	RememberToken   *string    `json:"-"`
-	Role            string     `json:"role" db:",default"`
+	Role            Role       `json:"role" db:",default"`
 	CityID          *int64     `json:"city_id"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
@@ -26,3 +26,20 @@ type User struct {
 func CurrentUser(ctx context.Context) *User {
 	return auth.User[User](ctx)
 }
+
+// Role is what a user may do in the panel.
+type Role string
+
+const (
+	RoleAdmin Role = "admin"
+	RoleUser  Role = "user"
+)
+
+// Cases lists every role.
+func (Role) Cases() []Role { return []Role{RoleAdmin, RoleUser} }
+
+// Label is the role as the panel shows it.
+func (r Role) Label() string { return map[Role]string{RoleAdmin: "Admin", RoleUser: "User"}[r] }
+
+// Color is the role's badge color.
+func (r Role) Color() string { return map[Role]string{RoleAdmin: "primary", RoleUser: "gray"}[r] }

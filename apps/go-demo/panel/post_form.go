@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"reflect"
 	"time"
 
 	"github.com/DiVotek/tbtop/packages/go/admin"
@@ -11,6 +12,28 @@ import (
 	"app/models"
 )
 
+// PostInput is what the post form submits.
+type PostInput struct {
+	Title       models.Translations `json:"title"`
+	Slug        string              `json:"slug"`
+	Intro       models.Translations `json:"intro"`
+	Published   bool                `json:"published"`
+	PublishedAt *time.Time          `json:"published_at"`
+	Views       int64               `json:"views"`
+	AuthorID    *int64              `json:"author_id"`
+	Color       *string             `json:"color"`
+	Sections    []models.Section    `json:"sections"`
+}
+
+// values are the input as columns; JSON columns are encoded.
+func (in PostInput) values() db.Values {
+	return db.Values{
+		"title": db.NewJSON(in.Title), "intro": nullableJSON(in.Intro), "slug": in.Slug,
+		"published": in.Published, "published_at": in.PublishedAt, "views": in.Views,
+		"author_id": in.AuthorID, "color": in.Color, "sections": nullableJSON(in.Sections),
+	}
+}
+
 func postCreatePage() *admin.Page {
 	return &admin.Page{
 		Path:  "posts/new",
@@ -19,8 +42,8 @@ func postCreatePage() *admin.Page {
 			return []admin.Crumb{{Label: "Posts", URL: "/admin/posts"}, {Label: "New"}}
 		},
 		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
-			return postForm(s, nil).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
-				values := postValues(ctx)
+			return postForm(s, nil).OnSubmit(func(ctx *admin.ActionCtx, in PostInput) (admin.Outcome, error) {
+				values := in.values()
 				values["created_at"], values["updated_at"] = date.Now(ctx), date.Now(ctx)
 				id, err := db.Table("posts").InsertGetID(ctx, values)
 				if err != nil {
@@ -42,15 +65,9 @@ func postEditPage() *admin.Page {
 			if err != nil {
 				return nil, err
 			}
-			record, err := admin.RecordOf(post)
-			if err != nil {
-				return nil, err
-			}
 
-			return postForm(s, post.ID).Record(record).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
-				values := postValues(ctx)
-				values["updated_at"] = date.Now(ctx)
-				if _, err := db.Table("posts").WhereEq("id", post.ID).Update(ctx, values); err != nil {
+			return postForm(s, post.ID).Record(post).OnSubmit(func(ctx *admin.ActionCtx, in PostInput) (admin.Outcome, error) {
+				if err := model.Update(ctx, &post, in.values()); err != nil {
 					return nil, err
 				}
 
@@ -67,7 +84,7 @@ func postForm(s *admin.S, id any) *admin.FormBuilder {
 		slug = slug.Ignore(id)
 	}
 
-	return s.Form("post",
+	return s.FormFor[PostInput]("post",
 		s.Section(
 			s.Text("title").Label("Title").Translatable().Required().Rules("max:200"),
 			slug,
@@ -77,8 +94,7 @@ func postForm(s *admin.S, id any) *admin.FormBuilder {
 			s.Boolean("published").Label("Published"),
 			s.Datetime("published_at").Label("Published at").HiddenIf(admin.If("published", "=", false)),
 			s.Number("views").Label("Views").Rules("integer", "min:0"),
-			s.Relation("author_id").Label("Author").LabelKey("name").Searchable().
-				Query(func(*admin.Ctx, map[string]string) (any, error) { return db.Table("users"), nil }),
+			s.Relation("author_id").Label("Author").Searchable().From(model.Query[models.User](), "name"),
 			s.Colorpicker("color").Label("Color"),
 		).Title("Publishing").Columns(admin.Cols(2)),
 		s.Repeater("sections").Label("Sections").Collapsible().Summary("heading").
@@ -90,50 +106,13 @@ func postForm(s *admin.S, id any) *admin.FormBuilder {
 	)
 }
 
-// postValues maps the validated form to columns; JSON columns are encoded.
-func postValues(ctx *admin.ActionCtx) db.Values {
-	f := ctx.Form
-
-	return db.Values{
-		"title":        db.NewJSON(f["title"]),
-		"intro":        nullableJSON(f["intro"]),
-		"slug":         f["slug"],
-		"published":    f["published"] == true,
-		"published_at": parseTime(f["published_at"]),
-		"views":        orZero(f["views"]),
-		"author_id":    f["author_id"],
-		"color":        f["color"],
-		"sections":     nullableJSON(f["sections"]),
-	}
-}
-
-func nullableJSON(v any) any {
-	if v == nil {
+// nullableJSON encodes a value for a nullable JSON column: nil stays NULL.
+func nullableJSON[V any](v V) any {
+	if reflect.ValueOf(v).IsNil() {
 		return nil
 	}
 
 	return db.NewJSON(v)
-}
-
-func parseTime(v any) any {
-	text, ok := v.(string)
-	if !ok || text == "" {
-		return nil
-	}
-	parsed, err := time.Parse(time.DateTime, text)
-	if err != nil {
-		return nil
-	}
-
-	return parsed
-}
-
-func orZero(v any) any {
-	if v == nil {
-		return 0
-	}
-
-	return v
 }
 
 func editURL(id any) string { return "/admin/posts/" + admin.ToString(id) + "/edit" }

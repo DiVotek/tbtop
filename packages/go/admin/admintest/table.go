@@ -222,9 +222,16 @@ func (t *Table) AssertTabCount(tab string, count int) *Table {
 // AssertCell checks one cell, as the server formatted it.
 func (t *Table) AssertCell(record any, column string, value any) *Table {
 	t.visit.t.Helper()
-	root, _, _ := strings.Cut(column, ".")
-	t.column(root)
-	if got := admin.DataGet(t.row(record), column); !looseEqual(got, value) {
+	row := t.row(record)
+	got, flat := row[column]
+	if flat {
+		t.column(column)
+	} else {
+		root, _, _ := strings.Cut(column, ".")
+		t.column(root)
+		got = admin.DataGet(row, column)
+	}
+	if !looseEqual(got, value) {
 		t.visit.t.Fatalf("admintest: cell [%s] of record [%s] is %s, expected %s", column, keyText(t.visit.t, record), show(got), show(value))
 	}
 

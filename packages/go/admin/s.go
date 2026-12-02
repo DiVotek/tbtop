@@ -159,7 +159,7 @@ func findField[T Field](s *S, matches func(T) bool) (T, bool) {
 
 // findQueryableSelect is a select named name with a Query closure.
 func (s *S) findQueryableSelect(name string) (*SelectField, bool) {
-	return findField(s, func(f *SelectField) bool { return f.name == name && f.queryFn != nil })
+	return findField(s, func(f *SelectField) bool { return f.name == name && f.searchFn != nil })
 }
 
 // findCreatableSelect is a select named name with a Creatable closure.

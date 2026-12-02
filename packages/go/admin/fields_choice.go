@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"time"
+
+	"github.com/DiVotek/tbtop/packages/go/enum"
 )
 
 var dayPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
@@ -227,17 +229,6 @@ func resolveDep[V any](bag map[string]V, field string) any {
 	return nil
 }
 
-// optionsArg turns []Choice or an Enum into wire options.
-func optionsArg(options any) []any {
-	switch v := options.(type) {
-	case []Choice:
-		return choicesWire(v)
-	case Enum:
-		return choicesWire(EnumChoices(v))
-	}
-	panic(fmt.Sprintf("admin: options are []Choice or an Enum, got %T", options))
-}
-
 // RadioField is a fixed-option radio group.
 type RadioField struct {
 	FieldBase[*RadioField]
@@ -250,8 +241,13 @@ func (s *S) Radio(name string) *RadioField {
 	return build(f, &f.FieldBase, "radio", name)
 }
 
-// Options is the option list: []Choice or an Enum.
-func (f *RadioField) Options(options any) *RadioField { return f.Set("options", optionsArg(options)) }
+// Options is the fixed option list.
+func (f *RadioField) Options(choices ...Choice) *RadioField {
+	return f.Set("options", choicesWire(choices))
+}
+
+// Enum is E's cases as the option list.
+func (f *RadioField) Enum[E enum.Enum[E]]() *RadioField { return f.Options(EnumChoices[E]()...) }
 
 // Inline lays the options out horizontally.
 func (f *RadioField) Inline(state ...bool) *RadioField { return f.Set("inline", flag(state)) }
@@ -262,7 +258,7 @@ func (f *RadioField) Boolean() *RadioField {
 		return f
 	}
 
-	return f.Options([]Choice{Opt("1", "Yes"), Opt("0", "No")})
+	return f.Options(Opt("1", "Yes"), Opt("0", "No"))
 }
 
 // Ternary is the Any/Yes/No filter of a boolean column; "Any" is the empty value.
@@ -272,7 +268,7 @@ func (f *RadioField) Ternary(labels ...string) *RadioField {
 	}
 	names := []string{"Any", "Yes", "No"}
 	copy(names, labels)
-	return f.Options([]Choice{Opt("", names[0]), Opt("1", names[1]), Opt("0", names[2])})
+	return f.Options(Opt("", names[0]), Opt("1", names[1]), Opt("0", names[2]))
 }
 
 // CheckboxListField is a checkbox per option; it submits the checked values.
@@ -287,9 +283,14 @@ func (s *S) CheckboxList(name string) *CheckboxListField {
 	return build(f, &f.FieldBase, "checkboxlist", name)
 }
 
-// Options is the option list: []Choice or an Enum.
-func (f *CheckboxListField) Options(options any) *CheckboxListField {
-	return f.Set("options", optionsArg(options))
+// Options is the fixed option list.
+func (f *CheckboxListField) Options(choices ...Choice) *CheckboxListField {
+	return f.Set("options", choicesWire(choices))
+}
+
+// Enum is E's cases as the option list.
+func (f *CheckboxListField) Enum[E enum.Enum[E]]() *CheckboxListField {
+	return f.Options(EnumChoices[E]()...)
 }
 
 // ToggleButtonsField is segmented buttons, single or multiple.
@@ -305,9 +306,14 @@ func (s *S) ToggleButtons(name string) *ToggleButtonsField {
 	return build(f, &f.FieldBase, "togglebuttons", name, &f.MultipleValues)
 }
 
-// Options is the option list: []Choice or an Enum.
-func (f *ToggleButtonsField) Options(options any) *ToggleButtonsField {
-	return f.Set("options", optionsArg(options))
+// Options is the fixed option list.
+func (f *ToggleButtonsField) Options(choices ...Choice) *ToggleButtonsField {
+	return f.Set("options", choicesWire(choices))
+}
+
+// Enum is E's cases as the option list.
+func (f *ToggleButtonsField) Enum[E enum.Enum[E]]() *ToggleButtonsField {
+	return f.Options(EnumChoices[E]()...)
 }
 
 // InFilterField is a filter-bar only multi-value WHERE IN.
@@ -322,16 +328,13 @@ func (s *S) InFilter(name string) *InFilterField {
 	return build(f, &f.FieldBase, "in", name)
 }
 
-// Options is the option list: []Choice or an Enum.
-func (f *InFilterField) Options(options any) *InFilterField {
-	return f.Set("options", optionsArg(options))
+// Options is the fixed option list.
+func (f *InFilterField) Options(choices ...Choice) *InFilterField {
+	return f.Set("options", choicesWire(choices))
 }
 
-// OptionsQuery loads async select options: (deps, search) → choices.
-type OptionsQuery func(ctx *Ctx, deps map[string]string, search string) ([]Choice, error)
-
-// ResolveLabel finds a stored value's choice when the query cannot; nil when unknown.
-type ResolveLabel func(ctx *Ctx, value string) (*Choice, error)
+// Enum is E's cases as the option list.
+func (f *InFilterField) Enum[E enum.Enum[E]]() *InFilterField { return f.Options(EnumChoices[E]()...) }
 
 // CreateOption saves a creatable select's mini-form and returns the new choice.
 type CreateOption func(ctx *Ctx, validated map[string]any) (Choice, error)
@@ -343,8 +346,8 @@ type SelectField struct {
 	DatabaseRules[*SelectField]
 	Dependencies[*SelectField]
 	MultipleValues[*SelectField]
-	queryFn      OptionsQuery
-	resolveFn    ResolveLabel
+	searchFn     OptionsSearch
+	limit        int
 	createFn     CreateOption
 	createFields []Field
 }
@@ -364,39 +367,31 @@ func (s *S) Select(name string) *SelectField {
 	return f
 }
 
-// Options is the static option list: []Choice or an Enum.
-func (f *SelectField) Options(options any) *SelectField { return f.Set("options", optionsArg(options)) }
+// Options is the fixed option list.
+func (f *SelectField) Options(choices ...Choice) *SelectField {
+	return f.Set("options", choicesWire(choices))
+}
 
-// Searchable makes a filterable combobox; with Query the term reaches the closure.
+// Enum is E's cases as the option list.
+func (f *SelectField) Enum[E enum.Enum[E]]() *SelectField { return f.Options(EnumChoices[E]()...) }
+
+// Searchable makes a filterable combobox; with Search the term reaches the closure.
 func (f *SelectField) Searchable(state ...bool) *SelectField { return f.Set("searchable", flag(state)) }
-
-// Query loads options from the select-options endpoint.
-func (f *SelectField) Query(fn OptionsQuery) *SelectField {
-	f.queryFn = fn
-
-	return f.Set("async", true)
-}
-
-// ResolveUsing resolves a stored value to its choice when Query cannot.
-func (f *SelectField) ResolveUsing(fn ResolveLabel) *SelectField {
-	f.resolveFn = fn
-
-	return f
-}
 
 // Creatable adds a "+ Create" mini-form; using saves it and returns the new choice.
 func (f *SelectField) Creatable(fields []Field, using CreateOption) *SelectField {
 	f.createFn = using
 	f.createFields = fields
+	f.anyValue = true
 
 	return f
 }
 
-// QueryClosure is the async options closure, nil when static.
-func (f *SelectField) QueryClosure() OptionsQuery { return f.queryFn }
+// SearchClosure is the async options search, nil when static.
+func (f *SelectField) SearchClosure() OptionsSearch { return f.searchFn }
 
-// ResolveClosure is the label resolver, nil when unset.
-func (f *SelectField) ResolveClosure() ResolveLabel { return f.resolveFn }
+// SearchLimitValue is the search cap.
+func (f *SelectField) SearchLimitValue() int { return cmpOr(f.limit, defaultSearchLimit) }
 
 // CreateClosure is the creatable save closure, nil when not creatable.
 func (f *SelectField) CreateClosure() CreateOption { return f.createFn }

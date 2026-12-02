@@ -7,14 +7,19 @@ import (
 	"github.com/DiVotek/tbtop/packages/go/admin"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/model"
+
+	"app/models"
 )
 
-func formValue(ctx *admin.ActionCtx, key string) string {
-	if v := ctx.Form[key]; v != nil && v != "" {
-		return admin.ToString(v)
-	}
+type placePick struct {
+	CountryID *int64 `json:"country_id"`
+	CityID    *int64 `json:"city_id"`
+	UserID    *int64 `json:"user_id"`
+}
 
-	return "—"
+type userPick struct {
+	UserID *int64 `json:"user_id"`
 }
 
 // dependentFieldsDemoPage cascades async relations: City depends on Country, User on City.
@@ -24,21 +29,19 @@ func dependentFieldsDemoPage() *admin.Page {
 		Title: "Dependent fields demo",
 		Nav:   &admin.NavEntry{Group: "System", Section: "demos", Label: "Dependent fields demo", Order: 97, Icon: "globe"},
 		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
-			form := s.Form("dependentFieldsDemo",
-				s.Relation("country_id").Label("Country").LabelKey("name").Searchable().
-					Query(func(*admin.Ctx, map[string]string) (any, error) {
-						return db.Table("countries").OrderBy("name"), nil
-					}).
+			form := s.FormFor[placePick]("dependentFieldsDemo",
+				s.Relation("country_id").Label("Country").Searchable().
+					From(model.Query[models.Country](), "name").
 					Creatable([]admin.Field{
 						s.Text("name").Label("Name").Required().Rules("max:255").Unique("countries", "name"),
 					}, func(ctx *admin.Ctx, validated map[string]any, _ map[string]string) (map[string]any, error) {
 						return insertRow(ctx, "countries", validated)
-					}).
-					Rules("nullable", "exists:countries,id"),
-				s.Relation("city_id").Label("City").LabelKey("name").Searchable().
-					Query(func(_ *admin.Ctx, deps map[string]string) (any, error) {
-						return db.Table("cities").WhereEq("country_id", parentKey(deps["country_id"])).OrderBy("name"), nil
-					}).
+					}),
+				// The cities of the picked country only: a city of another country is rejected.
+				s.Relation("city_id").Label("City").Searchable().
+					FromUsing(func(_ *admin.Ctx, deps map[string]string) *model.Builder[models.City] {
+						return model.Query[models.City]().WhereEq("country_id", parentKey(deps["country_id"]))
+					}, "name").
 					DependsOn("country_id").
 					// A new city belongs to the picked country, so the closure sets it.
 					Creatable([]admin.Field{s.Text("name").Label("Name").Required().Rules("max:255")},
@@ -56,21 +59,19 @@ func dependentFieldsDemoPage() *admin.Page {
 							return insertRow(ctx, "cities", validated)
 						}).
 					WhenParentEmpty("disabled").
-					HelperText("Disabled until a country is selected.").
-					Rules("nullable", "exists:cities,id"),
-				s.Relation("user_id").Label("User").LabelKey("name").Searchable().
-					Query(func(_ *admin.Ctx, deps map[string]string) (any, error) {
-						return db.Table("users").WhereEq("city_id", parentKey(deps["city_id"])).OrderBy("name"), nil
-					}).
+					HelperText("Disabled until a country is selected."),
+				s.Relation("user_id").Label("User").Searchable().
+					FromUsing(func(_ *admin.Ctx, deps map[string]string) *model.Builder[models.User] {
+						return model.Query[models.User]().WhereEq("city_id", parentKey(deps["city_id"]))
+					}, "name").
 					DependsOn("city_id").
 					WhenParentEmpty("empty").
-					HelperText("Stays enabled but lists nothing until a city is selected.").
-					Rules("nullable", "exists:users,id"),
+					HelperText("Stays enabled but lists nothing until a city is selected."),
 				s.ActionsRow(s.Action("save").Label("Save selection").Color("primary").Submit()),
-			).Record(map[string]any{"country_id": nil, "city_id": nil, "user_id": nil}).
-				OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
+			).Record(placePick{}).
+				OnSubmit(func(_ *admin.ActionCtx, in placePick) (admin.Outcome, error) {
 					return admin.NewEffects().Notify(fmt.Sprintf("Saved: country=%s, city=%s, user=%s",
-						formValue(ctx, "country_id"), formValue(ctx, "city_id"), formValue(ctx, "user_id"))), nil
+						orDash(in.CountryID), orDash(in.CityID), orDash(in.UserID))), nil
 				})
 
 			return s.Stack(
@@ -91,17 +92,13 @@ func liveRegionDemoPage() *admin.Page {
 		Title: "Live region demo",
 		Nav:   &admin.NavEntry{Group: "System", Section: "demos", Label: "Live region demo", Order: 98, Icon: "refresh-cw"},
 		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
-			form := s.Form("liveRegionDemo",
-				s.Relation("user_id").Label("User").LabelKey("name").Searchable().
-					Query(func(*admin.Ctx, map[string]string) (any, error) {
-						return db.Table("users").OrderBy("name"), nil
-					}).
-					Rules("nullable", "exists:users,id"),
+			form := s.FormFor[userPick]("liveRegionDemo",
+				s.Relation("user_id").Label("User").Searchable().From(model.Query[models.User](), "name"),
 				s.LiveRegion("userCard").DependsOn("user_id").Render(userCard),
 				s.ActionsRow(s.Action("save").Label("Save").Color("primary").Submit()),
-			).Record(map[string]any{"user_id": nil}).
-				OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
-					return admin.NewEffects().Notify("Saved user " + formValue(ctx, "user_id")), nil
+			).Record(userPick{}).
+				OnSubmit(func(_ *admin.ActionCtx, in userPick) (admin.Outcome, error) {
+					return admin.NewEffects().Notify("Saved user " + orDash(in.UserID)), nil
 				})
 
 			return s.Stack(

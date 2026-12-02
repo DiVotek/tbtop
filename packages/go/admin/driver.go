@@ -25,6 +25,9 @@ type Window struct {
 	Offset int
 	Limit  int
 	Select []Target
+	// Records asks a model table's driver to attach each row's typed record,
+	// for callbacks typed on the model; other drivers ignore it.
+	Records bool
 }
 
 // QueryDriver is what the server asks of the host's query type (Eloquent's role in

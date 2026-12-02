@@ -1,10 +1,14 @@
 package panel
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/DiVotek/tbtop/packages/go/admin"
 	"go.laravel.com/db"
+	"go.laravel.com/model"
+
+	"app/models"
 )
 
 var timezones = []admin.Choice{
@@ -14,8 +18,20 @@ var timezones = []admin.Choice{
 	{Value: "Asia/Tokyo", Label: "Tokyo (UTC+9)"},
 }
 
-// relationDemoPage is an async relation, an async select over a non-database
-// source, and a multiple async select.
+type authorPick struct {
+	AuthorID *int64 `json:"author_id"`
+}
+
+type timezonePick struct {
+	Timezone *string `json:"timezone"`
+}
+
+type authorsPick struct {
+	Authors []int64 `json:"authors"`
+}
+
+// relationDemoPage is a relation and a multiple select read From the users
+// query, and an async select over a non-database source.
 func relationDemoPage() *admin.Page {
 	return &admin.Page{
 		Path:  "relation-demo",
@@ -24,62 +40,32 @@ func relationDemoPage() *admin.Page {
 		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			return s.Stack(
 				s.DisplayText("Async relation field").Variant("heading"),
-				s.Form("relationDemo",
-					s.Relation("author_id").Label("Author").LabelKey("name").Searchable().
-						Query(func(*admin.Ctx, map[string]string) (any, error) { return db.Table("users").OrderBy("name"), nil }).
-						Rules("nullable", "exists:users,id"),
+				s.FormFor[authorPick]("relationDemo",
+					// From also rejects a key the query does not return.
+					s.Relation("author_id").Label("Author").Searchable().From(model.Query[models.User](), "name"),
 					s.ActionsRow(s.Action("save").Label("Save").Color("primary").Submit()),
-				).Record(map[string]any{"author_id": nil}).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
-					return admin.NewEffects().Notify("Selected author id: " + formValue(ctx, "author_id")), nil
+				).Record(authorPick{}).OnSubmit(func(_ *admin.ActionCtx, in authorPick) (admin.Outcome, error) {
+					return admin.NewEffects().Notify("Selected author id: " + orDash(in.AuthorID)), nil
 				}),
 
 				s.DisplayText("Async select over a non-database source").Variant("heading"),
-				s.Form("selectQueryDemo",
+				s.FormFor[timezonePick]("selectQueryDemo",
 					// Filtering and the result cap belong to the closure: nothing trims on its behalf.
-					s.Select("timezone").Label("Timezone").
-						Query(func(_ *admin.Ctx, _ map[string]string, search string) ([]admin.Choice, error) {
-							out := []admin.Choice{}
-							for _, zone := range timezones {
-								if strings.Contains(strings.ToLower(zone.Label), strings.ToLower(search)) {
-									out = append(out, zone)
-								}
-							}
-
-							return out, nil
-						}).
-						Rules("nullable", "string"),
+					s.Select("timezone").Label("Timezone").Search(searchTimezones).Rules("nullable", "string"),
 					s.ActionsRow(s.Action("saveTimezone").Label("Save").Color("primary").Submit()),
-				).Record(map[string]any{"timezone": "Europe/Kyiv"}).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
-					return admin.NewEffects().Notify("Selected timezone: " + formValue(ctx, "timezone")), nil
+				).Record(map[string]any{"timezone": "Europe/Kyiv"}).OnSubmit(func(_ *admin.ActionCtx, in timezonePick) (admin.Outcome, error) {
+					return admin.NewEffects().Notify("Selected timezone: " + orDash(in.Timezone)), nil
 				}),
 
 				s.DisplayText("Async multiple select").Variant("heading"),
-				s.Form("selectMultiQueryDemo",
+				s.FormFor[authorsPick]("selectMultiQueryDemo",
 					// A multiple select resolves its whole stored list in one request.
-					s.Select("authors").Label("Authors").Multiple().
-						Query(func(ctx *admin.Ctx, _ map[string]string, search string) ([]admin.Choice, error) {
-							users := db.Table("users").OrderBy("name").Limit(10)
-							if search != "" {
-								users = users.Where("name", "like", "%"+search+"%")
-							}
-							type user struct {
-								ID   int64  `db:"id"`
-								Name string `db:"name"`
-							}
-							rows, err := users.Get[user](ctx)
-							out := []admin.Choice{}
-							for _, row := range rows {
-								out = append(out, admin.Choice{Value: admin.ToString(row.ID), Label: row.Name})
-							}
-
-							return out, err
-						}).
-						Rules("nullable", "array"),
+					s.Select("authors").Label("Authors").Multiple().SearchLimit(10).
+						From(model.Query[models.User](), "name"),
 					s.ActionsRow(s.Action("saveAuthors").Label("Save").Color("primary").Submit()),
-				).Record(map[string]any{"authors": []any{"1", "2"}}).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
+				).Record(authorsPick{Authors: []int64{1, 2}}).OnSubmit(func(_ *admin.ActionCtx, in authorsPick) (admin.Outcome, error) {
 					picked := []string{}
-					list, _ := ctx.Form["authors"].([]any)
-					for _, id := range list {
+					for _, id := range in.Authors {
 						picked = append(picked, admin.ToString(id))
 					}
 
@@ -88,6 +74,34 @@ func relationDemoPage() *admin.Page {
 			), nil
 		},
 	}
+}
+
+// searchTimezones answers a term, or the stored keys the client labels.
+func searchTimezones(_ *admin.Ctx, lookup admin.Lookup) ([]admin.Choice, error) {
+	out := []admin.Choice{}
+	for _, zone := range timezones {
+		if lookup.Keys != nil {
+			if slices.Contains(lookup.Keys, admin.ToString(zone.Value)) {
+				out = append(out, zone)
+			}
+
+			continue
+		}
+		if strings.Contains(strings.ToLower(zone.Label), strings.ToLower(lookup.Search)) {
+			out = append(out, zone)
+		}
+	}
+
+	return out, nil
+}
+
+// orDash is a picked value as text, "—" when none.
+func orDash[V any](v *V) string {
+	if v == nil {
+		return "—"
+	}
+
+	return admin.ToString(*v)
 }
 
 // reorderablePostsPage drags rows to persist sort_order.

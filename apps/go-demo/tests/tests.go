@@ -9,7 +9,13 @@ import (
 )
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
-	with = append([]laraveltest.Option{
+	return laraveltest.New(t, bootstrap.Options(), append(Defaults(), with...)...)
+}
+
+// Defaults are the testing env and a refreshed database, for a client built
+// from adjusted bootstrap options.
+func Defaults() []laraveltest.Option {
+	return []laraveltest.Option{
 		laraveltest.Env(map[string]string{
 			"APP_ENV":              "testing",
 			"APP_DEBUG":            "true",
@@ -27,7 +33,5 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"WORKFLOW_STORE":       "memory",
 		}),
 		laraveltest.RefreshDatabase,
-	}, with...)
-
-	return laraveltest.New(t, bootstrap.Options(), with...)
+	}
 }

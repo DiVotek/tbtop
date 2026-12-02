@@ -95,6 +95,8 @@ type ActionBuilder struct {
 	ability      string
 	abilityArgs  []any
 	mcp          bool
+	// recordCheck is a RecordCheck[T] from AuthorizeRecord, nil for none.
+	recordCheck any
 }
 
 // Action is an action, registered by name.

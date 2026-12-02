@@ -194,7 +194,9 @@ func (s *S) Repeater(name string) *RepeaterField {
 }
 
 // Fields are the sub-fields making up one row.
-func (f *RepeaterField) Fields(fields ...Node) *RepeaterField { return f.Set("fields", toAnyList(fields)) }
+func (f *RepeaterField) Fields(fields ...Node) *RepeaterField {
+	return f.Set("fields", toAnyList(fields))
+}
 
 // MaxItems caps the row count on the client.
 func (f *RepeaterField) MaxItems(max int) *RepeaterField { return f.Set("maxItems", max) }

@@ -111,10 +111,10 @@ func postForm(s *admin.S) *admin.FormBuilder {
 		s.Textarea("body").Label("Body").HelperText("Supports Markdown.").Tooltip("Write the post body here."),
 		s.Number("rating").Suffix("stars").Step(0.01).Rules("integer|min:0|max:5").ColumnStart(admin.Cols(2)),
 		s.Boolean("published"),
-		s.Radio("priority").Label("Priority").Inline().Options([]admin.Choice{
-			{Value: "low", Label: "Low", Description: "No rush"},
-			{Value: "high", Label: "High", Description: "Time sensitive", Disabled: true},
-		}),
+		s.Radio("priority").Label("Priority").Inline().Options(
+			admin.Choice{Value: "low", Label: "Low", Description: "No rush"},
+			admin.Choice{Value: "high", Label: "High", Description: "Time sensitive", Disabled: true},
+		),
 		s.Radio("archived").Label("Archived").Boolean(),
 		s.Date("publishedAt").HiddenIf(admin.If("published", "=", false)),
 		s.Daterange("promo_window").Label("Promo window").DependsOn("title").
@@ -132,21 +132,21 @@ func postForm(s *admin.S) *admin.FormBuilder {
 		s.Text("company_name").Label("Company name").RequiredIf(admin.If("type", "=", "company")),
 		s.Text("caption").DisabledIf(admin.CondAll(admin.CondEq("status", "archived"), admin.CondEmpty("published_at"))),
 		s.Select("role").Prefix("Role").Set("options", []map[string]any{{"value": "admin", "label": "Admin"}}).Rules("in:admin,editor"),
-		s.Select("permissions").Options([]admin.Choice{admin.Opt("read", "Read"), admin.Opt("write", "Write"), admin.Opt("delete", "Delete")}).
+		s.Select("permissions").Options(admin.Opt("read", "Read"), admin.Opt("write", "Write"), admin.Opt("delete", "Delete")).
 			Multiple().Rules("in:read,write,delete").
 			Creatable([]admin.Field{s.Text("name").Label("Permission name").Required()},
 				func(_ *admin.Ctx, v map[string]any) (admin.Choice, error) {
 					return admin.Opt(v["name"], admin.ToString(v["name"])), nil
 				}),
-		s.Select("car_id").Searchable().Options([]admin.Choice{
-			{Value: 12, Label: "Toyota Camry", Display: &admin.ChoiceDisplay{
+		s.Select("car_id").Searchable().Options(
+			admin.Choice{Value: 12, Label: "Toyota Camry", Display: &admin.ChoiceDisplay{
 				Image: "https://cdn.example.com/cars/12.jpg", Subtitle: "Sedan · AA1234BB · black",
 			}},
 			admin.Opt(13, "No car"),
-		}),
-		s.Select("plan").Options([]admin.Choice{
-			{Value: "pro", Label: "Pro — $49/mo", Display: &admin.ChoiceDisplay{HTML: "<b>Pro</b> <s>$99</s> $49/mo"}},
-		}),
+		),
+		s.Select("plan").Options(
+			admin.Choice{Value: "pro", Label: "Pro — $49/mo", Display: &admin.ChoiceDisplay{HTML: "<b>Pro</b> <s>$99</s> $49/mo"}},
+		),
 		s.Text("intro").Translatable(),
 		s.Slug("slug").Set("fromField", "title").Rules("regex:/^[a-z0-9-]+$/"),
 		s.Richtext("content").Set("placeholder", "Start typing…").Embeds(
@@ -170,10 +170,10 @@ func postForm(s *admin.S) *admin.FormBuilder {
 			s.Text("label").Required(),
 			s.Repeater("children").Collapsible().Summary("label").Set("fields", []any{s.Text("label").Required()}),
 		}),
-		s.CheckboxList("tags").Options([]admin.Choice{admin.Opt("news", "News"), admin.Opt("guide", "Guide")}).Rules("array"),
-		s.ToggleButtons("visibility").Options([]admin.Choice{admin.Opt("public", "Public"), admin.Opt("private", "Private")}).
+		s.CheckboxList("tags").Options(admin.Opt("news", "News"), admin.Opt("guide", "Guide")).Rules("array"),
+		s.ToggleButtons("visibility").Options(admin.Opt("public", "Public"), admin.Opt("private", "Private")).
 			Rules("in:public,private"),
-		s.ToggleButtons("channels").Options([]admin.Choice{admin.Opt("email", "Email"), admin.Opt("sms", "SMS")}).
+		s.ToggleButtons("channels").Options(admin.Opt("email", "Email"), admin.Opt("sms", "SMS")).
 			Multiple().Rules("array"),
 		s.Slider("score").Min(0).Max(10).Step(1).Rules("min:0|max:10"),
 		s.LiveRegion("titlePreview").DependsOn("title").
@@ -189,7 +189,7 @@ func postForm(s *admin.S) *admin.FormBuilder {
 			s.Action("save").Label("Save").Color("primary").Keybinding("mod+s").Submit(),
 			s.Action("cancel").Label("Cancel").URL("/admin/posts"),
 		),
-	).Record(map[string]any{"title": "Hello"}).OnSubmit(noEffects)
+	).Record(map[string]any{"title": "Hello"}).OnSubmit(func(ctx *admin.ActionCtx, _ map[string]any) (admin.Outcome, error) { return noEffects(ctx) })
 }
 
 func postsTable(s *admin.S) *admin.TableBuilder {
@@ -212,7 +212,7 @@ func postsTable(s *admin.S) *admin.TableBuilder {
 				return admin.NewEffects().RefreshTable("posts"), nil
 			}),
 		admin.Col("title_edit").Label("Title (editable)").TextInput().Rules("required|max:200").OnSave(noSave),
-		admin.Col("status_edit").Label("Status (editable)").SelectColumn().Options(statusOptions).
+		admin.Col("status_edit").Label("Status (editable)").SelectColumn().Options(statusOptions...).
 			Rules("required|in:draft,published").OnSave(noSave),
 		admin.Col("price").Label("Price (editable)").NumberInput().Step("0.01").Suffix("USD").
 			Rules("required|numeric|min:0").OnSave(noSave),
@@ -223,7 +223,7 @@ func postsTable(s *admin.S) *admin.TableBuilder {
 		admin.Col("car").Label("Авто").Group(admin.Col("car_name").Emphasized(), admin.Col("car_plate").Muted()),
 	).
 		Searchable("title").
-		Filters(s.InFilter("status").Options(statusOptions)).
+		Filters(s.InFilter("status").Options(statusOptions...)).
 		DeferFilters().
 		Poll(30).
 		FiltersIn("inline").

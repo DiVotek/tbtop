@@ -20,6 +20,8 @@ import (
 type HostRule struct {
 	Check   func(ctx *Ctx, value any, params []string, key string) (ok bool, message string, err error)
 	Message string
+	// withData is Check with the data under validation, for package rules.
+	withData func(ctx *Ctx, data any, value any, params []string, key string) (bool, string, error)
 }
 
 // ValidateOptions tunes one Validate run.
@@ -166,6 +168,10 @@ func passes(ctx *Ctx, in ruleInput, t target, opts ValidateOptions) (bool, strin
 	host, ok := opts.HostRules[in.name]
 	if !ok {
 		return false, "", fmt.Errorf("validation rule %q is not supported; register it as a host rule", in.name)
+	}
+
+	if host.withData != nil {
+		return host.withData(ctx, in.data, in.value, in.params, t.key)
 	}
 
 	return host.Check(ctx, in.value, in.params, t.key)

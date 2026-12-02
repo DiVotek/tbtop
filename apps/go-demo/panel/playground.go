@@ -36,16 +36,16 @@ func newFieldsPage() *admin.Page {
 				s.DisplayText("New field kinds — interact and Save to echo the values").Variant("subheading"),
 				s.Form("newFields",
 					s.CheckboxList("channels").Label("Notification channels (CheckboxList)").
-						Options(choices("email", "Email", "sms", "SMS", "push", "Push")).Required().Rules("array"),
+						Options(choices("email", "Email", "sms", "SMS", "push", "Push")...).Required().Rules("array"),
 					s.ToggleButtons("plan").Label("Plan (ToggleButtons, single)").
-						Options(choices("free", "Free", "pro", "Pro", "team", "Team")).Required(),
+						Options(choices("free", "Free", "pro", "Pro", "team", "Team")...).Required(),
 					s.ToggleButtons("tags").Label("Tags (ToggleButtons, multiple)").Multiple().
-						Options(choices("new", "New", "sale", "Sale", "hot", "Hot")),
+						Options(choices("new", "New", "sale", "Sale", "hot", "Hot")...),
 					s.Slider("volume").Label("Volume (Slider)").Min(0).Max(100).Step(5).Rules("numeric", "min:0", "max:100"),
 					s.ActionsRow(s.Action("save").Label("Save").Color(admin.ColorPrimary).Submit()),
 				).Record(map[string]any{
 					"channels": []any{"email"}, "plan": "pro", "tags": []any{"new"}, "volume": 40,
-				}).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
+				}).OnSubmit(func(ctx *admin.ActionCtx, _ map[string]any) (admin.Outcome, error) {
 					f := ctx.Form
 
 					return admin.NewEffects().Notify(fmt.Sprintf("channels=[%s] plan=%s tags=[%s] volume=%s",
@@ -62,9 +62,9 @@ func playgroundPage() *admin.Page {
 		Path:  "playground",
 		Title: "Walking Skeleton",
 		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
-			notify := func(format, key string) admin.ActionHandler {
-				return func(ctx *admin.ActionCtx) (admin.Outcome, error) {
-					return admin.NewEffects().Notify(fmt.Sprintf(format, admin.ToString(ctx.Form[key]))), nil
+			notify := func(format, key string) func(*admin.ActionCtx, map[string]any) (admin.Outcome, error) {
+				return func(_ *admin.ActionCtx, in map[string]any) (admin.Outcome, error) {
+					return admin.NewEffects().Notify(fmt.Sprintf(format, admin.ToString(in[key]))), nil
 				}
 			}
 
@@ -75,7 +75,7 @@ func playgroundPage() *admin.Page {
 					s.Text("email").Label("Email").Required().Rules("email"),
 					s.Time("available_from").Label("Available from").MinuteStep(15).Rules("date_format:H:i"),
 					s.Select("roles").Label("Roles").Multiple().
-						Options(choices("admin", "Admin", "editor", "Editor", "viewer", "Viewer")).
+						Options(choices("admin", "Admin", "editor", "Editor", "viewer", "Viewer")...).
 						Rules("in:admin,editor,viewer").
 						Creatable([]admin.Field{s.Text("label").Label("Role name").Required()},
 							func(_ *admin.Ctx, v map[string]any) (admin.Choice, error) {
@@ -94,13 +94,13 @@ func playgroundPage() *admin.Page {
 					s.Text("domain").Label("Domain").Prefix("https://").Suffix(".com"),
 					s.Number("monthly_price").Label("Monthly price").Prefix("$").Suffix("USD"),
 					s.Select("billing_cycle").Label("Billing cycle").Prefix("Every").Suffix("billing").
-						Options(choices("month", "Month", "year", "Year")),
+						Options(choices("month", "Month", "year", "Year")...),
 					s.Select("framework").Label("Searchable select").Searchable().
-						Options(choices("laravel", "Laravel", "symfony", "Symfony")).
+						Options(choices("laravel", "Laravel", "symfony", "Symfony")...).
 						Suffix(s.Action("framework_help").Label("Help").Size("sm").
 							Modal("Framework", s.DisplayText("Choose the framework used by this project."))),
 					s.Select("markets").Label("Multiple select").Multiple().Prefix("Markets").
-						Options(choices("eu", "Europe", "us", "United States", "apac", "Asia Pacific")),
+						Options(choices("eu", "Europe", "us", "United States", "apac", "Asia Pacific")...),
 				).Record(map[string]any{
 					"domain": "tabletop", "monthly_price": 49, "billing_cycle": "month",
 					"framework": "laravel", "markets": []any{"eu", "us"},
@@ -136,13 +136,13 @@ func playgroundPage() *admin.Page {
 				s.DisplayText("Form layout: grid breakpoints, section, radio").Variant("subheading"),
 				s.Form("preferences",
 					s.Section(
-						s.Radio("frequency").Label("Email frequency").Options([]admin.Choice{
-							{Value: "realtime", Label: "Real-time", Description: "Send every event as it happens."},
-							{Value: "daily", Label: "Daily digest", Description: "One summary email per day."},
-							{Value: "off", Label: "Off", Description: "Never email me."},
-						}).Rules("in:realtime,daily,off"),
+						s.Radio("frequency").Label("Email frequency").Options(
+							admin.Choice{Value: "realtime", Label: "Real-time", Description: "Send every event as it happens."},
+							admin.Choice{Value: "daily", Label: "Daily digest", Description: "One summary email per day."},
+							admin.Choice{Value: "off", Label: "Off", Description: "Never email me."},
+						).Rules("in:realtime,daily,off"),
 						s.Radio("channel").Label("Preferred channel").Inline().
-							Options(choices("email", "Email", "sms", "SMS")).Rules("in:email,sms"),
+							Options(choices("email", "Email", "sms", "SMS")...).Rules("in:email,sms"),
 						s.Text("digest_subject").Label("Digest subject line").
 							HelperText("Spans both columns on md+ screens.").
 							ColumnSpan(admin.Breakpoints{MD: 2}).Rules("nullable", "max:120"),

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+
+	"github.com/DiVotek/tbtop/packages/go/enum"
 )
 
 // Choice is one entry of a fixed option list. Values ship as strings, as form
@@ -50,51 +52,24 @@ func choicesWire(choices []Choice) []any {
 	return out
 }
 
-// EnumCase is one case of an enum-like source: what PHP reads from HasLabel/HasColor/HasDescription.
-type EnumCase struct {
-	Value       any
-	Label       string
-	Color       string
-	Description string
-}
-
-// Enum is an enum-like option source.
-type Enum interface {
-	Cases() []EnumCase
-}
-
-// EnumCases is an Enum from a literal list of cases.
-type EnumCases []EnumCase
-
-// Cases implements Enum.
-func (e EnumCases) Cases() []EnumCase { return e }
-
-// EnumChoices turns an enum into options: label (or the value), description.
-func EnumChoices(enum Enum) []Choice {
+// EnumChoices are E's cases as options: value, label, description.
+func EnumChoices[E enum.Enum[E]]() []Choice {
 	out := []Choice{}
-	for _, c := range enum.Cases() {
-		out = append(out, Choice{Value: c.Value, Label: caseLabel(c), Description: c.Description})
+	for _, c := range enum.Cases[E]() {
+		out = append(out, Choice{Value: enum.Value(c), Label: enum.Label(c), Description: enum.Description(c)})
 	}
 
 	return out
 }
 
-// EnumBadges turns an enum into badges keyed by the stored value.
-func EnumBadges(enum Enum) Badges {
+// EnumBadges are E's cases as badges keyed by the stored value.
+func EnumBadges[E enum.Enum[E]]() Badges {
 	out := Badges{}
-	for _, c := range enum.Cases() {
-		out[phpString(c.Value)] = Badge{Label: caseLabel(c), Color: Color(c.Color)}
+	for _, c := range enum.Cases[E]() {
+		out[enum.Value(c)] = Badge{Label: enum.Label(c), Color: Color(enum.Color(c))}
 	}
 
 	return out
-}
-
-func caseLabel(c EnumCase) string {
-	if c.Label == "" {
-		return phpString(c.Value)
-	}
-
-	return c.Label
 }
 
 // phpString is PHP's (string) cast: true is "1", false is "", nil is "".

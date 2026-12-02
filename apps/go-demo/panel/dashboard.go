@@ -24,7 +24,7 @@ func statsRow(s *admin.S) admin.Node {
 		s.Stat("Published").Value(count(posts().WhereEq("published", true))).Description("Live posts").Icon("globe").Color(admin.ColorSuccess),
 		s.Stat("Drafts").Value(count(posts().WhereEq("published", false))).Description("Unpublished").Icon("pencil").Color(admin.ColorWarning),
 		s.Stat("Recent posts").
-			Params(s.Select("months").Options(choices("1", "Last month", "6", "Last 6 months", "12", "Last year")).
+			Params(s.Select("months").Options(choices("1", "Last month", "6", "Last 6 months", "12", "Last year")...).
 				Default("6").Rules("in:1,6,12")).
 			Value(admin.StatValue(func(ctx *admin.Ctx, params map[string]any) (any, error) {
 				return posts().WhereRaw("created_at >= date('now', ?)", "-"+admin.ToString(params["months"])+" months").Count(ctx)
@@ -94,7 +94,7 @@ func chartsGrid(s *admin.S) admin.Node {
 	return s.Grid(admin.Cols(2),
 		s.Chart("byInterval", "bar").Set("title", "Posts over time").XKey("period").
 			Series(map[string]any{"dataKey": "count", "label": "Posts"}).
-			Params(s.Select("interval").Options(choices("day", "Day", "week", "Week", "month", "Month")).Default("month")).
+			Params(s.Select("interval").Options(choices("day", "Day", "week", "Week", "month", "Month")...).Default("month")).
 			Query(func(ctx *admin.Ctx, params map[string]any) ([]map[string]any, error) {
 				format := map[string]string{"day": "%Y-%m-%d", "week": "%Y-W%W"}[admin.ToString(params["interval"])]
 				if format == "" {

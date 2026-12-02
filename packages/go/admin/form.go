@@ -3,6 +3,7 @@ package admin
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
 	"time"
 )
@@ -15,6 +16,9 @@ type FormBuilder struct {
 	record   map[string]any
 	submit   ActionHandler
 	guard    *bool
+	// inputType is the typed input (FormFor, OnSubmit[F]), nil for a map.
+	inputType    reflect.Type
+	inputChecked bool
 }
 
 // Form is a form, registered by name.
@@ -28,20 +32,6 @@ func (s *S) Form(name string, children ...Node) *FormBuilder {
 
 // Name is the form's name.
 func (f *FormBuilder) Name() string { return f.name }
-
-// Record is the initial data; explicit keys win over field defaults.
-func (f *FormBuilder) Record(record map[string]any) *FormBuilder {
-	f.record = record
-
-	return f
-}
-
-// OnSubmit runs after validation; the handler returns effects or a Redirect.
-func (f *FormBuilder) OnSubmit(handler ActionHandler) *FormBuilder {
-	f.submit = handler
-
-	return f
-}
 
 // GuardUnsaved overrides the panel's unsaved-changes navigation guard for this form.
 func (f *FormBuilder) GuardUnsaved(enabled bool) *FormBuilder {
@@ -77,6 +67,7 @@ func (f *FormBuilder) SeedSecrets() error { return seedSecrets(f.record, f.Inclu
 
 // Wire implements Node.
 func (f *FormBuilder) Wire(ctx *Ctx) (any, error) {
+	f.assertInput()
 	children := f.IncludedChildren()
 	if err := assertNoEmbedCollisions(children); err != nil {
 		return nil, err

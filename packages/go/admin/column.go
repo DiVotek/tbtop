@@ -2,8 +2,11 @@ package admin
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
+
+	"github.com/DiVotek/tbtop/packages/go/enum"
 )
 
 // Row is one table row as the driver loaded it.
@@ -90,6 +93,12 @@ type Column struct {
 	export        *ColumnExport
 	summaries     []*Summary
 	related       *RelatedColumn
+	computed      bool
+	// rowType is the record type a typed callback takes, nil for Row.
+	rowType reflect.Type
+	// displayTyped: a typed callback shapes the shown cell (format, tooltip,
+	// description), so listing rows need their records.
+	displayTyped bool
 }
 
 // Col starts a column.
@@ -252,9 +261,11 @@ func (c *Column) Tooltip(text string) *Column {
 	return c
 }
 
-// TooltipUsing is a per-row tooltip resolved server-side.
-func (c *Column) TooltipUsing(fn RowFunc) *Column {
-	c.tooltipFn = fn
+// TooltipUsing is a per-row tooltip resolved server-side, from the Row or,
+// on a TableFor table, the model record.
+func (c *Column) TooltipUsing[T, R any](fn func(row T) R) *Column {
+	c.typedOn(typedOn[T](), true)
+	c.tooltipFn = func(row Row) any { return fn(rowAs[T](row)) }
 
 	return c
 }
@@ -266,9 +277,11 @@ func (c *Column) Description(text string) *Column {
 	return c
 }
 
-// DescriptionUsing is a per-row muted second line resolved server-side.
-func (c *Column) DescriptionUsing(fn RowFunc) *Column {
-	c.descriptionFn = fn
+// DescriptionUsing is a per-row muted second line resolved server-side, from
+// the Row or, on a TableFor table, the model record.
+func (c *Column) DescriptionUsing[T, R any](fn func(row T) R) *Column {
+	c.typedOn(typedOn[T](), true)
+	c.descriptionFn = func(row Row) any { return fn(rowAs[T](row)) }
 
 	return c
 }
@@ -301,9 +314,11 @@ func (c *Column) Uppercase(state ...bool) *Column {
 	return c
 }
 
-// FormatUsing is a server-side formatter (value, row) → display; it replaces kind formatting.
-func (c *Column) FormatUsing(fn func(value any, row Row) any) *Column {
-	c.formatUsing = fn
+// FormatUsing is a server-side formatter (value, row) → display; it replaces
+// kind formatting. row is the Row or, on a TableFor table, the model record.
+func (c *Column) FormatUsing[T any](fn func(value any, row T) any) *Column {
+	c.typedOn(typedOn[T](), true)
+	c.formatUsing = func(value any, row Row) any { return fn(value, rowAs[T](row)) }
 
 	return c
 }
@@ -383,6 +398,16 @@ func (c *Column) Boolean(style ...BooleanStyle) *Column {
 // Badge is a colored badge from a value → {Label, Color} map (EnumBadges for an enum).
 func (c *Column) Badge(badges Badges) *Column {
 	return c.kindWith("badge", map[string]any{"badge": badgeMeta(badges)})
+}
+
+// Enum is a badge of E's cases: each value with its label and color. On an
+// inline select column (SelectColumn) it is the option list instead.
+func (c *Column) Enum[E enum.Enum[E]]() *Column {
+	if c.editAs == "select" {
+		return c.Options(EnumChoices[E]()...)
+	}
+
+	return c.Badge(EnumBadges[E]())
 }
 
 // IconMap is an icon per value.
@@ -500,12 +525,11 @@ func (c *Column) Suffix(content any) *Column {
 	return c
 }
 
-// Options are the static options of an inline select: []Choice or an Enum.
-func (c *Column) Options(options any) *Column {
+// Options are the static options of an inline select.
+func (c *Column) Options(choices ...Choice) *Column {
 	c.editOptions = []any{}
-	for _, entry := range optionsArg(options) {
-		m := entry.(map[string]any)
-		c.editOptions = append(c.editOptions, map[string]any{"value": m["value"], "label": m["label"]})
+	for _, choice := range choices {
+		c.editOptions = append(c.editOptions, map[string]any{"value": phpString(choice.Value), "label": choice.Label})
 	}
 
 	return c
@@ -518,9 +542,21 @@ func (c *Column) Rules(rules ...string) *Column {
 	return c
 }
 
-// OnSave saves an inline edit; required when editable. Nil effects refresh the table.
-func (c *Column) OnSave(fn SaveCell) *Column {
-	c.onSave = fn
+// OnSave saves an inline edit; required when editable. Nil effects refresh the
+// table. row is the Row or, on a TableFor table, the model record loaded
+// inside the table's scope; value is the validated cell value as V (a value
+// that does not fit V answers 422 on the column).
+func (c *Column) OnSave[T, V any](fn func(ctx *ActionCtx, row T, value V) (*Effects, error)) *Column {
+	c.typedOn(typedOn[T](), false)
+	name := c.name
+	c.onSave = func(ctx *ActionCtx, row Row, value any) (*Effects, error) {
+		typed, err := decodeAs[V](ctx.Ctx, value, name)
+		if err != nil {
+			return nil, err
+		}
+
+		return fn(ctx, rowAs[T](row), typed)
+	}
 
 	return c
 }
@@ -536,6 +572,28 @@ func (c *Column) Related(rel RelatedColumn) *Column {
 	c.related = &rel
 
 	return c
+}
+
+// Computed marks a column with no database column of its own (its cell comes
+// from FormatUsing): a TableFor table accepts it and never selects it.
+func (c *Column) Computed() *Column {
+	c.computed = true
+
+	return c
+}
+
+// IsComputed reports Computed.
+func (c *Column) IsComputed() bool { return c.computed }
+
+func (c *Column) typedOn(typ reflect.Type, display bool) {
+	if typ == nil {
+		return
+	}
+	if c.rowType != nil && c.rowType != typ {
+		panic(fmt.Sprintf("admin: column %q: callbacks take %s and %s; one column reads one model", c.name, c.rowType, typ))
+	}
+	c.rowType = typ
+	c.displayTyped = c.displayTyped || display
 }
 
 // RelatedSpec is the Related spec, nil for an own column.
@@ -581,6 +639,16 @@ func (c *Column) SortClosure() SortUsing { return c.sortUsing }
 
 // EditRules are the inline editor's rules.
 func (c *Column) EditRules() []string { return c.editRules }
+
+// cellRules are the edit rules plus, for an inline select, `in` over its options.
+func (c *Column) cellRules() []string {
+	if c.editAs != "select" || len(c.editOptions) == 0 {
+		return c.editRules
+	}
+	core := &fieldCore{kind: "select", opts: map[string]any{"options": c.editOptions}}
+
+	return withOptionsRule(core, c.editRules)
+}
 
 // EditAs is the inline editor kind, empty when read-only.
 func (c *Column) EditAs() string { return c.editAs }

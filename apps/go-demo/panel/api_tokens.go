@@ -27,7 +27,7 @@ func apiTokensPage() *admin.Page {
 				s.Form("token",
 					s.Text("name").Label("Token name").Required().Rules("max:100"),
 					s.ActionsRow(s.Action("create").Label("Create token").Color(admin.ColorPrimary).Submit()),
-				).Record(map[string]any{"name": ""}).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
+				).Record(map[string]any{"name": ""}).OnSubmit(func(ctx *admin.ActionCtx, _ map[string]any) (admin.Outcome, error) {
 					token, err := models.IssueToken(ctx, user.ID, admin.ToString(ctx.Form["name"]))
 					if err != nil {
 						return nil, err

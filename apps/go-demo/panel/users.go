@@ -3,6 +3,8 @@ package panel
 import (
 	"github.com/DiVotek/tbtop/packages/go/admin"
 	"go.laravel.com/db"
+
+	"app/models"
 )
 
 func usersPage() *admin.Page {
@@ -11,16 +13,13 @@ func usersPage() *admin.Page {
 		Title: "Users",
 		Nav:   &admin.NavEntry{Group: "Overview", Label: "Users", Icon: "users", Order: 1},
 		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
-			return s.Table("users").Source(admin.TableSource{Table: "users"}).Columns(
+			return s.TableFor[models.User]().Columns(
 				admin.Col("name").Label("Name").Sortable().Searchable(),
 				admin.Col("email").Label("Email").Searchable(),
-				admin.Col("role").Label("Role").Badge(admin.Badges{
-					"admin": {Label: "Admin", Color: "primary"}, "user": {Label: "User", Color: "gray"},
-				}),
-				admin.Col("city").Label("City").Sortable().Searchable().
-					Related(admin.RelatedColumn{Relation: "city", Table: "cities", Column: "name", ForeignKey: "city_id"}),
-			).DefaultSort("name", "asc").
-				Query(func(*admin.Ctx) (any, error) { return db.Table("users"), nil }), nil
+				admin.Col("role").Label("Role").Enum[models.Role](),
+				admin.Col("city.name").Label("City").Sortable().Searchable(),
+			).Filters(s.Select("role").Label("Role").Enum[models.Role]()).
+				DefaultSort("name", "asc"), nil
 		},
 	}
 }

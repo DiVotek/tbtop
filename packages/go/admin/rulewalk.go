@@ -2,6 +2,7 @@ package admin
 
 import (
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -99,12 +100,12 @@ func fieldRules(ctx *Ctx, field Field, key string) map[string][]string {
 		return translatableRules(ctx, field, key)
 	}
 	if sel, ok := field.(*SelectField); ok && sel.IsMultiple() {
-		return splitRules(key, core.RuleList(), nil)
+		return splitRules(key, withOptionsRule(core, core.RuleList()), nil)
 	}
 	if up, ok := field.(*UploadField); ok {
 		return uploadRules(up, key, core.RuleList())
 	}
-	entries := core.RuleList()
+	entries := withOptionsRule(core, core.RuleList())
 	if len(entries) == 0 {
 		entries = []string{"nullable"}
 	}
@@ -202,4 +203,35 @@ func isFieldLevel(name string) bool {
 	}
 
 	return false
+}
+
+// choiceKinds are the kinds whose fixed options bound the value.
+var choiceKinds = []string{"select", "radio", "checkboxlist", "togglebuttons", "in"}
+
+// withOptionsRule adds `in` over a choice field's fixed options, server-side only
+// (the wire keeps the rules as declared): nullable too when nothing requires a value.
+// AllowAnyValue, Creatable and an async source opt out.
+func withOptionsRule(core *fieldCore, rules []string) []string {
+	options, fixed := core.opts["options"].([]any)
+	if !fixed || core.anyValue || core.opts["async"] == true || !slices.Contains(choiceKinds, core.kind) {
+		return rules
+	}
+	values := make([]any, 0, len(options))
+	for _, option := range options {
+		if m, ok := option.(map[string]any); ok {
+			values = append(values, m["value"])
+		}
+	}
+	out := slices.Clone(rules)
+	if !slices.ContainsFunc(out, demandsValue) {
+		out = append(out, "nullable")
+	}
+
+	return append(out, "in:"+joinValues(values))
+}
+
+func demandsValue(rule string) bool {
+	name := ruleName(rule)
+
+	return name == "nullable" || name == "filled" || name == "present" || name == "accepted" || strings.HasPrefix(name, "required")
 }

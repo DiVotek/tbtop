@@ -83,7 +83,7 @@ func tableExport(c *endpointCtx) (any, error) {
 	}
 	name += "." + format
 	rows := func(yield func([][]any) error) error {
-		window := Window{Select: st.projectionTargets()}
+		window := Window{Select: st.projectionTargets(), Records: st.table.typedRows()}
 		for page := 1; ; page++ {
 			window.Offset, window.Limit = (page-1)*exportChunk, exportChunk
 			chunk, err := st.driver.Rows(ctx, ordered, window)
@@ -209,7 +209,7 @@ func exportCells(ctx *Ctx, table *TableBuilder, columns []*Column, rows []Row, k
 			if spec := col.ExportSpec(); spec != nil && spec.As != nil {
 				value = spec.As(DataGet(row, col.Name()), row)
 			} else {
-				value = DataGet(projected[i], col.Name())
+				value = projected[i][col.Name()]
 			}
 			cells[j] = exportCell(ctx, col, value)
 		}

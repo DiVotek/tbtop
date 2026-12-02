@@ -2,6 +2,7 @@ package admin
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 )
 
@@ -116,6 +117,8 @@ type TableBuilder struct {
 	source         *TableSource
 	driver         any
 	selects        []string
+	model          *modelSource
+	recordURLType  reflect.Type
 }
 
 // Table is a table, registered by name.
@@ -136,8 +139,10 @@ func (t *TableBuilder) Set(key string, value any) *TableBuilder {
 	return t
 }
 
-// Columns appends columns.
+// Columns appends columns. On a TableFor table every column must be the
+// model's (own, a JSON path into one, or relation.column) or Computed.
 func (t *TableBuilder) Columns(columns ...*Column) *TableBuilder {
+	t.bindModelColumns(columns)
 	t.columns = append(t.columns, columns...)
 	for _, col := range t.columns {
 		if col.IsEditable() && col.onSave == nil {
@@ -339,9 +344,14 @@ func (t *TableBuilder) BulkActions(actions ...Node) *TableBuilder {
 	return t.Set("bulkActions", toAnyList(actions))
 }
 
-// RecordURL links each row to a URL.
-func (t *TableBuilder) RecordURL(resolver func(row Row) string) *TableBuilder {
-	t.recordURL = resolver
+// RecordURL links each row to a URL: resolver takes the Row, or the model
+// record on a TableFor table.
+func (t *TableBuilder) RecordURL[T any](resolver func(row T) string) *TableBuilder {
+	if typ := typedOn[T](); typ != nil {
+		t.assertModel(typ, "RecordURL")
+		t.recordURLType = typ
+	}
+	t.recordURL = func(row Row) string { return resolver(rowAs[T](row)) }
 
 	return t.Set("recordUrl", true)
 }
@@ -370,6 +380,7 @@ func (t *TableBuilder) Reorderable(column string, using ...ReorderUsing) *TableB
 
 // Query is the base query, a fresh one per call.
 func (t *TableBuilder) Query(fn TableQuery) *TableBuilder {
+	t.assertUntyped("Query", "Scope")
 	t.queryFn = fn
 
 	return t
@@ -377,6 +388,7 @@ func (t *TableBuilder) Query(fn TableQuery) *TableBuilder {
 
 // Driver overrides the panel's query driver for this table.
 func (t *TableBuilder) Driver(driver any) *TableBuilder {
+	t.assertUntyped("Driver", "Scope")
 	t.driver = driver
 
 	return t
@@ -387,6 +399,7 @@ func (t *TableBuilder) DriverOverride() any { return t.driver }
 
 // Wire implements Node.
 func (t *TableBuilder) Wire(ctx *Ctx) (any, error) {
+	t.assertModelNames()
 	options := copyMap(t.opts)
 	for _, key := range []string{"rowActions", "headerActions", "bulkActions"} {
 		if list, ok := options[key]; ok {
@@ -467,7 +480,7 @@ func (t *TableBuilder) FilterFields() []Field { return t.filters }
 // FindQueryableSelectFilter is an included filter select named name with a Query.
 func (t *TableBuilder) FindQueryableSelectFilter(name string) *SelectField {
 	for _, field := range t.filters {
-		if sel, ok := field.(*SelectField); ok && sel.included(nil) && sel.name == name && sel.queryFn != nil {
+		if sel, ok := field.(*SelectField); ok && sel.included(nil) && sel.name == name && sel.searchFn != nil {
 			return sel
 		}
 	}
@@ -681,6 +694,7 @@ type TableSource struct {
 
 // Source binds the table to a model's table; S.TableFor fills it from a struct.
 func (t *TableBuilder) Source(src TableSource) *TableBuilder {
+	t.assertUntyped("Source", "the model")
 	if src.Key == "" {
 		src.Key = "id"
 	}
@@ -702,3 +716,10 @@ func (t *TableBuilder) Selects(columns ...string) *TableBuilder {
 
 // ExtraSelects are the Selects columns.
 func (t *TableBuilder) ExtraSelects() []string { return t.selects }
+
+// assertUntyped panics when a TableFor table is given what its model decides.
+func (t *TableBuilder) assertUntyped(method, instead string) {
+	if t.model != nil {
+		panic(fmt.Sprintf("admin: table %q is S.TableFor[%s]: %s comes from %s", t.name, t.model.meta.typ, method, instead))
+	}
+}

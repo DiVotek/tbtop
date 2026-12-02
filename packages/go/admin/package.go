@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strings"
 
-
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/routing"

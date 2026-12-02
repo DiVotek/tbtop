@@ -12,7 +12,9 @@ func uploadDemoPage() *admin.Page {
 		Title: "Upload demo",
 		Nav:   &admin.NavEntry{Group: "System", Section: "demos", Label: "Upload field demo", Order: 97, Icon: "archive"},
 		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
-			back := func(ctx *admin.ActionCtx) (admin.Outcome, error) { return admin.Redirect(ctx.URL("upload-demo")), nil }
+			back := func(ctx *admin.ActionCtx, _ map[string]any) (admin.Outcome, error) {
+				return admin.Redirect(ctx.URL("upload-demo")), nil
+			}
 
 			return s.Stack(
 				s.DisplayText("Inline-config upload").Variant("heading"),

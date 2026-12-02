@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/DiVotek/tbtop/packages/go/admin/internal/agent"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/web"
 )
 
@@ -155,7 +158,8 @@ func jsonStatus(status int, message string) *web.Response {
 	return web.JSON(map[string]any{"message": message}).WithStatus(status)
 }
 
-// errorResponse answers an HTTPError with its JSON body; anything else fails the request.
+// errorResponse answers an HTTPError with its JSON body, an auth denial with its
+// status (403 by default), a missing record with 404; anything else fails the request.
 func errorResponse(err error) *web.Response {
 	var httpErr *HTTPError
 	if errors.As(err, &httpErr) {
@@ -165,6 +169,14 @@ func errorResponse(err error) *web.Response {
 		}
 
 		return web.JSON(body).WithStatus(httpErr.Status)
+	}
+	var denial *auth.Denial
+	if errors.As(err, &denial) {
+		return web.JSON(map[string]any{"message": denial.Error()}).WithStatus(cmp.Or(denial.Status, http.StatusForbidden))
+	}
+	var missing *db.NotFoundError
+	if errors.As(err, &missing) {
+		return web.JSON(map[string]any{"message": "Record not found."}).WithStatus(http.StatusNotFound)
 	}
 
 	return web.Fail(err)

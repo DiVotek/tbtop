@@ -67,8 +67,8 @@ func saveCell(c *endpointCtx) (any, error) {
 	payload := bag(c.body()["payload"])
 	value := payload["value"]
 	rules := map[string][]string{}
-	if len(column.EditRules()) > 0 {
-		rules[name] = column.EditRules()
+	if editRules := column.cellRules(); len(editRules) > 0 {
+		rules[name] = editRules
 	}
 	attributes := map[string]string{}
 	if label := column.LabelText(); label != "" {
@@ -117,7 +117,7 @@ func (c *endpointCtx) findRow(st tableStep, id any) (Row, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := st.driver.Rows(st.ctx, scoped, Window{Limit: 1})
+	rows, err := st.driver.Rows(st.ctx, scoped, Window{Limit: 1, Records: true})
 	if err != nil {
 		return nil, err
 	}

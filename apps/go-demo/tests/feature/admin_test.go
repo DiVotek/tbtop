@@ -62,7 +62,6 @@ func TestTheTableEndpointProjectsOnlyVisibleColumns(t *testing.T) {
 			j.First("data.data", func(row *webtest.JSON) {
 				row.Has("id")
 				row.Has("title")
-				row.Equals("author", "Admin")
 				row.Missing("slug")
 				row.Missing("body")
 				row.Missing("metadata")
@@ -70,6 +69,19 @@ func TestTheTableEndpointProjectsOnlyVisibleColumns(t *testing.T) {
 			})
 			j.Etc()
 		})
+}
+
+// A dotted relation column ships under its flat key, as PHP sends it.
+func TestARelationColumnShipsUnderItsDottedKey(t *testing.T) {
+	type page struct {
+		Data struct {
+			Data []map[string]any `json:"data"`
+		} `json:"data"`
+	}
+	body := signedIn(t).GetJSON("/admin/posts/tables/posts").AssertOK().JSON[page]()
+	if len(body.Data.Data) == 0 || body.Data.Data[0]["author.name"] != "Admin" {
+		t.Fatalf("want author.name = Admin on the first row, got %v", body.Data.Data)
+	}
 }
 
 func TestAnUnknownSortFallsBackToTheDefault(t *testing.T) {

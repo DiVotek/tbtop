@@ -101,6 +101,7 @@ func runTable(st tableStep) (*TablePage, error) {
 	page, perPage := st.pageWindow()
 	window := pageWindow(page, perPage)
 	window.Select = st.projectionTargets()
+	window.Records = st.table.typedRows()
 	rows, err := st.driver.Rows(st.ctx, query, window)
 	if err != nil {
 		return nil, err
@@ -158,7 +159,9 @@ func (st tableStep) projectionTargets() []Target {
 		}
 	}
 	for _, col := range st.table.VisibleLeafColumns(st.ctx) {
-		add(st.target(col.Name()))
+		if !col.IsComputed() {
+			add(st.target(col.Name()))
+		}
 	}
 	if group := st.table.GroupsColumn(); group != "" {
 		add(st.target(group))
@@ -478,10 +481,10 @@ func projectRows(ctx *Ctx, table *TableBuilder, rows []Row, keyName string) []Ro
 			} else {
 				value = cellValue(ctx, col, DataGet(row, col.Name()), row)
 			}
-			DataSet(projected, col.Name(), value)
+			projected[col.Name()] = value
 		}
-		if groups != "" && DataGet(projected, groups) == nil {
-			DataSet(projected, groups, DataGet(row, groups))
+		if groups != "" && projected[groups] == nil {
+			projected[groups] = DataGet(row, groups)
 		}
 		if url := table.RecordURLResolver(); url != nil {
 			projected["_recordUrl"] = url(row)
@@ -589,8 +592,8 @@ func (st tableStep) attachGroupSummaries(filtered any, rows []Row, projected []R
 	runs := map[int][]any{}
 	order := []int{}
 	for i, row := range rows {
-		shown := DataGet(projected[i], group)
-		if i == 0 || !sameJSON(shown, DataGet(projected[i-1], group)) {
+		shown := projected[i][group]
+		if i == 0 || !sameJSON(shown, projected[i-1][group]) {
 			start = i
 			order = append(order, start)
 		}

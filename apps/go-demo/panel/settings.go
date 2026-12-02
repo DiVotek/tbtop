@@ -34,7 +34,7 @@ func validationRulesPage() *admin.Page {
 				).Record(map[string]any{
 					"username": "jane99", "slug": "hello-world", "age": 30,
 					"password": "", "password_confirmation": "", "code": "",
-				}).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
+				}).OnSubmit(func(ctx *admin.ActionCtx, _ map[string]any) (admin.Outcome, error) {
 					f := ctx.Form
 
 					return admin.NewEffects().Notify(fmt.Sprintf("Valid! username=%s slug=%s age=%s code=%s",
@@ -58,9 +58,9 @@ func softDeletesPage() *admin.Page {
 			).Searchable("title").
 				// Filters sit in a panel beside the table; the toolbar button hides it.
 				Filters(
-					s.InFilter("published").Label("Status").Options([]admin.Choice{
-						{Value: "1", Label: "Published"}, {Value: "0", Label: "Draft"},
-					}),
+					s.InFilter("published").Label("Status").Options(
+						admin.Choice{Value: "1", Label: "Published"}, admin.Choice{Value: "0", Label: "Draft"},
+					),
 					s.Daterange("published_at").Label("Published date"),
 				).FiltersIn("aside").DefaultSort("id", admin.Desc).
 				Query(func(*admin.Ctx) (any, error) { return db.Table("posts"), nil }).
@@ -78,6 +78,14 @@ func softDeletesPage() *admin.Page {
 	}
 }
 
+type settingsInput struct {
+	SiteName        string     `json:"site_name"`
+	Tagline         *string    `json:"tagline"`
+	MaintenanceMode bool       `json:"maintenance_mode"`
+	MaxUploadMB     int64      `json:"max_upload_mb"`
+	LaunchDate      *time.Time `json:"launch_date"`
+}
+
 // settingsPage edits the single settings row.
 func settingsPage() *admin.Page {
 	return &admin.Page{
@@ -89,18 +97,13 @@ func settingsPage() *admin.Page {
 			if err != nil {
 				return nil, err
 			}
-			record, err := admin.RecordOf(settings)
-			if err != nil {
-				return nil, err
-			}
-
 			return s.Stack(
 				s.DisplayText("Site Settings").Variant("heading"),
 				s.DisplayText("Manage your site configuration below.").Variant("muted"),
 				s.DisplayAlert("Changes are applied immediately after saving.").Title("Heads up").Color("info"),
 				s.DisplayDivider(),
 				s.DisplayHtml(`<p>For help, visit <a href="https://example.com/docs" target="_blank">the docs</a>.</p>`),
-				s.Form("settings",
+				s.FormFor[settingsInput]("settings",
 					s.Section(
 						s.Text("site_name").Label("Site name").Required().Rules("max:200"),
 						s.Text("tagline").Label("Tagline"),
@@ -111,16 +114,13 @@ func settingsPage() *admin.Page {
 						s.Date("launch_date").Label("Launch date").Rules("nullable", "date"),
 					).Title("Operations"),
 					s.ActionsRow(s.SaveAction()),
-				).Record(record).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
-					values := db.Values{"updated_at": date.Now(ctx)}
-					for k, v := range ctx.Form {
-						values[k] = v
-					}
-					if _, err := db.Table("settings").WhereEq("id", settings.ID).Update(ctx, values); err != nil {
-						return nil, err
-					}
+				).Record(settings).OnSubmit(func(ctx *admin.ActionCtx, in settingsInput) (admin.Outcome, error) {
+					err := model.Update(ctx, &settings, db.Values{
+						"site_name": in.SiteName, "tagline": in.Tagline, "maintenance_mode": in.MaintenanceMode,
+						"max_upload_mb": in.MaxUploadMB, "launch_date": in.LaunchDate,
+					})
 
-					return admin.NewEffects().Notify("Saved"), nil
+					return admin.NewEffects().Notify("Saved"), err
 				}),
 			), nil
 		},
@@ -179,7 +179,7 @@ func mailSettingsPage() *admin.Page {
 							HelperText("Stored encrypted. Leave it alone to keep the current key."),
 					).Title("SMTP"),
 					s.Action("save").Label("Save").Color("primary").Submit(),
-				).Record(stored).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
+				).Record(stored).OnSubmit(func(ctx *admin.ActionCtx, _ map[string]any) (admin.Outcome, error) {
 					if err := storeMail(ctx, ctx.Form); err != nil {
 						return nil, err
 					}

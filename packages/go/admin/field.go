@@ -2,6 +2,7 @@ package admin
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -30,6 +31,12 @@ type fieldCore struct {
 	beforeWire func(ctx *Ctx) error
 	// ruleHook lets a kind adjust its rule list (a secret password's nullable).
 	ruleHook func(rules []string) []string
+	// valueType is what Accepts declared, nil when the kind decides.
+	valueType reflect.Type
+	// source holds a submitted key to a From query; nil when none.
+	source OptionsSearch
+	// anyValue opts out of the in rule fixed options add.
+	anyValue bool
 }
 
 // FilterFunc narrows a table query by a filter field's value.
@@ -313,6 +320,14 @@ func (f *FieldBase[F]) RequiredWithout(fields ...string) F {
 
 // In allows only the listed values.
 func (f *FieldBase[F]) In(values ...any) F { return f.Rules("in:" + joinValues(values)) }
+
+// AllowAnyValue drops the `in` rule a choice field's fixed options add, for
+// values the options don't list (a legacy value, a client-side addition).
+func (f *FieldBase[F]) AllowAnyValue() F {
+	f.anyValue = true
+
+	return f.self
+}
 
 // NotIn forbids the listed values.
 func (f *FieldBase[F]) NotIn(values ...any) F { return f.Rules("not_in:" + joinValues(values)) }
