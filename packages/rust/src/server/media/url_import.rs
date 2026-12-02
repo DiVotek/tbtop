@@ -58,9 +58,14 @@ pub(crate) async fn fetch(url: &Url, policy: &ImportPolicy<'_>) -> Result<Fetche
     if !host_allowed(url, policy.allowed_hosts) {
         return Err(ImportError::BlockedUrl);
     }
-    let target = pinned_target(url).await.ok_or(ImportError::BlockedUrl)?;
+    let seconds = policy.timeout_seconds.clamp(1, 86_400);
+    // The lookup counts toward the timeout too: a hung resolver is a failed download.
+    let target = tokio::time::timeout(std::time::Duration::from_secs(seconds), pinned_target(url))
+        .await
+        .map_err(|_| ImportError::DownloadFailed)?
+        .ok_or(ImportError::BlockedUrl)?;
     // Capped at a day: a bigger span is no timeout, and out of the time type's range.
-    let timeout = i64::try_from(policy.timeout_seconds.clamp(1, 86_400)).unwrap_or(86_400);
+    let timeout = i64::try_from(seconds).unwrap_or(86_400);
     let response = client::get(url.as_str())
         .timeout(timeout.seconds())
         .configure_transport(move |transport| {
