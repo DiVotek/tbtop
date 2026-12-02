@@ -2,7 +2,8 @@
 //!
 //! Fetching a user-supplied URL from the server is an SSRF sink, so every guard here is
 //! load-bearing: the host must resolve to public addresses only and the request is pinned to
-//! the address that was checked (a later DNS answer cannot point it inward), redirects are
+//! the address that was checked (a later DNS answer cannot point it inward) and made directly
+//! (`HTTP(S)_PROXY` is ignored, a proxy would resolve the host again), redirects are
 //! refused (a `302` would escape that check), the size cap stops the transfer as soon as it
 //! is crossed, and the stored type comes from the bytes' policy check, not the header alone.
 
@@ -62,7 +63,8 @@ pub(crate) async fn fetch(url: &Url, policy: &ImportPolicy<'_>) -> Result<Fetche
     let response = client::get(url.as_str())
         .timeout(timeout.seconds())
         .configure_transport(move |transport| {
-            let transport = transport.redirect(Policy::none());
+            // A proxy would resolve the host itself and undo the pinning: connect directly.
+            let transport = transport.redirect(Policy::none()).no_proxy();
             match &target {
                 Target::Pinned(domain, addr) => transport.resolve(domain, *addr),
                 Target::Literal => transport,
@@ -170,6 +172,9 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
 }
 
 fn is_public_v6(ip: Ipv6Addr) -> bool {
+    if let Some(v4) = embedded_v4(ip) {
+        return is_public_v4(v4);
+    }
     let first = ip.segments()[0];
     !(ip.is_loopback()
         || ip.is_unspecified()
@@ -178,6 +183,17 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
         || (first & 0xffc0) == 0xfe80
         || first == 0x2001 && ip.segments()[1] == 0x0db8
         || ip.to_ipv4().is_some())
+}
+
+/// The IPv4 address a 6to4 (`2002::/16`) or NAT64 (`64:ff9b::/96`) address carries: a relay or
+/// gateway on the route would deliver it there.
+fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+    let o = ip.octets();
+    match ip.segments() {
+        [0x2002, ..] => Some(Ipv4Addr::new(o[2], o[3], o[4], o[5])),
+        [0x0064, 0xff9b, 0, 0, 0, 0, ..] => Some(Ipv4Addr::new(o[12], o[13], o[14], o[15])),
+        _ => None,
+    }
 }
 
 /// PHP `UrlFetcher::hostAllowed`: any host when the list is empty, else one matching a pattern.
@@ -254,6 +270,9 @@ mod tests {
             "http://[fd00::1]/a.png",
             "http://[fe80::1]/a.png",
             "http://[::ffff:127.0.0.1]/a.png",
+            "http://[2002:7f00:1::]/a.png",
+            "http://[64:ff9b::7f00:1]/a.png",
+            "http://[64:ff9b::a00:5]/a.png",
             "ftp://93.184.216.34/a.png",
         ] {
             assert!(pinned_target(&url(blocked)).await.is_none(), "{blocked}");
