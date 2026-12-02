@@ -158,3 +158,15 @@ fn a_renamed_field_keeps_everything_but_its_name() {
     assert_eq!(node["options"]["translatable"], json!(true));
     assert!(!field.field_rules().is_empty());
 }
+
+#[tokio::test]
+async fn a_custom_field_answers_its_own_options() {
+    let field = FieldBuilder::custom("link", "target").options_using(|search, _| async move {
+        Ok(vec![FieldOption::new("1", format!("found {search}"))])
+    });
+    let options = field.options_query.as_ref().expect("options closure");
+    let found = options((String::from("home"), serde_json::Map::new()))
+        .await
+        .unwrap();
+    assert_eq!(found[0].label, "found home");
+}

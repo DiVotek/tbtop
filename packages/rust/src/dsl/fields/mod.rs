@@ -28,6 +28,7 @@
 //! let _ = S::new().text("title").crop_circle();
 //! ```
 
+use std::future::Future;
 use std::marker::PhantomData;
 
 use serde_json::{Map, Number, Value};
@@ -37,6 +38,8 @@ use super::cond::Cond;
 use super::node::{ColumnsSpec, IntoNode, Node};
 use super::rules::{IntoRules, Rule, append_rules, cond_to_required_rule, to_constraints};
 use super::walk::Interactive;
+use crate::dsl::callback::from_async;
+use crate::error::AdminError;
 
 mod capabilities;
 mod kinds;
@@ -389,6 +392,32 @@ impl FieldBuilder<Dynamic> {
     pub fn set(self, key: impl Into<String>, value: impl Into<Value>) -> Self {
         let key = key.into();
         self.put(&key, value)
+    }
+
+    /// Server-side options for a custom field's own picker, answered on the same
+    /// `select-options/{field}` endpoint as a select: `(search, deps)` -> options.
+    pub fn options_using<Fut>(
+        mut self,
+        f: impl Fn(String, Map<String, Value>) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Result<Vec<FieldOption>, AdminError>> + Send + 'static,
+    {
+        self.options_query = Some(from_async(move |(search, deps)| f(search, deps)));
+        self.options_rows = None;
+        self
+    }
+
+    /// Resolves a custom field's stored value(s) to options (`{ value }` / `{ values }`).
+    pub fn on_load<Fut>(
+        mut self,
+        f: impl Fn(Vec<Value>, Map<String, Value>) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Result<Vec<FieldOption>, AdminError>> + Send + 'static,
+    {
+        self.options_load = Some(from_async(move |(vals, deps)| f(vals, deps)));
+        self
     }
 }
 
