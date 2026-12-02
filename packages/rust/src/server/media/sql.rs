@@ -47,8 +47,8 @@ const ITEM_COLUMNS: [&str; 13] = [
 /// ```
 ///
 /// Not ported from PHP: resized variants (`sizes` stays empty), SVG sanitizing (the upload
-/// route refuses SVG), file deletion with the row or on replace, and fetching an imported
-/// URL (its row has no file).
+/// route refuses SVG) and file deletion with the row or on replace. URL import downloads the
+/// file (the media API's `import-url`, with its host guards) and stores it like an upload.
 #[must_use]
 pub struct SqlMediaLibrary {
     connection: ConnectionRef,
