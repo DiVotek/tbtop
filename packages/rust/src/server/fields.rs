@@ -7,7 +7,7 @@ use laravel::routing::Params;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::dsl::{FieldBuilder, rule_entries_of};
+use crate::dsl::{FieldBuilder, attribute_entries_of, rule_entries_of};
 use crate::error::AdminError;
 
 use super::context::ResolvedPage;
@@ -89,7 +89,9 @@ pub(crate) async fn create(
 ) -> Result<Response, AdminError> {
     let field = find_field(&page, &route.field)?;
     let rules = rule_entries_of(field.create_fields.iter());
-    let validated = page.admin().validator().validate(&body, &rules).await?;
+    let labels = attribute_entries_of(field.create_fields.iter(), &page.ctx().content_locales);
+    let validator = page.admin().validator().attributes(labels);
+    let validated = validator.validate(&body, &rules).await?;
     let deps = match body.get("deps") {
         Some(Value::Object(deps)) => deps.clone(),
         _ => Map::new(),

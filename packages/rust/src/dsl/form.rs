@@ -399,6 +399,13 @@ impl FormBuilder {
         rule_entries_of(self.all_fields())
     }
 
+    /// Validator `:attribute` labels of this form's fields, keyed like its rules (see
+    /// [`attribute_entries_of`]).
+    #[must_use]
+    pub fn field_attributes(&self, content_locales: &[String]) -> Vec<(String, String)> {
+        attribute_entries_of(self.all_fields(), content_locales)
+    }
+
     /// Finds a field by name (including nested layout containers and repeater items).
     #[must_use]
     pub fn find_field(&self, name: &str) -> Option<&FieldBuilder> {
@@ -450,6 +457,59 @@ fn collect_field_rule_entries(
         for nested in &field.nested_fields {
             collect_field_rule_entries(&item_prefix, nested, baseline, out);
         }
+    }
+}
+
+/// Validator `:attribute` labels of `fields` (PHP `RuleWalker::collectAttributes`), so an
+/// error names the field's label instead of its key: `items.*.name` → `Name`.
+///
+/// Walks the same fields as [`rule_entries_of`]. A field without a label adds nothing (the
+/// validator humanizes its key); a translatable one adds `key.{locale}` → `Label (locale)`
+/// per content locale; a multiple select or upload repeats its keys under `key.*`;
+/// repeater items are keyed `key.*.child`.
+pub fn attribute_entries_of<'a>(
+    fields: impl IntoIterator<Item = &'a FieldBuilder>,
+    content_locales: &[String],
+) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for field in fields {
+        collect_field_attributes("", field, content_locales, &mut out);
+    }
+    out
+}
+
+fn collect_field_attributes(
+    prefix: &str,
+    field: &FieldBuilder,
+    content_locales: &[String],
+    out: &mut Vec<(String, String)>,
+) {
+    let path = if prefix.is_empty() {
+        field.name().to_string()
+    } else {
+        format!("{prefix}.{}", field.name())
+    };
+    if let Some(label) = field.label_text() {
+        let own: Vec<(String, String)> = if field.is_translatable() {
+            content_locales
+                .iter()
+                .map(|locale| (format!("{path}.{locale}"), format!("{label} ({locale})")))
+                .collect()
+        } else {
+            vec![(path.clone(), label.to_string())]
+        };
+        let elements = matches!(field.kind(), "select" | "upload") && field.is_multiple();
+        if elements {
+            out.extend(
+                own.iter()
+                    .map(|(key, label)| (format!("{key}.*"), label.clone())),
+            );
+        }
+        out.extend(own);
+    }
+    let item_prefix = format!("{path}.*");
+    for nested in &field.nested_fields {
+        collect_field_attributes(&item_prefix, nested, content_locales, out);
     }
 }
 

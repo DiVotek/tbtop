@@ -259,6 +259,28 @@ impl<K> FieldBuilder<K> {
         &self.rules
     }
 
+    /// The visible label (`label()`), if one was set.
+    #[must_use]
+    pub fn label_text(&self) -> Option<&str> {
+        self.options.get("label").and_then(Value::as_str)
+    }
+
+    /// Whether the field stores one value per content locale (`translatable()`).
+    #[must_use]
+    pub fn is_translatable(&self) -> bool {
+        self.flag("translatable")
+    }
+
+    /// Whether the field accepts several values (`multiple()`).
+    #[must_use]
+    pub fn is_multiple(&self) -> bool {
+        self.flag("multiple")
+    }
+
+    fn flag(&self, key: &str) -> bool {
+        self.options.get(key).and_then(Value::as_bool) == Some(true)
+    }
+
     fn put(mut self, key: &str, value: impl Into<Value>) -> Self {
         self.options.insert(key.into(), value.into());
         self

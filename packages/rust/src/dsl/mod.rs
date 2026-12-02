@@ -39,7 +39,9 @@ pub use fields::{
     HasFiles, HasInputMode, HasMask, HasMultiple, HasNumericBounds, HasOptions, HasTranslatable,
     OptionDisplay, kind as field_kind,
 };
-pub use form::{FormBuilder, FormChild, FormSubmitCtx, IntoFormChildren, rule_entries_of};
+pub use form::{
+    FormBuilder, FormChild, FormSubmitCtx, IntoFormChildren, attribute_entries_of, rule_entries_of,
+};
 pub use format::{format_php_date, kind_format, number_format};
 pub use layout::{
     CollapsibleBuilder, FlexBuilder, GridBuilder, RowBuilder, SectionBuilder, StackBuilder,
