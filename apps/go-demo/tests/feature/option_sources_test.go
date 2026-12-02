@@ -6,6 +6,8 @@ import (
 
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
+
+	"app/models"
 )
 
 func firstID(t *testing.T, client *laraveltest.Client, table, column string, value any) int64 {
@@ -103,4 +105,17 @@ func TestAStoredValueBeyondTheSearchLimitKeepsItsLabel(t *testing.T) {
 func TestTheUsersTableShowsRoleBadgesAndCities(t *testing.T) {
 	signedIn(t).GetJSON("/admin/users/tables/users").AssertOK().
 		AssertJSONPath("data.data.0.role", "admin")
+}
+
+// A token of another user is outside the tokens table's scope.
+func TestRevokingAnotherUsersTokenIsNotFound(t *testing.T) {
+	client := signedIn(t)
+	other := firstID(t, client, "users", "role", "user")
+	if _, err := models.IssueToken(client.Context(), other, "theirs"); err != nil {
+		t.Fatal(err)
+	}
+	id := firstID(t, client, "personal_access_tokens", "user_id", other)
+	client.PostJSON("/admin/api-tokens/actions/revoke", map[string]any{"payload": map[string]any{"row": map[string]any{"id": id}}}).
+		AssertNotFound()
+	client.AssertDatabaseHas("personal_access_tokens", db.Values{"id": id})
 }

@@ -2,13 +2,17 @@ package panel
 
 import (
 	"github.com/DiVotek/tbtop/packages/go/admin"
-	"go.laravel.com/db"
+	"go.laravel.com/model"
 
 	"app/models"
 )
 
 // apiTokensPage lists the signed-in user's MCP tokens and mints new ones; it is
 // linked from the profile dropdown via Panel.UserMenuItems.
+type tokenInput struct {
+	Name string `json:"name"`
+}
+
 func apiTokensPage() *admin.Page {
 	return &admin.Page{
 		Path:  "api-tokens",
@@ -18,17 +22,16 @@ func apiTokensPage() *admin.Page {
 			if !ok || user == nil {
 				return nil, &admin.HTTPError{Status: 403, Message: "Forbidden"}
 			}
-			mine := func() *db.Query { return db.Table("personal_access_tokens").WhereEq("user_id", user.ID) }
 
 			return s.Stack(
 				s.DisplayText("API Tokens").Variant("heading"),
 				s.DisplayText("Tokens for the panel's MCP server (POST /api/admin/mcp, Authorization: Bearer). "+
 					"A new token is shown once.").Variant("muted"),
-				s.Form("token",
+				s.FormFor[tokenInput]("token",
 					s.Text("name").Label("Token name").Required().Rules("max:100"),
 					s.ActionsRow(s.Action("create").Label("Create token").Color(admin.ColorPrimary).Submit()),
-				).Record(map[string]any{"name": ""}).OnSubmit(func(ctx *admin.ActionCtx, _ map[string]any) (admin.Outcome, error) {
-					token, err := models.IssueToken(ctx, user.ID, admin.ToString(ctx.Form["name"]))
+				).Record(tokenInput{}).OnSubmit(func(ctx *admin.ActionCtx, in tokenInput) (admin.Outcome, error) {
+					token, err := models.IssueToken(ctx, user.ID, in.Name)
 					if err != nil {
 						return nil, err
 					}
@@ -39,19 +42,24 @@ func apiTokensPage() *admin.Page {
 						RefreshTable("tokens").
 						ResetForm("token"), nil
 				}),
-				s.Table("tokens").Source(admin.TableSource{Table: "personal_access_tokens"}).Columns(
-					admin.Col("name").Label("Name"),
-					admin.Col("last_used_at").Label("Last used").Datetime(),
-					admin.Col("created_at").Label("Created").Datetime(),
-				).DefaultSort("created_at", admin.Desc).
+				// Only the user's own tokens: revoking another's answers 404.
+				s.TableFor[models.Token]("tokens").
+					Scope(func(q *model.Builder[models.Token]) *model.Builder[models.Token] {
+						return q.WhereEq("user_id", user.ID)
+					}).
+					Columns(
+						admin.Col("name").Label("Name"),
+						admin.Col("last_used_at").Label("Last used").Datetime(),
+						admin.Col("created_at").Label("Created").Datetime(),
+					).DefaultSort("created_at", admin.Desc).
 					EmptyState("No tokens yet", "Create one above to connect an agent.", "key").
-					RowActions(s.DeleteAction(func(ctx *admin.ActionCtx) (*admin.Effects, error) {
-						_, err := mine().WhereEq("id", ctx.Row["id"]).Delete(ctx)
-
-						return nil, err
-					}, "revoke").Label("Revoke")).
-					Query(func(*admin.Ctx) (any, error) { return mine(), nil }),
+					RowActions(s.RowAction("revoke", revokeToken).Label("Revoke").Color(admin.ColorDanger).
+						Confirm("Revoke this token?", "Agents using it lose access.")),
 			), nil
 		},
 	}
+}
+
+func revokeToken(ctx *admin.ActionCtx, token models.Token) (*admin.Effects, error) {
+	return admin.NewEffects().Notify("Token revoked.").RefreshTable(), model.Delete(ctx, &token)
 }

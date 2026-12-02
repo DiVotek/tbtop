@@ -89,14 +89,19 @@ func centerLayoutPage() *admin.Page {
 				s.DisplayText("This page uses layout: center — no sidebar, header, or footer. "+
 					"The sign-in screen uses this shell.").Variant("muted"),
 				s.DisplayAlert("You are seeing the center layout.").Title("Center layout active").Color(admin.ColorInfo),
-				s.Form("demo",
+				s.FormFor[signInDemo]("demo",
 					s.Text("email").Label("Email").Required(),
 					s.Password("password").Label("Password").Required(),
 					s.ActionsRow(s.Action("submit").Label("Submit demo form").Color(admin.ColorPrimary).Submit()),
-				).Record(map[string]any{"email": ""}).OnSubmit(func(ctx *admin.ActionCtx, _ map[string]any) (admin.Outcome, error) {
-					return admin.NewEffects().Notify("Form submitted: " + admin.ToString(ctx.Form["email"])), nil
+				).Record(signInDemo{}).OnSubmit(func(_ *admin.ActionCtx, in signInDemo) (admin.Outcome, error) {
+					return admin.NewEffects().Notify("Form submitted: " + in.Email), nil
 				}),
 			), nil
 		},
 	}
+}
+
+type signInDemo struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
 }

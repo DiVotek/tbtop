@@ -51,3 +51,17 @@ func hashToken(plain string) string {
 
 	return hex.EncodeToString(sum[:])
 }
+
+// Token is a personal access token; only its hash is stored.
+type Token struct {
+	ID         int64      `json:"id"`
+	UserID     int64      `json:"user_id"`
+	Name       string     `json:"name"`
+	Token      string     `json:"-"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+// TableName is where tokens live.
+func (Token) TableName() string { return "personal_access_tokens" }
