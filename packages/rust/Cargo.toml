@@ -2,6 +2,7 @@
 name = "tbtop-admin"
 version = "0.9.1"
 edition = "2024"
+# The floor is set by laravel-rust 0.1.x (rust-version 1.99); this crate alone needs 1.88 (let chains).
 rust-version = "1.99"
 license = "MIT"
 description = "Tabletop admin panel for Laravel for Rust: contract-first Rust DSL rendered by @tbtop/inertia-admin over Inertia."
@@ -14,10 +15,6 @@ path = "src/lib.rs"
 [features]
 default = ["inertia"]
 inertia = ["laravel/inertia"]
-database = ["laravel/database", "dep:sqlx"]
-database-sqlite = ["database", "laravel/database-sqlite", "sqlx/sqlite"]
-database-postgres = ["database", "laravel/database-postgres", "sqlx/postgres"]
-database-mysql = ["database", "laravel/database-mysql", "sqlx/mysql"]
 
 [dependencies]
 laravel = { package = "laravel-rust", version = "0.1", default-features = false, features = ["inertia"] }
@@ -36,7 +33,6 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 async-trait = "0.1"
 futures = "0.3"
-sqlx = { version = "0.8", optional = true, default-features = false, features = ["runtime-tokio", "json"] }
 
 [dev-dependencies]
 jsonschema = "0.29"
