@@ -17,10 +17,11 @@ use crate::server::context::{PanelUser, Rejection};
 use crate::server::query::{QueryParams, text};
 use crate::server::respond;
 
-use super::{MediaLibrary, MediaListQuery};
+use super::{MediaLibrary, MediaListQuery, mime};
 
-/// The panel's media library, for a signed-in user the panel's `media_gate` allows.
-pub(crate) struct Media(Arc<dyn MediaLibrary>);
+/// The panel's media library, for a signed-in user the panel's `media_gate` allows, with
+/// the panel's `media_accept` list.
+pub(crate) struct Media(Arc<dyn MediaLibrary>, Vec<String>);
 
 impl<S: Send + Sync> FromRequestParts<S> for Media {
     type Rejection = Rejection;
@@ -33,7 +34,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Media {
             return Err(AdminError::forbidden("This action is unauthorized.").into());
         }
         match req.admin.media.clone() {
-            Some(media) => Ok(Self(media)),
+            Some(media) => Ok(Self(media, req.admin.config.media_accept.clone())),
             None => {
                 tracing::warn!("media request without a MediaLibrary: call TabletopAdmin::media()");
                 Err(AdminError::not_found("Media library is not enabled.").into())
@@ -88,6 +89,14 @@ fn not_found() -> AdminError {
     AdminError::not_found("Media not found.")
 }
 
+/// PHP's `422` for a type `MimePolicy` refuses (`admin.media.errors.mime_not_allowed`).
+fn not_allowed() -> Response {
+    respond::message(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "This file type is not allowed.",
+    )
+}
+
 fn folder_not_found() -> AdminError {
     AdminError::not_found("Folder not found.")
 }
@@ -109,7 +118,7 @@ fn name_field(body: &Map<String, Value>) -> String {
 }
 
 pub(crate) async fn index(
-    Media(media): Media,
+    Media(media, _): Media,
     QueryParams(q): QueryParams<ListQuery>,
 ) -> Result<Response, AdminError> {
     let query = MediaListQuery {
@@ -124,21 +133,19 @@ pub(crate) async fn index(
 }
 
 pub(crate) async fn upload(
-    Media(media): Media,
+    Media(media, accept): Media,
     Valid(form): Valid<MediaUpload>,
 ) -> Result<Response, AdminError> {
     let name = safe_file_name(form.file.client_name());
-    let content_type = form
-        .file
-        .content_type()
-        .unwrap_or("application/octet-stream")
-        .to_string();
     let bytes = form
         .file
         .bytes()
         .await
         .map_err(AdminError::internal)?
         .to_vec();
+    let Some(content_type) = mime::checked(form.file.content_type(), &name, &bytes, &accept) else {
+        return Ok(not_allowed());
+    };
     let url = format!("/storage/media/{name}");
     let size = bytes.len() as u64;
     let item = media
@@ -151,7 +158,7 @@ pub(crate) async fn upload(
 }
 
 pub(crate) async fn import_url(
-    Media(media): Media,
+    Media(media, accept): Media,
     Json(body): Json<Map<String, Value>>,
 ) -> Result<Response, AdminError> {
     let Some(url) = body
@@ -181,6 +188,9 @@ pub(crate) async fn import_url(
         .first_or_octet_stream()
         .essence_str()
         .to_string();
+    if !mime::allows(&mime, &accept) {
+        return Ok(not_allowed());
+    }
     let item = media
         .create_item(name, mime, 0, url.to_string(), int_field(&body, "folderId"))
         .await;
@@ -188,7 +198,7 @@ pub(crate) async fn import_url(
 }
 
 pub(crate) async fn show(
-    Media(media): Media,
+    Media(media, _): Media,
     Params(route): Params<IdRoute>,
 ) -> Result<Response, AdminError> {
     let item = media.get(route.id).await.ok_or_else(not_found)?;
@@ -196,7 +206,7 @@ pub(crate) async fn show(
 }
 
 pub(crate) async fn download(
-    Media(media): Media,
+    Media(media, _): Media,
     Params(route): Params<IdRoute>,
 ) -> Result<Response, AdminError> {
     let item = media.get(route.id).await.ok_or_else(not_found)?;
@@ -217,7 +227,7 @@ pub(crate) async fn download(
 }
 
 pub(crate) async fn update(
-    Media(media): Media,
+    Media(media, _): Media,
     Params(route): Params<IdRoute>,
     Json(body): Json<Map<String, Value>>,
 ) -> Result<Response, AdminError> {
@@ -229,22 +239,20 @@ pub(crate) async fn update(
 }
 
 pub(crate) async fn replace(
-    Media(media): Media,
+    Media(media, accept): Media,
     Params(route): Params<IdRoute>,
     Valid(form): Valid<MediaReplace>,
 ) -> Result<Response, AdminError> {
     let name = safe_file_name(form.file.client_name());
-    let content_type = form
-        .file
-        .content_type()
-        .unwrap_or("application/octet-stream")
-        .to_string();
     let bytes = form
         .file
         .bytes()
         .await
         .map_err(AdminError::internal)?
         .to_vec();
+    let Some(content_type) = mime::checked(form.file.content_type(), &name, &bytes, &accept) else {
+        return Ok(not_allowed());
+    };
     let item = media
         .replace_item(route.id, name, content_type, bytes)
         .await
@@ -253,7 +261,7 @@ pub(crate) async fn replace(
 }
 
 pub(crate) async fn destroy(
-    Media(media): Media,
+    Media(media, _): Media,
     Params(route): Params<IdRoute>,
 ) -> Result<NoContent, AdminError> {
     if media.delete_item(route.id).await {
@@ -264,14 +272,14 @@ pub(crate) async fn destroy(
 }
 
 pub(crate) async fn folders(
-    Media(media): Media,
+    Media(media, _): Media,
     QueryParams(q): QueryParams<FolderQuery>,
 ) -> Result<Response, AdminError> {
     respond::json_of(StatusCode::OK, &media.list_folders(q.parent).await)
 }
 
 pub(crate) async fn create_folder(
-    Media(media): Media,
+    Media(media, _): Media,
     Json(body): Json<Map<String, Value>>,
 ) -> Result<Response, AdminError> {
     let parent_id = int_field(&body, "parentId").or_else(|| int_field(&body, "parent_id"));
@@ -280,7 +288,7 @@ pub(crate) async fn create_folder(
 }
 
 pub(crate) async fn update_folder(
-    Media(media): Media,
+    Media(media, _): Media,
     Params(route): Params<IdRoute>,
     Json(body): Json<Map<String, Value>>,
 ) -> Result<Response, AdminError> {
@@ -292,7 +300,7 @@ pub(crate) async fn update_folder(
 }
 
 pub(crate) async fn destroy_folder(
-    Media(media): Media,
+    Media(media, _): Media,
     Params(route): Params<IdRoute>,
 ) -> Result<NoContent, AdminError> {
     if media.delete_folder(route.id).await {

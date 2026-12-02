@@ -90,8 +90,11 @@ anything else.
   `.disk(..)`, `.media(..)`. `.disk(Arc::new(StorageDisk::public()))` stores uploads on Laravel for
   Rust's `public` disk (served at `/storage`). `.media(Arc::new(SqlMediaLibrary::new()))` (feature
   `database`) keeps the media library in PHP's `tbtop_media` tables, with its files on that disk;
-  the provider adds the migrations. `TabletopAdmin::in_memory(..)` wires in-memory ones for tests and
-  prototypes only.
+  the provider adds their migrations only for a panel on it. Uploads follow PHP's `MimePolicy`:
+  HTML, the XML family and SVG (no sanitizer yet) are refused, other types must match
+  `PanelConfig::media_accept` (PHP's default list), and the stored extension comes from the
+  type, not the client's file name. `TabletopAdmin::in_memory(..)` wires in-memory ones for tests
+  and prototypes only.
 - The host owns auth. Register Laravel for Rust's session guard
   (`with_auth(|auth, _| auth.session::<Users>())`) and hand its user type to the provider:
   `TabletopServiceProvider::new(admin).auth(|u: &User| AuthUser::new(u.id.to_string(), &u.name, &u.email))`.

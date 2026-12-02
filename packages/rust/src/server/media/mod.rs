@@ -3,6 +3,7 @@
 pub(crate) mod api;
 #[cfg(any(feature = "database", test))]
 mod dimensions;
+pub(crate) mod mime;
 #[cfg(any(feature = "database", test))]
 mod sql;
 
@@ -117,6 +118,12 @@ pub trait MediaLibrary: Send + Sync {
     async fn create_folder(&self, name: String, parent_id: Option<i64>) -> MediaFolder;
     async fn update_folder(&self, id: i64, name: String) -> Option<MediaFolder>;
     async fn delete_folder(&self, id: i64) -> bool;
+
+    /// Whether this library keeps its data in the package's `tbtop_media` tables, so the
+    /// service provider adds their migrations (only [`SqlMediaLibrary`] does).
+    fn uses_package_tables(&self) -> bool {
+        false
+    }
 }
 
 /// In-memory [`MediaLibrary`] for demos, prototyping, and contract tests.

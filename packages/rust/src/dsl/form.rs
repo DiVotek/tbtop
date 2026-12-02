@@ -358,19 +358,35 @@ impl FormBuilder {
     }
 
     /// The record with each field's [`FieldBuilder::default_value`] filled in where the
-    /// record has no key for it: what the client starts from. PHP: `RecordDefaults::apply`.
+    /// record has no key for it: what the client starts from. A field dropped by `when(false)`
+    /// seeds nothing; a repeater gets its `default` rows padded with empty rows up to
+    /// `default_items`. An explicit `null` in the record stays. PHP: `RecordDefaults::apply`.
     #[must_use]
     pub fn seeded_record(&self) -> Map<String, Value> {
         let mut record = self.record.clone();
-        for field in self.all_fields() {
+        for field in self.top_level_fields() {
             if record.contains_key(field.name()) {
                 continue;
             }
-            if let Some(default) = field.options.get("default") {
-                record.insert(field.name().to_string(), default.clone());
+            if let Some(seed) = seed_for(field) {
+                record.insert(field.name().to_string(), seed);
             }
         }
         record
+    }
+
+    /// The fields the form keeps at the record's top level: layout containers are
+    /// transparent, repeater rows are their own level (PHP `RecordDefaults::topLevelFields`).
+    fn top_level_fields(&self) -> Vec<&FieldBuilder> {
+        let mut out = Vec::new();
+        for child in &self.children {
+            match child {
+                FormChild::Field(f) if f.is_included() => out.push(f.as_ref()),
+                FormChild::Node(n) => included_fields(n, &mut out),
+                _ => {}
+            }
+        }
+        out
     }
 
     /// All live regions of this form, including those nested in layout containers.
@@ -440,15 +456,64 @@ impl FormBuilder {
     }
 }
 
+/// The included fields under `node`, not descending into a field (a repeater's rows) or a
+/// nested form.
+fn included_fields<'a>(node: &'a Node, out: &mut Vec<&'a FieldBuilder>) {
+    if !node.is_included() {
+        return;
+    }
+    match &node.interactive {
+        Some(Interactive::Field(f)) => {
+            if f.is_included() {
+                out.push(f.as_ref());
+            }
+            return;
+        }
+        Some(Interactive::Form(_)) => return,
+        _ => {}
+    }
+    for child in &node.children {
+        included_fields(child, out);
+    }
+}
+
+/// A field's seed: its default (`null` seeds nothing); for a repeater, the `default` rows
+/// padded with empty rows (objects on the wire) up to `defaultItems`.
+fn seed_for(field: &FieldBuilder) -> Option<Value> {
+    let default = field.options.get("default").filter(|v| !v.is_null());
+    if field.kind() != "repeater" {
+        return default.cloned();
+    }
+    let mut rows: Vec<Value> = match default {
+        Some(Value::Array(rows)) => rows.clone(),
+        Some(Value::Object(rows)) => rows.values().cloned().collect(),
+        _ => Vec::new(),
+    };
+    let wanted = field
+        .options
+        .get("defaultItems")
+        .and_then(Value::as_u64)
+        .map_or(0, |n| usize::try_from(n).unwrap_or(usize::MAX));
+    if rows.is_empty() && wanted == 0 {
+        return None;
+    }
+    if rows.len() < wanted {
+        rows.resize(wanted, Value::Object(Map::new()));
+    }
+    Some(Value::Array(rows))
+}
+
 impl IntoNode for FormBuilder {
     fn into_node(self) -> Node {
         let snapshot = Interactive::Form(Box::new(self.clone()));
+        // Live regions and `disabledRanges` start from what the client starts from.
+        let record = self.seeded_record();
         let mut embedded = Embedded::default();
         let mut children = Vec::with_capacity(self.children.len());
         for child in self.children {
             let node = match child {
-                FormChild::Field(f) => f.materialize_with_record(&self.record),
-                FormChild::LiveRegion(r) => r.materialize_with_record(&self.record),
+                FormChild::Field(f) => f.materialize_with_record(&record),
+                FormChild::LiveRegion(r) => r.materialize_with_record(&record),
                 FormChild::Action(a) => a.into_node(),
                 FormChild::Node(n) => n,
             };

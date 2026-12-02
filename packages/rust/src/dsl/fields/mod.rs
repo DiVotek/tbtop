@@ -239,6 +239,11 @@ impl<K> FieldBuilder<K> {
         self.retype()
     }
 
+    /// Whether the form keeps this field (`false` after [`Self::when`] with `false`).
+    pub(crate) fn is_included(&self) -> bool {
+        self.included
+    }
+
     /// Wire kind (`text`, `select`, a custom kind, ...).
     #[must_use]
     pub fn kind(&self) -> &str {

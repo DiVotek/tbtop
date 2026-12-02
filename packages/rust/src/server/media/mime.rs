@@ -1,0 +1,222 @@
+//! What the media library takes in (PHP `Media\MimePolicy`): active markup never, the rest by
+//! the panel's accept list, and the stored extension from the allowed type.
+
+/// The accept list PHP ships in `tbtop-admin.media.accept`.
+pub(crate) const DEFAULT_ACCEPT: [&str; 10] = [
+    "image/*",
+    "application/pdf",
+    "text/*",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/zip",
+    "audio/*",
+    "video/*",
+];
+
+/// The bare type of a `Content-Type` header, lowercased and without parameters
+/// (`"image/PNG; charset=binary"` → `"image/png"`).
+pub(crate) fn from_header(header: &str) -> String {
+    header
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+}
+
+/// Whether a file of this type may be stored. HTML and the XML family run script when served
+/// from the public disk, so they are refused even when `accept` allows `text/*` or is empty.
+/// SVG is refused too: PHP lets it through only because `SvgSanitizer` strips its scripts,
+/// and that sanitizer is not ported. An empty `accept` allows every other type.
+pub(crate) fn allows(mime: &str, accept: &[String]) -> bool {
+    let mime = from_header(mime);
+    if is_active_markup(&mime) {
+        return false;
+    }
+    accept.is_empty() || accept.iter().any(|pattern| fnmatch(pattern, &mime))
+}
+
+/// HTML and every XML type, SVG (`image/svg+xml`) included.
+fn is_active_markup(mime: &str) -> bool {
+    matches!(
+        mime,
+        "text/html" | "text/xml" | "text/xsl" | "application/xml" | "application/xhtml+xml"
+    ) || mime.ends_with("+xml")
+}
+
+/// The type an upload is stored as: the client's `Content-Type` (or, when it sends none or
+/// `application/octet-stream`, the type its file name maps to), refused when the file name
+/// or the first bytes say it is markup, since the header and the name both come from the
+/// client. `None` when the policy refuses it.
+pub(crate) fn checked(
+    content_type: Option<&str>,
+    name: &str,
+    bytes: &[u8],
+    accept: &[String],
+) -> Option<String> {
+    let by_name = mime_guess::from_path(name)
+        .first()
+        .map(|m| m.essence_str().to_string());
+    // A client that sends no specific type gets the one its file name maps to.
+    let mime = match content_type.map(from_header) {
+        Some(m) if !m.is_empty() && m != "application/octet-stream" => m,
+        _ => by_name
+            .clone()
+            .unwrap_or_else(|| "application/octet-stream".into()),
+    };
+    if by_name.as_deref().is_some_and(is_active_markup) || looks_like_markup(bytes) {
+        return None;
+    }
+    allows(&mime, accept).then_some(mime)
+}
+
+/// Whether the bytes open like an HTML, XML or SVG document (after a BOM and whitespace).
+fn looks_like_markup(bytes: &[u8]) -> bool {
+    let start = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let start = start.trim_ascii_start();
+    let head: Vec<u8> = start.iter().take(16).map(u8::to_ascii_lowercase).collect();
+    [
+        &b"<!doctype"[..],
+        b"<html",
+        b"<?xml",
+        b"<svg",
+        b"<script",
+        b"<head",
+        b"<body",
+        b"<iframe",
+    ]
+    .iter()
+    .any(|tag| head.starts_with(tag))
+}
+
+/// The stored file's extension, from its allowed type: the client's extension when it maps
+/// to that type (`photo.jpeg` stays `jpeg`), else the type's first known one, else `bin`.
+pub(crate) fn extension(mime: &str, name: &str) -> String {
+    let mime = from_header(mime);
+    let client = name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .filter(|ext| {
+            !ext.is_empty() && ext.len() <= 8 && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+        });
+    if let Some(ext) = client
+        && mime_guess::from_ext(&ext)
+            .iter()
+            .any(|m| m.essence_str() == mime)
+    {
+        return ext;
+    }
+    mime_guess::get_mime_extensions_str(&mime)
+        .and_then(|exts| exts.first())
+        .map_or_else(|| "bin".to_string(), |ext| (*ext).to_string())
+}
+
+/// PHP `fnmatch` without flags, for accept patterns: `*`, `?` and literal characters.
+fn fnmatch(pattern: &str, text: &str) -> bool {
+    let (p, t): (Vec<char>, Vec<char>) = (pattern.chars().collect(), text.chars().collect());
+    let (mut pi, mut ti) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while ti < t.len() {
+        match p.get(pi) {
+            Some('*') => {
+                star = Some((pi, ti));
+                pi += 1;
+            }
+            Some(&c) if c == '?' || c == t[ti] => {
+                pi += 1;
+                ti += 1;
+            }
+            _ => match star {
+                Some((sp, st)) => {
+                    pi = sp + 1;
+                    ti = st + 1;
+                    star = Some((sp, st + 1));
+                }
+                None => return false,
+            },
+        }
+    }
+    p[pi..].iter().all(|&c| c == '*')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn defaults() -> Vec<String> {
+        DEFAULT_ACCEPT.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn active_markup_is_refused_even_with_an_empty_accept_list() {
+        for mime in [
+            "text/html",
+            "TEXT/HTML; charset=utf-8",
+            "text/xml",
+            "text/xsl",
+            "application/xml",
+            "application/xhtml+xml",
+            "application/rss+xml",
+            "image/svg+xml",
+        ] {
+            assert!(!allows(mime, &[]), "{mime}");
+            assert!(!allows(mime, &["*".into()]), "{mime}");
+        }
+        assert!(allows("application/x-anything", &[]));
+    }
+
+    #[test]
+    fn the_accept_list_is_an_allowlist_of_fnmatch_patterns() {
+        let accept = defaults();
+        assert!(allows("image/png", &accept));
+        assert!(allows("text/plain", &accept));
+        assert!(allows("application/pdf", &accept));
+        assert!(!allows("application/x-msdownload", &accept));
+        assert!(!allows("text/html", &accept));
+    }
+
+    #[test]
+    fn a_markup_name_or_body_is_refused_whatever_the_header_says() {
+        let accept = defaults();
+        let png = b"\x89PNG\r\n\x1a\n";
+        assert_eq!(
+            checked(Some("image/png"), "a.png", png, &accept).as_deref(),
+            Some("image/png")
+        );
+        assert_eq!(checked(Some("image/png"), "x.html", png, &accept), None);
+        assert_eq!(checked(Some("image/png"), "x.svg", png, &accept), None);
+        assert_eq!(
+            checked(
+                Some("image/png"),
+                "x.png",
+                b"\xEF\xBB\xBF  <!DOCTYPE html>",
+                &accept
+            ),
+            None
+        );
+        assert_eq!(
+            checked(
+                Some("text/plain"),
+                "x.txt",
+                b"<svg onload=alert(1)>",
+                &accept
+            ),
+            None
+        );
+        assert_eq!(checked(None, "x.bin", b"MZ", &accept), None);
+        assert_eq!(
+            checked(Some("application/octet-stream"), "a.pdf", b"%PDF", &accept).as_deref(),
+            Some("application/pdf")
+        );
+    }
+
+    #[test]
+    fn the_stored_extension_comes_from_the_allowed_type() {
+        assert_eq!(extension("image/png", "evil.html"), "png");
+        assert_eq!(extension("image/jpeg", "photo.JPEG"), "jpeg");
+        assert_eq!(extension("image/png", "noext"), "png");
+        assert_eq!(extension("application/x-unknown-thing", "a.exe"), "bin");
+    }
+}
