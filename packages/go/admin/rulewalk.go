@@ -114,7 +114,7 @@ func fieldRules(ctx *Ctx, field Field, key string) map[string][]string {
 
 func translatableRules(ctx *Ctx, field Field, key string) map[string][]string {
 	core := field.core()
-	rules := map[string][]string{key: {"nullable", "array"}}
+	rules := map[string][]string{key: {"nullable", "array:" + strings.Join(ctx.ContentLocales, ",")}}
 	fallback := ctx.DefaultLocale()
 	for _, locale := range ctx.ContentLocales {
 		entries, ok := core.localeRules[locale]

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"time"
@@ -287,10 +288,11 @@ func normalizeTranslatable(ctx *Ctx, record map[string]any, children []any) map[
 			continue
 		}
 		value, ok := out[field.FieldName()]
-		if !ok || value == nil {
+		if !ok || isNil(value) {
 			continue
 		}
-		if _, isMap := value.(map[string]any); isMap {
+		if translations, isMap := localeMap(value); isMap {
+			out[field.FieldName()] = translations
 			continue
 		}
 		locales := map[string]any{}
@@ -302,6 +304,27 @@ func normalizeTranslatable(ctx *Ctx, record map[string]any, children []any) map[
 	}
 
 	return out
+}
+
+// localeMap is a value that encodes as a JSON object, as map[string]any: a
+// map[string]string, a named map type or a db.JSON wrapper of one.
+func localeMap(value any) (map[string]any, bool) {
+	switch v := value.(type) {
+	case map[string]any:
+		return v, true
+	case string, bool, float64, float32, int, int64, int32, uint, uint64, json.Number:
+		return nil, false
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil || len(encoded) == 0 || encoded[0] != '{' {
+		return nil, false
+	}
+	var out map[string]any
+	if json.Unmarshal(encoded, &out) != nil {
+		return nil, false
+	}
+
+	return out, true
 }
 
 // ModalData is a modal query's data with date fields in its body cut to their day.

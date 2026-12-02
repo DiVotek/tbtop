@@ -464,6 +464,20 @@ func isAccepted(v any) bool {
 
 var checks map[string]func(ruleInput) bool
 
+// allowedKeys is Laravel's array:a,b: with params, every key must be one of them.
+func allowedKeys(value map[string]any, keys []string) bool {
+	if len(keys) == 0 {
+		return true
+	}
+	for key := range value {
+		if !contains(keys, key) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func init() {
 	checks = map[string]func(ruleInput) bool{
 		"accepted": func(in ruleInput) bool { return isAccepted(in.value) },
@@ -475,9 +489,11 @@ func init() {
 		"alpha_dash": func(in ruleInput) bool { return alphaDashRe.MatchString(text(in.value)) },
 		"alpha_num":  func(in ruleInput) bool { return alphaNumRe.MatchString(text(in.value)) },
 		"array": func(in ruleInput) bool {
-			switch in.value.(type) {
-			case []any, map[string]any:
-				return true
+			switch v := in.value.(type) {
+			case []any:
+				return len(in.params) == 0
+			case map[string]any:
+				return allowedKeys(v, in.params)
 			}
 
 			return false
