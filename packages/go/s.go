@@ -1,0 +1,185 @@
+package admin
+
+import "fmt"
+
+// S is the authoring surface, one per request: data builders register by name so
+// endpoints resolve their closures without serializing them.
+type S struct {
+	forms   map[string]*FormBuilder
+	actions map[string]*ActionBuilder
+	tables  map[string]*TableBuilder
+	charts  map[string]*ChartBuilder
+	stats   map[string]*StatBuilder
+	order   []*FormBuilder
+}
+
+// NewS starts an empty authoring surface.
+func NewS() *S {
+	return &S{
+		forms:   map[string]*FormBuilder{},
+		actions: map[string]*ActionBuilder{},
+		tables:  map[string]*TableBuilder{},
+		charts:  map[string]*ChartBuilder{},
+		stats:   map[string]*StatBuilder{},
+	}
+}
+
+func register[T any](_ *S, registry map[string]T, name string, builder T) T {
+	registry[name] = builder
+
+	return builder
+}
+
+// Field instantiates a registered custom kind (RegisterField), e.g. s.Field("rating", "score").
+func (s *S) Field(kind, name string) Field {
+	factory, ok := customKinds[kind]
+	if !ok {
+		panic(fmt.Sprintf("admin: unknown field kind %q", kind))
+	}
+
+	return factory(name)
+}
+
+var customKinds = map[string]func(name string) Field{}
+
+// RegisterField registers a custom field kind; the client half is defineFieldClient.
+func RegisterField(kind string, factory func(name string) Field) {
+	customKinds[kind] = factory
+}
+
+// CustomField is a field of a host-registered kind with no methods of its own.
+type CustomField struct {
+	FieldBase[*CustomField]
+}
+
+// NewCustomField builds a field of a custom kind, for RegisterField factories.
+func NewCustomField(kind, name string) *CustomField {
+	f := &CustomField{}
+
+	return build(f, &f.FieldBase, kind, name)
+}
+
+// reachable is an entity that exists for this request: registered and not when(false).
+func reachable[T includer](ctx *Ctx, registry map[string]T, name string) (T, bool) {
+	entity, ok := registry[name]
+	if !ok || !entity.included(ctx) {
+		var zero T
+
+		return zero, false
+	}
+
+	return entity, true
+}
+
+// ReachableForm is a registered, included form.
+func (s *S) ReachableForm(ctx *Ctx, name string) (*FormBuilder, bool) {
+	return reachable(ctx, s.forms, name)
+}
+
+// ReachableTable is a registered, included table.
+func (s *S) ReachableTable(ctx *Ctx, name string) (*TableBuilder, bool) {
+	return reachable(ctx, s.tables, name)
+}
+
+// ReachableChart is a registered, included chart.
+func (s *S) ReachableChart(ctx *Ctx, name string) (*ChartBuilder, bool) {
+	return reachable(ctx, s.charts, name)
+}
+
+// ReachableStat is a registered, included stat.
+func (s *S) ReachableStat(ctx *Ctx, name string) (*StatBuilder, bool) {
+	return reachable(ctx, s.stats, name)
+}
+
+// ReachableAction is a registered, included action that passes its Authorize check.
+func (s *S) ReachableAction(ctx *Ctx, name string) (*ActionBuilder, bool) {
+	action, ok := reachable(ctx, s.actions, name)
+	if !ok || !action.IsAuthorized(ctx) {
+		return nil, false
+	}
+
+	return action, true
+}
+
+// Forms are the registered forms, in registration order.
+func (s *S) Forms() []*FormBuilder { return s.order }
+
+// Tables are the registered tables.
+func (s *S) Tables() map[string]*TableBuilder { return s.tables }
+
+// Actions are the registered actions.
+func (s *S) Actions() map[string]*ActionBuilder { return s.actions }
+
+// findField is the first field across the included forms the predicate accepts.
+func findField[T Field](s *S, matches func(T) bool) (T, bool) {
+	for _, form := range s.order {
+		if !form.included(nil) {
+			continue
+		}
+		found := findIn(form.children, func(v any) bool {
+			f, ok := v.(T)
+
+			return ok && matches(f)
+		})
+		if found != nil {
+			return found.(T), true
+		}
+	}
+	var zero T
+
+	return zero, false
+}
+
+// FindQueryableSelect is a select named name with a Query closure.
+func (s *S) FindQueryableSelect(name string) (*SelectField, bool) {
+	return findField(s, func(f *SelectField) bool { return f.name == name && f.queryFn != nil })
+}
+
+// FindCreatableSelect is a select named name with a Creatable closure.
+func (s *S) FindCreatableSelect(name string) (*SelectField, bool) {
+	return findField(s, func(f *SelectField) bool { return f.name == name && f.createFn != nil })
+}
+
+// FindDaterange is a daterange named name with a DisabledRanges closure.
+func (s *S) FindDaterange(name string) (*DaterangeField, bool) {
+	return findField(s, func(f *DaterangeField) bool { return f.name == name && f.rangesFn != nil })
+}
+
+// FindRelation is a relation named name with a Query closure.
+func (s *S) FindRelation(name string) (*RelationField, bool) {
+	return findField(s, func(f *RelationField) bool { return f.name == name && f.queryFn != nil })
+}
+
+// FindUpload is an upload field named name.
+func (s *S) FindUpload(name string) (*UploadField, bool) {
+	return findField(s, func(f *UploadField) bool { return f.name == name })
+}
+
+// FindEmbed is the embed of a kind on a richtext named field.
+func (s *S) FindEmbed(field, kind string) (*Embed, bool) {
+	rt, ok := findField(s, func(f *RichtextField) bool { return f.name == field && f.FindEmbed(kind) != nil })
+	if !ok {
+		return nil, false
+	}
+
+	return rt.FindEmbed(kind), true
+}
+
+// FindLiveRegion is a live region named name inside an included form.
+func (s *S) FindLiveRegion(name string) (*LiveRegion, bool) {
+	for _, form := range s.order {
+		if !form.included(nil) {
+			continue
+		}
+		found := findIn(form.children, func(v any) bool {
+			r, ok := v.(*LiveRegion)
+
+			return ok && r.name == name
+		})
+		if found != nil {
+			return found.(*LiveRegion), true
+		}
+	}
+
+	return nil, false
+}
