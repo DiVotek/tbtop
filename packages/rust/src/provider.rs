@@ -178,6 +178,14 @@ impl<U: Authenticatable> RequestAuth for FrameworkAuth<U> {
     async fn logout(&self) -> Result<(), AdminError> {
         Ok(self.auth.logout().await?)
     }
+
+    async fn check_password(&self, password: &str) -> Result<bool, AdminError> {
+        Ok(self.auth.check_password(&Password::from(password)).await?)
+    }
+
+    async fn update_password(&self, password: &str) -> Result<(), AdminError> {
+        Ok(self.auth.update_password(&Password::from(password)).await?)
+    }
 }
 
 /// Serves built Vite assets under `url_prefix` (e.g. `"/build/"`) from `build_dir`

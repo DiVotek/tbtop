@@ -8,9 +8,10 @@ use laravel::auth::{Authenticatable, RememberToken, UserProvider};
 use laravel::hash::{self, PasswordHash};
 use laravel::testing::prelude::*;
 use serde_json::json;
+use tbtop_admin::auth::current_auth;
 use tbtop_admin::prelude::{
-    AdminError, AuthUser, Effects, FormSubmitCtx, LoginPage, Node, Page, PanelConfig, S,
-    TabletopAdmin, TabletopServiceProvider,
+    AdminError, AuthUser, Effects, FormSubmitCtx, LoginPage, Node, Page, PanelConfig, ProfilePage,
+    S, TabletopAdmin, TabletopServiceProvider, ValidationErrors,
 };
 
 #[derive(Clone, Debug, Authenticatable)]
@@ -77,6 +78,20 @@ impl Page for Dashboard {
     }
 }
 
+/// The profile page's password form, through the session guard.
+async fn change_password(ctx: FormSubmitCtx) -> Result<Effects, AdminError> {
+    let auth = current_auth().ok_or_else(|| AdminError::internal_message("no guard"))?;
+    let field = |name: &str| ctx.data[name].as_str().unwrap_or_default().to_string();
+    if !auth.check_password(&field("current_password")).await? {
+        return Err(AdminError::Validation(ValidationErrors::from([(
+            "current_password".to_string(),
+            vec!["The password is incorrect.".to_string()],
+        )])));
+    }
+    auth.update_password(&field("password")).await?;
+    Ok(Effects::new().notify("Password updated."))
+}
+
 async fn app() -> laravel::Application {
     let users = Arc::new(Users::default());
     let seeded = Arc::clone(&users);
@@ -84,7 +99,11 @@ async fn app() -> laravel::Application {
     let admin =
         TabletopAdmin::in_memory(PanelConfig::new("admin", "/admin").require_auth("/admin/login"))
             .page(Dashboard)
-            .page(LoginPage::new().redirect_to("/admin/dash"));
+            .page(LoginPage::new().redirect_to("/admin/dash"))
+            .page(
+                ProfilePage::new(|_| async { Ok(Effects::new()) })
+                    .on_update_password(change_password),
+            );
 
     let app = laravel::Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -258,4 +277,53 @@ async fn form_effects_are_flashed_through_the_session_once() {
         .with_cookies_from(&next)
         .await;
     assert!(again.json().get("flash").is_none(), "flash is shown once");
+}
+
+#[tokio::test]
+async fn the_guard_checks_and_changes_the_password_keeping_the_session() {
+    let app = app().await;
+    let signed_in = app
+        .post("/admin/login/forms/login")
+        .json(json!({ "email": "admin@admin.com", "password": "password" }))
+        .await;
+    let change = |current: &str| {
+        json!({
+            "current_password": current,
+            "password": "new-password",
+            "password_confirmation": "new-password",
+        })
+    };
+
+    let wrong = app
+        .post("/admin/profile/forms/password")
+        .header("accept", "application/json")
+        .with_cookies_from(&signed_in)
+        .json(change("nope"))
+        .await;
+    wrong.assert_status(422);
+
+    let changed = app
+        .post("/admin/profile/forms/password")
+        .header("accept", "application/json")
+        .with_cookies_from(&signed_in)
+        .json(change("password"))
+        .await;
+    changed.assert_ok();
+    // This session stays signed in.
+    app.get("/admin/dash")
+        .with_cookies_from(&changed)
+        .await
+        .assert_ok();
+
+    // The new password signs in, the old one no longer does.
+    app.post("/admin/login/forms/login")
+        .header("accept", "application/json")
+        .json(json!({ "email": "admin@admin.com", "password": "password" }))
+        .await
+        .assert_status(422);
+    app.post("/admin/login/forms/login")
+        .header("accept", "application/json")
+        .json(json!({ "email": "admin@admin.com", "password": "new-password" }))
+        .await
+        .assert_successful();
 }

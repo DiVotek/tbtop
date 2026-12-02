@@ -42,6 +42,23 @@ pub trait RequestAuth: Send + Sync {
 
     /// Signs the user out and invalidates the session.
     async fn logout(&self) -> Result<(), AdminError>;
+
+    /// Whether `password` is the signed-in user's password (`false` for a guest).
+    async fn check_password(&self, password: &str) -> Result<bool, AdminError> {
+        let _ = password;
+        Err(AdminError::internal_message(
+            "this auth guard cannot check passwords",
+        ))
+    }
+
+    /// Hashes and stores the signed-in user's new password, keeping this session signed in
+    /// and signing the user's other sessions out.
+    async fn update_password(&self, password: &str) -> Result<(), AdminError> {
+        let _ = password;
+        Err(AdminError::internal_message(
+            "this auth guard cannot change passwords",
+        ))
+    }
 }
 
 tokio::task_local! {
