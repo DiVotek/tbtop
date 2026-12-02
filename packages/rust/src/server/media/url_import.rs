@@ -59,7 +59,8 @@ pub(crate) async fn fetch(url: &Url, policy: &ImportPolicy<'_>) -> Result<Fetche
         return Err(ImportError::BlockedUrl);
     }
     let target = pinned_target(url).await.ok_or(ImportError::BlockedUrl)?;
-    let timeout = i64::try_from(policy.timeout_seconds).unwrap_or(i64::MAX);
+    // Capped at a day: a bigger span is no timeout, and out of the time type's range.
+    let timeout = i64::try_from(policy.timeout_seconds.clamp(1, 86_400)).unwrap_or(86_400);
     let response = client::get(url.as_str())
         .timeout(timeout.seconds())
         .configure_transport(move |transport| {
@@ -181,7 +182,8 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
         || ip.is_multicast()
         || (first & 0xfe00) == 0xfc00
         || (first & 0xffc0) == 0xfe80
-        || first == 0x2001 && ip.segments()[1] == 0x0db8
+        || (first & 0xffc0) == 0xfec0
+        || first == 0x2001 && matches!(ip.segments()[1], 0x0000 | 0x0db8)
         || ip.to_ipv4().is_some())
 }
 
@@ -273,6 +275,8 @@ mod tests {
             "http://[2002:7f00:1::]/a.png",
             "http://[64:ff9b::7f00:1]/a.png",
             "http://[64:ff9b::a00:5]/a.png",
+            "http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/a.png",
+            "http://[fec0::1]/a.png",
             "ftp://93.184.216.34/a.png",
         ] {
             assert!(pinned_target(&url(blocked)).await.is_none(), "{blocked}");

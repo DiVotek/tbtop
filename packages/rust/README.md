@@ -97,7 +97,8 @@ anything else.
   `422`. `POST {prefix}/api/media/import-url` downloads the file under PHP's `UrlFetcher` guards:
   public addresses only with the connection pinned to the checked one, no redirects,
   `media_import_hosts` (`fnmatch`, empty = any public host), `media_import_timeout` and the size
-  and type checks above. `TabletopAdmin::in_memory(..)` wires in-memory ones for tests
+  and type checks above. The import connects directly (`HTTP(S)_PROXY` is ignored: a proxy would
+  resolve the host again and undo the pinning), so a server without direct egress cannot import. `TabletopAdmin::in_memory(..)` wires in-memory ones for tests
   and prototypes only.
 - The host owns auth. Register Laravel for Rust's session guard
   (`with_auth(|auth, _| auth.session::<Users>())`) and hand its user type to the provider:
