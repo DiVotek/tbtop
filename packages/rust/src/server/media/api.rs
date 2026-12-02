@@ -294,6 +294,11 @@ pub(crate) async fn create_folder(
 ) -> Result<Response, AdminError> {
     let parent_id = int_field(&body, "parentId").or_else(|| int_field(&body, "parent_id"));
     let folder = media.create_folder(name_field(&body), parent_id).await;
+    if folder.id == 0 {
+        return Err(AdminError::internal_message(
+            "The folder could not be created.",
+        ));
+    }
     respond::json_of(StatusCode::CREATED, &folder)
 }
 

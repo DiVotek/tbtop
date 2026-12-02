@@ -115,6 +115,7 @@ pub trait MediaLibrary: Send + Sync {
     async fn delete_item(&self, id: i64) -> bool;
 
     async fn list_folders(&self, parent_id: Option<i64>) -> Vec<MediaFolder>;
+    /// The new folder; `id` 0 when it could not be stored (the route answers 500).
     async fn create_folder(&self, name: String, parent_id: Option<i64>) -> MediaFolder;
     async fn update_folder(&self, id: i64, name: String) -> Option<MediaFolder>;
     async fn delete_folder(&self, id: i64) -> bool;
