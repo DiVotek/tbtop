@@ -478,7 +478,8 @@ async fn sign_in_is_throttled_per_email_and_ip_after_five_failures_a_minute() {
         .await
         .assert_header("location", "/admin/dash");
     for _ in 0..5 {
-        let failed = attempt("Admin@Admin.com", "wrong", home).await;
+        // Case and surrounding spaces don't make a new key.
+        let failed = attempt(" Admin@Admin.com ", "wrong", home).await;
         assert_eq!(
             email_error(&failed).await,
             "These credentials do not match our records."
