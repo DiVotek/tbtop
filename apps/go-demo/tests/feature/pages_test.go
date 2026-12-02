@@ -3,6 +3,8 @@ package feature_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/DiVotek/tbtop/packages/go/admin/admintest"
 )
 
 // Every demo page renders for the admin, with no server error.
@@ -12,7 +14,7 @@ func TestEveryDemoPageRenders(t *testing.T) {
 		"", "posts", "posts/new", "users", "brands", "reorderable-posts", "soft-deletes",
 		"dependent-fields-demo", "live-region-demo", "relation-demo", "upload-demo",
 		"validation-rules", "settings", "settings/general", "settings/mail", "api-tokens",
-		"record-detail", "layout-preview/center",
+		"record-detail", "layout-preview/center", "new-features", "playground",
 	} {
 		t.Run(path, func(t *testing.T) {
 			client.Get("/admin/" + path).AssertOK().AssertInertia("admin/page")
@@ -34,4 +36,20 @@ func TestTheMailSettingsNeverSendTheStoredSecret(t *testing.T) {
 	if !strings.Contains(res.Body, "…91c4") {
 		t.Fatal("the API key preview is missing")
 	}
+}
+
+func TestPlaygroundActionsAndFormsRoundTrip(t *testing.T) {
+	panel, _ := panelFor(t)
+	page := panel.Page("playground").AssertOK()
+
+	page.CallAction("ping", admintest.Call{}).AssertHasNoErrors().AssertNotified("Pong")
+	page.Form("contact").Fill(admintest.Bag{"phone": "(555) 123-4567"}).Submit().AssertNotified("Phone saved: (555) 123-4567")
+	page.Form("contact").Fill(admintest.Bag{"phone": "555"}).Submit().AssertHasErrors("phone")
+}
+
+func TestTheNewFieldKindsEchoTheirValues(t *testing.T) {
+	panel, _ := panelFor(t)
+
+	panel.Page("new-features").Form("newFields").Submit().
+		AssertNotified("channels=[email] plan=pro tags=[new] volume=40")
 }

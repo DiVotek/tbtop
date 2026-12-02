@@ -88,6 +88,8 @@ func Admin() *admin.Panel {
 			recordDetailPage(),
 			postDocumentsPage(),
 			centerLayoutPage(),
+			newFieldsPage(),
+			playgroundPage(),
 			uploadDemoPage(),
 			apiTokensPage(),
 		},
