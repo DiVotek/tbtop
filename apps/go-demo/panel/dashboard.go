@@ -20,16 +20,16 @@ func posts() *db.Query { return db.Table("posts").WhereNull("deleted_at") }
 
 func statsRow(s *admin.S) admin.Node {
 	return s.Grid(admin.Cols(4),
-		s.Stat("Total Posts").Value(count(posts())).Description("All time").Icon("file-text").Color("primary"),
-		s.Stat("Published").Value(count(posts().WhereEq("published", true))).Description("Live posts").Icon("globe").Color("success"),
-		s.Stat("Drafts").Value(count(posts().WhereEq("published", false))).Description("Unpublished").Icon("pencil").Color("warning"),
+		s.Stat("Total Posts").Value(count(posts())).Description("All time").Icon("file-text").Color(admin.ColorPrimary),
+		s.Stat("Published").Value(count(posts().WhereEq("published", true))).Description("Live posts").Icon("globe").Color(admin.ColorSuccess),
+		s.Stat("Drafts").Value(count(posts().WhereEq("published", false))).Description("Unpublished").Icon("pencil").Color(admin.ColorWarning),
 		s.Stat("Recent posts").
 			Params(s.Select("months").Options(choices("1", "Last month", "6", "Last 6 months", "12", "Last year")).
 				Default("6").Rules("in:1,6,12")).
 			Value(admin.StatValue(func(ctx *admin.Ctx, params map[string]any) (any, error) {
 				return posts().WhereRaw("created_at >= date('now', ?)", "-"+admin.ToString(params["months"])+" months").Count(ctx)
 			})).
-			Description("Posts created recently").Icon("clock").Color("info"),
+			Description("Posts created recently").Icon("clock").Color(admin.ColorInfo),
 	)
 }
 
@@ -138,9 +138,9 @@ func displayShowcase(s *admin.S) admin.Node {
 		s.DisplayText("Display Blocks").Variant("heading"),
 		s.DisplayText("A compact tour of every display primitive.").Variant("muted"),
 		s.DisplayText("Body text renders at the default size.").Variant("body"),
-		s.DisplayAlert("This is an informational notice.").Title("Info").Color("info"),
-		s.DisplayAlert("Post published successfully.").Title("Success").Color("success"),
-		s.DisplayAlert("Draft quota is almost full.").Title("Warning").Color("warning"),
+		s.DisplayAlert("This is an informational notice.").Title("Info").Color(admin.ColorInfo),
+		s.DisplayAlert("Post published successfully.").Title("Success").Color(admin.ColorSuccess),
+		s.DisplayAlert("Draft quota is almost full.").Title("Warning").Color(admin.ColorWarning),
 		s.DisplayDivider(),
 		s.DisplayHtml("<p><strong>HTML</strong> block: sanitized server-side, <em>safe markup</em> only. Chain .Trusted() for author-owned HTML.</p>"),
 	)

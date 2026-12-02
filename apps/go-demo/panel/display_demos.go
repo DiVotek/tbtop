@@ -88,11 +88,11 @@ func centerLayoutPage() *admin.Page {
 				s.DisplayText("Center Layout").Variant("heading"),
 				s.DisplayText("This page uses layout: center — no sidebar, header, or footer. "+
 					"The sign-in screen uses this shell.").Variant("muted"),
-				s.DisplayAlert("You are seeing the center layout.").Title("Center layout active").Color("info"),
+				s.DisplayAlert("You are seeing the center layout.").Title("Center layout active").Color(admin.ColorInfo),
 				s.Form("demo",
 					s.Text("email").Label("Email").Required(),
 					s.Password("password").Label("Password").Required(),
-					s.ActionsRow(s.Action("submit").Label("Submit demo form").Color("primary").Submit()),
+					s.ActionsRow(s.Action("submit").Label("Submit demo form").Color(admin.ColorPrimary).Submit()),
 				).Record(map[string]any{"email": ""}).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
 					return admin.NewEffects().Notify("Form submitted: " + admin.ToString(ctx.Form["email"])), nil
 				}),

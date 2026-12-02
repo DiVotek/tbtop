@@ -64,7 +64,7 @@ type NavEntry struct {
 	Badge  string
 	// BadgeFn resolves the badge per request (a count query); it wins over Badge.
 	BadgeFn    func(ctx *Ctx) (string, error)
-	BadgeColor string
+	BadgeColor Color
 }
 
 // Crumb is one breadcrumb; the current page has no URL.
@@ -103,12 +103,13 @@ type NavLink struct {
 // Appearance is what CSS alone can't say about the shell.
 type Appearance struct {
 	DisableDarkMode bool
-	// DefaultThemeMode is light, dark or system (default).
-	DefaultThemeMode string
-	MaxContentWidth  string
-	// Density is default or compact.
-	Density     string
-	StylePreset string
+	// DefaultThemeMode is the theme before the visitor picks one; ThemeSystem by default.
+	DefaultThemeMode ThemeMode
+	// MaxContentWidth centers the page content: SizeSm … Size7xl, SizeFull, SizeProse.
+	MaxContentWidth Size
+	Density         Density
+	// StylePreset is the shadcn style; StyleVega by default.
+	StylePreset StylePreset
 }
 
 // PaletteCommand is a ⌘K palette entry: a URL, or a client handler.
@@ -134,7 +135,7 @@ type Palette struct {
 // EnvironmentBadge is the header's environment indicator.
 type EnvironmentBadge struct {
 	Label string `json:"label"`
-	Color string `json:"color"`
+	Color Color  `json:"color"`
 }
 
 // Chrome is the shell in the DSL; nil areas keep the stock shell.
@@ -201,8 +202,8 @@ type Panel struct {
 	Fields              map[string]func(name string) Field
 	DisableUnsavedGuard bool
 
-	// Navigation is sidebar (default), topbar, topbar-sidebar or rail-sidebar.
-	Navigation         string
+	// Navigation is the shell layout; NavSidebar by default.
+	Navigation         Navigation
 	NavigationGroups   []NavGroup
 	NavigationItems    []NavLink
 	UserMenuItems      []NavLink
@@ -311,10 +312,10 @@ func allowed(value string, list []string, what string) error {
 // check fails on an appearance the client cannot render.
 func (a Appearance) check() error {
 	for _, err := range []error{
-		allowed(a.DefaultThemeMode, []string{"light", "dark", "system"}, "theme mode"),
-		allowed(a.MaxContentWidth, maxWidths, "max content width"),
-		allowed(a.Density, []string{"default", "compact"}, "density"),
-		allowed(a.StylePreset, stylePresets, "style preset"),
+		allowed(string(a.DefaultThemeMode), []string{"light", "dark", "system"}, "theme mode"),
+		allowed(string(a.MaxContentWidth), maxWidths, "max content width"),
+		allowed(string(a.Density), []string{"default", "compact"}, "density"),
+		allowed(string(a.StylePreset), stylePresets, "style preset"),
 	} {
 		if err != nil {
 			return err
@@ -326,7 +327,7 @@ func (a Appearance) check() error {
 
 // check fails at startup on a panel the client cannot render.
 func (p *Panel) check() error {
-	if err := allowed(p.Navigation, navigations, "navigation"); err != nil {
+	if err := allowed(string(p.Navigation), navigations, "navigation"); err != nil {
 		return err
 	}
 	if err := p.Appearance.check(); err != nil {

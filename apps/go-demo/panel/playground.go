@@ -42,7 +42,7 @@ func newFieldsPage() *admin.Page {
 					s.ToggleButtons("tags").Label("Tags (ToggleButtons, multiple)").Multiple().
 						Options(choices("new", "New", "sale", "Sale", "hot", "Hot")),
 					s.Slider("volume").Label("Volume (Slider)").Min(0).Max(100).Step(5).Rules("numeric", "min:0", "max:100"),
-					s.ActionsRow(s.Action("save").Label("Save").Color("primary").Submit()),
+					s.ActionsRow(s.Action("save").Label("Save").Color(admin.ColorPrimary).Submit()),
 				).Record(map[string]any{
 					"channels": []any{"email"}, "plan": "pro", "tags": []any{"new"}, "volume": 40,
 				}).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
@@ -83,7 +83,7 @@ func playgroundPage() *admin.Page {
 
 								return admin.Choice{Value: strings.ToLower(label), Label: label}, nil
 							}),
-					s.ActionsRow(s.Action("save").Label("Save").Color("primary").Submit()),
+					s.ActionsRow(s.Action("save").Label("Save").Color(admin.ColorPrimary).Submit()),
 				).Record(map[string]any{
 					"name": "Ada", "email": "ada@example.com", "available_from": "09:30", "roles": []any{"admin"},
 				}).OnSubmit(notify("Saved %s", "name")),
@@ -115,7 +115,7 @@ func playgroundPage() *admin.Page {
 						HelperText("Digits group into blocks of four."),
 					s.Text("api_token").Label("API token").Copyable("Token copied!").
 						HelperText("Use the copy icon to grab the token."),
-					s.ActionsRow(s.Action("save_contact").Label("Save").Color("primary").Submit()),
+					s.ActionsRow(s.Action("save_contact").Label("Save").Color(admin.ColorPrimary).Submit()),
 				).Record(map[string]any{"api_token": "sk_live_5f3a9c2e8b7d41", "phone": "", "card": ""}).
 					OnSubmit(notify("Phone saved: %s", "phone")),
 
@@ -125,7 +125,7 @@ func playgroundPage() *admin.Page {
 					s.Action("ping").Label("Ping server").Handle(func(*admin.ActionCtx) (admin.Outcome, error) {
 						return admin.NewEffects().Notify("Pong", "info"), nil
 					}),
-					s.Action("boom").Label("Dangerous").Color("danger").
+					s.Action("boom").Label("Dangerous").Color(admin.ColorDanger).
 						Confirm("Really?", "This is the confirm-modal path.").
 						Handle(func(*admin.ActionCtx) (admin.Outcome, error) {
 							return admin.NewEffects().Notify("Boom confirmed", "warning"), nil
@@ -152,7 +152,7 @@ func playgroundPage() *admin.Page {
 						s.Boolean("beta_features").Label("Enable beta features").Rules("boolean"),
 					).Title("Advanced").Description("Rarely-needed settings, collapsed by default.").
 						Icon("lock").Collapsible().Collapsed().Variant("card"),
-					s.ActionsRow(s.Action("save_preferences").Label("Save").Color("primary").Submit()),
+					s.ActionsRow(s.Action("save_preferences").Label("Save").Color(admin.ColorPrimary).Submit()),
 				).Record(map[string]any{"frequency": "daily", "channel": "email", "digest_subject": "", "beta_features": false}).
 					OnSubmit(notify("Preferences saved: %s", "frequency")),
 			), nil

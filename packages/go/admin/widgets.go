@@ -47,10 +47,10 @@ func (st *StatBuilder) Value(value any) *StatBuilder {
 }
 
 // Description is the sub-label under the value, optionally tinted success/warning/danger.
-func (st *StatBuilder) Description(text string, color ...string) *StatBuilder {
+func (st *StatBuilder) Description(text string, color ...Color) *StatBuilder {
 	st.opts["description"] = text
 	if len(color) > 0 {
-		st.opts["descriptionColor"] = oneOf(color[0], semanticColors, "description color")
+		st.opts["descriptionColor"] = oneOf(string(color[0]), semanticColors, "description color")
 	}
 
 	return st
@@ -64,8 +64,8 @@ func (st *StatBuilder) Delta(text, direction string) *StatBuilder {
 }
 
 // Color tints the value and icon.
-func (st *StatBuilder) Color(color string) *StatBuilder {
-	st.opts["color"] = color
+func (st *StatBuilder) Color(color Color) *StatBuilder {
+	st.opts["color"] = string(color)
 
 	return st
 }
@@ -89,8 +89,8 @@ func (st *StatBuilder) Sparkline(numbers []float64, position ...string) *StatBui
 }
 
 // SparklineColor tints the sparkline: success, warning, danger, primary.
-func (st *StatBuilder) SparklineColor(color string) *StatBuilder {
-	st.opts["sparklineColor"] = oneOf(color, append(append([]string{}, semanticColors...), "primary"), "sparkline color")
+func (st *StatBuilder) SparklineColor(color Color) *StatBuilder {
+	st.opts["sparklineColor"] = oneOf(string(color), append(append([]string{}, semanticColors...), "primary"), "sparkline color")
 
 	return st
 }
@@ -358,8 +358,8 @@ func (i *ListItem) Meta(meta string) *ListItem {
 }
 
 // Color is the status dot: success, warning, danger, muted.
-func (i *ListItem) Color(color string) *ListItem {
-	i.color = oneOf(color, listColors, "list item color")
+func (i *ListItem) Color(color Color) *ListItem {
+	i.color = oneOf(string(color), listColors, "list item color")
 
 	return i
 }

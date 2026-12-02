@@ -172,14 +172,14 @@ func appearanceProp(a Appearance) any {
 		out["darkMode"] = false
 	}
 	if a.DefaultThemeMode != "" && a.DefaultThemeMode != "system" {
-		out["defaultTheme"] = a.DefaultThemeMode
+		out["defaultTheme"] = string(a.DefaultThemeMode)
 	}
-	setIf(out, "maxWidth", a.MaxContentWidth)
+	setIf(out, "maxWidth", string(a.MaxContentWidth))
 	if a.Density == "compact" {
 		out["density"] = "compact"
 	}
 	if a.StylePreset != "" && a.StylePreset != "vega" {
-		out["stylePreset"] = a.StylePreset
+		out["stylePreset"] = string(a.StylePreset)
 	}
 	if len(out) == 0 {
 		return nil
@@ -207,7 +207,7 @@ func (p *Panel) environmentProp(r *web.Request) any {
 		out.Label = strings.ToUpper(p.Environment[:1]) + p.Environment[1:]
 	}
 	if out.Color == "" {
-		out.Color = environmentColors[p.Environment]
+		out.Color = Color(environmentColors[p.Environment])
 	}
 	if out.Color == "" {
 		out.Color = "gray"
@@ -416,7 +416,7 @@ func (p *Panel) pageItem(ctx *Ctx, page *Page) (navItem, error) {
 	}
 	if badge != "" {
 		item["badge"] = badge
-		setIf(item, "badgeColor", nav.BadgeColor)
+		setIf(item, "badgeColor", string(nav.BadgeColor))
 	}
 
 	return item, nil

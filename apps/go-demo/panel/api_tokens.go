@@ -26,7 +26,7 @@ func apiTokensPage() *admin.Page {
 					"A new token is shown once.").Variant("muted"),
 				s.Form("token",
 					s.Text("name").Label("Token name").Required().Rules("max:100"),
-					s.ActionsRow(s.Action("create").Label("Create token").Color("primary").Submit()),
+					s.ActionsRow(s.Action("create").Label("Create token").Color(admin.ColorPrimary).Submit()),
 				).Record(map[string]any{"name": ""}).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
 					token, err := models.IssueToken(ctx, user.ID, admin.ToString(ctx.Form["name"]))
 					if err != nil {
@@ -43,7 +43,7 @@ func apiTokensPage() *admin.Page {
 					admin.Col("name").Label("Name"),
 					admin.Col("last_used_at").Label("Last used").Datetime(),
 					admin.Col("created_at").Label("Created").Datetime(),
-				).DefaultSort("created_at", "desc").
+				).DefaultSort("created_at", admin.Desc).
 					EmptyState("No tokens yet", "Create one above to connect an agent.", "key").
 					RowActions(s.DeleteAction(func(ctx *admin.ActionCtx) (*admin.Effects, error) {
 						_, err := mine().WhereEq("id", ctx.Row["id"]).Delete(ctx)

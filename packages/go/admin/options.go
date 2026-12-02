@@ -83,7 +83,7 @@ func EnumChoices(enum Enum) []Choice {
 func EnumBadges(enum Enum) Badges {
 	out := Badges{}
 	for _, c := range enum.Cases() {
-		out[phpString(c.Value)] = Badge{Label: caseLabel(c), Color: c.Color}
+		out[phpString(c.Value)] = Badge{Label: caseLabel(c), Color: Color(c.Color)}
 	}
 
 	return out

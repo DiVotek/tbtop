@@ -32,7 +32,7 @@ func Admin() *admin.Panel {
 		Locale:         "en",
 		ContentLocales: []string{"en", "uk"},
 		Environment:    "local",
-		Navigation:     "topbar",
+		Navigation:     admin.NavTopbar,
 		NavigationGroups: []admin.NavGroup{
 			{Key: "Overview", Icon: "home"},
 			{Key: "Content", Icon: "file-text", Collapsible: true},
@@ -47,7 +47,7 @@ func Admin() *admin.Panel {
 			{Label: "Create post", Icon: "file-text", URL: "/admin/posts/new", Group: "Actions"},
 			{Label: "tbtop on GitHub", Icon: "globe", URL: "https://github.com/DiVotek/tbtop", NewTab: true, Group: "Links"},
 		}},
-		Appearance: admin.Appearance{MaxContentWidth: "7xl"},
+		Appearance: admin.Appearance{MaxContentWidth: admin.Size7xl},
 		Chrome: &admin.Chrome{
 			HeaderItems: func(s *admin.S, defaults []admin.Node) []admin.Node {
 				return append(append([]admin.Node{s.Notifications()}, switchers(s)...), defaults...)

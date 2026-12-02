@@ -62,7 +62,7 @@ func softDeletesPage() *admin.Page {
 						{Value: "1", Label: "Published"}, {Value: "0", Label: "Draft"},
 					}),
 					s.Daterange("published_at").Label("Published date"),
-				).FiltersIn("aside").DefaultSort("id", "desc").
+				).FiltersIn("aside").DefaultSort("id", admin.Desc).
 				Query(func(*admin.Ctx) (any, error) { return db.Table("posts"), nil }).
 				RowActions(
 					// Returned Effects override DeleteAction's default tail.

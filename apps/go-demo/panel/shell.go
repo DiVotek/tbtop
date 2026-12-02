@@ -23,17 +23,17 @@ func (m shellSwitch) Handle(r *web.Request, next web.Next) *web.Response {
 		return next(r)
 	}
 	session := r.Session()
-	if style := r.URL.Query().Get("style"); slices.Contains(admin.StylePresets(), style) {
-		session.Put(sessionStyle, style)
+	if style := admin.StylePreset(r.URL.Query().Get("style")); slices.Contains(admin.StylePresets(), style) {
+		session.Put(sessionStyle, string(style))
 	}
-	if layout := r.URL.Query().Get("nav"); slices.Contains(admin.Navigations(), layout) {
-		session.Put(sessionNavigation, layout)
+	if layout := admin.Navigation(r.URL.Query().Get("nav")); slices.Contains(admin.Navigations(), layout) {
+		session.Put(sessionNavigation, string(layout))
 	}
-	if style, ok := session.Get(sessionStyle).(string); ok && slices.Contains(admin.StylePresets(), style) {
-		r = admin.WithAppearance(r, m.panel, func(a *admin.Appearance) { a.StylePreset = style })
+	if saved, ok := session.Get(sessionStyle).(string); ok && slices.Contains(admin.StylePresets(), admin.StylePreset(saved)) {
+		r = admin.WithAppearance(r, m.panel, func(a *admin.Appearance) { a.StylePreset = admin.StylePreset(saved) })
 	}
-	if layout, ok := session.Get(sessionNavigation).(string); ok && slices.Contains(admin.Navigations(), layout) {
-		r = admin.WithNavigation(r, layout)
+	if saved, ok := session.Get(sessionNavigation).(string); ok && slices.Contains(admin.Navigations(), admin.Navigation(saved)) {
+		r = admin.WithNavigation(r, admin.Navigation(saved))
 	}
 
 	return next(r)
@@ -41,14 +41,17 @@ func (m shellSwitch) Handle(r *web.Request, next web.Next) *web.Response {
 
 // switchers are the header dropdowns that visit the page with ?nav= or ?style=.
 func switchers(s *admin.S) []admin.Node {
-	menu := func(label, param string, values []string) admin.Node {
-		actions := make([]*admin.ActionBuilder, len(values))
-		for i, value := range values {
-			actions[i] = s.Action(param + "-" + value).Label(value).URL("?" + param + "=" + value)
-		}
+	return []admin.Node{
+		menu(s, "Layout", "nav", admin.Navigations()),
+		menu(s, "Style", "style", admin.StylePresets()),
+	}
+}
 
-		return s.Dropdown(label, actions...)
+func menu[T ~string](s *admin.S, label, param string, values []T) admin.Node {
+	actions := make([]*admin.ActionBuilder, len(values))
+	for i, value := range values {
+		actions[i] = s.Action(param + "-" + string(value)).Label(string(value)).URL("?" + param + "=" + string(value))
 	}
 
-	return []admin.Node{menu("Layout", "nav", admin.Navigations()), menu("Style", "style", admin.StylePresets())}
+	return s.Dropdown(label, actions...)
 }

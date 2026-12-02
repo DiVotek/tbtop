@@ -225,14 +225,14 @@ func (t *TableBuilder) FiltersFormColumns(columns int) *TableBuilder {
 	return t.Set("filtersFormColumns", columns)
 }
 
-// FiltersFormWidth is the filters modal width: sm, md, lg, full.
-func (t *TableBuilder) FiltersFormWidth(width string) *TableBuilder {
-	return t.Set("filtersFormWidth", oneOf(width, filterWidths, "filters form width"))
+// FiltersFormWidth is the filters modal width: SizeSm, SizeMd, SizeLg, SizeFull.
+func (t *TableBuilder) FiltersFormWidth(width Size) *TableBuilder {
+	return t.Set("filtersFormWidth", oneOf(string(width), filterWidths, "filters form width"))
 }
 
 // DefaultSort is the sort when the request has none (and the fallback for an unknown sort).
-func (t *TableBuilder) DefaultSort(field string, dir ...string) *TableBuilder {
-	return t.Set("defaultSort", map[string]any{"field": field, "dir": oneOf(orDefault(dir, "asc"), []string{"asc", "desc"}, "sort direction")})
+func (t *TableBuilder) DefaultSort(field string, dir ...SortDirection) *TableBuilder {
+	return t.Set("defaultSort", map[string]any{"field": field, "dir": oneOf(orDefault(strs(dir), "asc"), []string{"asc", "desc"}, "sort direction")})
 }
 
 // Poll refetches the rows every N seconds (at least 5).

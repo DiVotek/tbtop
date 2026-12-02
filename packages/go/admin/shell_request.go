@@ -44,21 +44,25 @@ func WithAppearance(r *web.Request, panel *Panel, change func(a *Appearance)) *w
 
 // WithNavigation changes the panel's Navigation layout for the rest of one
 // request, as WithAppearance does for the appearance.
-func WithNavigation(r *web.Request, layout string) *web.Request {
-	if !slices.Contains(navigations, layout) {
+func WithNavigation(r *web.Request, layout Navigation) *web.Request {
+	if !slices.Contains(navigations, string(layout)) {
 		panic(fmt.Errorf("admin: unknown navigation %q; expected one of: %s", layout, strings.Join(navigations, ", ")))
 	}
 	o := shellOf(r.Context())
-	o.navigation = layout
+	o.navigation = string(layout)
 
 	return r.WithContext(context.WithValue(r.Context(), shellKey{}, o))
 }
 
 // Navigations are the layouts Panel.Navigation takes.
-func Navigations() []string { return slices.Clone(navigations) }
+func Navigations() []Navigation {
+	return []Navigation{NavSidebar, NavTopbar, NavTopbarSidebar, NavRailSidebar}
+}
 
 // StylePresets are the shadcn styles Appearance.StylePreset takes.
-func StylePresets() []string { return slices.Clone(stylePresets) }
+func StylePresets() []StylePreset {
+	return []StylePreset{StyleVega, StyleNova, StyleMaia, StyleLyra, StyleMira, StyleLuma, StyleSera, StyleRhea}
+}
 
 func (p *Panel) appearanceFor(r *web.Request) Appearance {
 	if o := shellOf(r.Context()); o.appearance != nil {
@@ -73,5 +77,5 @@ func (p *Panel) navigationFor(r *web.Request) string {
 		return o.navigation
 	}
 
-	return fallbackTo(p.Navigation, "sidebar")
+	return fallbackTo(string(p.Navigation), "sidebar")
 }

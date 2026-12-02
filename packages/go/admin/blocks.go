@@ -157,8 +157,8 @@ func (a *AlertBlock) Title(title string) *AlertBlock {
 }
 
 // Color is info, success, warning or danger.
-func (a *AlertBlock) Color(color string) *AlertBlock {
-	a.color = color
+func (a *AlertBlock) Color(color Color) *AlertBlock {
+	a.color = string(color)
 
 	return a
 }
@@ -434,7 +434,8 @@ func booleanMeta(styles []BooleanStyle) map[string]any {
 
 // Badge is how one value renders as a badge.
 type Badge struct {
-	Label, Color string
+	Label string
+	Color Color
 }
 
 // Badges maps a stored value to its badge.
@@ -445,7 +446,7 @@ func badgeMeta(badges Badges) map[string]any {
 	labels := map[string]any{}
 	for value, badge := range badges {
 		if badge.Color != "" {
-			colors[value] = badge.Color
+			colors[value] = string(badge.Color)
 		}
 		if badge.Label != "" {
 			labels[value] = badge.Label

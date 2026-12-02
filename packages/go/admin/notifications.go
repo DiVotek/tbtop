@@ -43,7 +43,7 @@ func (n *Notification) Body(body string) *Notification { n.data.Body = body; ret
 func (n *Notification) Icon(icon string) *Notification { n.data.Icon = icon; return n }
 
 // Color is success / warning / danger / info, or a registered custom color.
-func (n *Notification) Color(color string) *Notification { n.data.Color = color; return n }
+func (n *Notification) Color(color Color) *Notification { n.data.Color = string(color); return n }
 
 // Success tints the notification green.
 func (n *Notification) Success() *Notification { return n.Color("success") }
