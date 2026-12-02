@@ -12,6 +12,7 @@ mod forms;
 mod inertia;
 pub mod media;
 mod notifications;
+mod options;
 pub mod page_url;
 mod pages;
 pub mod panel;

@@ -29,6 +29,41 @@ fn main() -> ExitCode {
 }
 ```
 
+### Callbacks
+
+Every server hook takes one async closure returning `Result<_, AdminError>`; synchronous code
+is written as `async move { ...; Ok(..) }`. Handler data deserializes into the type the closure
+names, raw JSON when it names none (`|ctx: FormSubmitCtx|`):
+
+```rust
+#[derive(Deserialize)]
+struct PostInput { title: String, views: u32 }
+
+s.form("post", fields)
+    .on_submit(|ctx: FormSubmitCtx<PostInput>| async move {
+        // ctx.data: PostInput, from the validated declared keys; a mismatch answers 422 on its field
+        Ok(Effects::new().notify(format!("Saved {}", ctx.data.title)))
+    });
+s.action("publish").on_row(|ctx: RowCtx<PostRow>| async move { Ok(Effects::new()) });
+s.action("purge").on_selection(|ctx: SelectionCtx<i64>| async move { Ok(Effects::new()) });
+Column::new("published").toggle().on_save(|ctx: InlineSaveCtx<bool>| async move { Ok(None) });
+```
+
+`select` / `relation` options come from a database query (feature `database`), as in PHP: the
+closure returns an unexecuted model or table query; the endpoint adds the `contains` search on
+`label_key` (default `name`), orders by it, caps it at `search_limit` (default 50), and resolves
+saved values by `value_key` (default `id`) through the same query.
+
+```rust
+s.relation("country_id")
+    .query(|_deps| Country::query().filter(col("active").eq(true)))
+    .label_key("name")
+    .searchable();
+```
+
+`options_using(|search, deps| async move { Ok(options) })` (+ `on_load`) serves options from
+anything else.
+
 ### Backends, auth, security
 
 - `TabletopAdmin::new` starts with **no** data backends: add `.driver(..)`, `.notifications(..)`,

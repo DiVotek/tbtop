@@ -7,7 +7,7 @@
 //! `database-postgres`, `database-mysql`), which forward to `laravel-rust`'s.
 
 mod bind;
-mod row;
+pub(crate) mod row;
 mod schema;
 #[cfg(test)]
 mod tests;

@@ -99,6 +99,7 @@ impl<K: HasAsyncOptions> FieldBuilder<K> {
         Fut: Future<Output = Result<Vec<FieldOption>, AdminError>> + Send + 'static,
     {
         self.options_query = Some(from_async(move |(search, deps)| f(search, deps)));
+        self.options_rows = None;
         self
     }
 

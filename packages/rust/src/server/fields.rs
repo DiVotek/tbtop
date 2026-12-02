@@ -7,10 +7,11 @@ use laravel::routing::Params;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::dsl::{FieldBuilder, FieldOption, rule_entries_of};
+use crate::dsl::{FieldBuilder, rule_entries_of};
 use crate::error::AdminError;
 
 use super::context::ResolvedPage;
+use super::options;
 use super::query::RawQuery;
 
 #[derive(Deserialize)]
@@ -39,20 +40,6 @@ pub(crate) struct DataRoute {
     source: String,
 }
 
-/// The options protocol: `{search}` searches, `{value}` resolves one saved value,
-/// `{values}` resolves many; `deps` carries the `dependsOn()` values.
-#[derive(Debug, Default, Deserialize)]
-struct OptionsRequest {
-    #[serde(default)]
-    search: Option<String>,
-    #[serde(default)]
-    value: Option<Value>,
-    #[serde(default)]
-    values: Option<Vec<Value>>,
-    #[serde(default)]
-    deps: Map<String, Value>,
-}
-
 /// `{deps}` posted by `daterange-ranges` and `live-region`.
 #[derive(Debug, Default, Deserialize)]
 struct DepsRequest {
@@ -74,7 +61,8 @@ pub(crate) async fn options(
     Json(body): Json<Map<String, Value>>,
 ) -> Result<Response, AdminError> {
     let field = find_field(&page, &route.field)?;
-    answer_options(&field, serde_json::from_value(Value::Object(body))?).await
+    let request = serde_json::from_value(Value::Object(body))?;
+    Ok(Json(options::answer(&field, request, &page.ctx().locale).await?).into_response())
 }
 
 /// `POST …/tables/{tbtopTable}/filters/{tbtopFilter}/options`.
@@ -89,55 +77,8 @@ pub(crate) async fn filter_options(
         .and_then(|t| t.filters.iter().find(|f| f.name() == route.filter).cloned())
         .or_else(|| page.registry.field(&route.filter).cloned())
         .ok_or_else(|| AdminError::not_found("Filter field not found."))?;
-    answer_options(&field, serde_json::from_value(Value::Object(body))?).await
-}
-
-async fn answer_options(field: &FieldBuilder, req: OptionsRequest) -> Result<Response, AdminError> {
-    let wire = |options: Vec<FieldOption>| -> Vec<Value> {
-        options.into_iter().map(|o| o.to_value()).collect()
-    };
-    if let Some(value) = req.value {
-        let option = hydrate(field, vec![value], &req.deps)
-            .await?
-            .into_iter()
-            .next();
-        return Ok(Json(json!({ "option": option.map(|o| o.to_value()) })).into_response());
-    }
-    if let Some(values) = req.values {
-        let options = hydrate(field, values, &req.deps).await?;
-        return Ok(Json(json!({ "options": wire(options) })).into_response());
-    }
-    let options = match field.options_query {
-        Some(ref query) => query((req.search.unwrap_or_default(), req.deps)).await?,
-        None => Vec::new(),
-    };
-    Ok(Json(json!({ "options": wire(options) })).into_response())
-}
-
-/// Saved values to options: the field's `on_load`, else its query filtered to the values.
-async fn hydrate(
-    field: &FieldBuilder,
-    values: Vec<Value>,
-    deps: &Map<String, Value>,
-) -> Result<Vec<FieldOption>, AdminError> {
-    if let Some(ref load) = field.options_load {
-        return load((values, deps.clone())).await;
-    }
-    let Some(ref query) = field.options_query else {
-        return Ok(Vec::new());
-    };
-    let needles: Vec<String> = values
-        .iter()
-        .map(|v| match v {
-            Value::String(s) => s.clone(),
-            other => other.to_string(),
-        })
-        .collect();
-    let all = query((String::new(), deps.clone())).await?;
-    Ok(all
-        .into_iter()
-        .filter(|o| needles.contains(&o.value))
-        .collect())
+    let request = serde_json::from_value(Value::Object(body))?;
+    Ok(Json(options::answer(&field, request, &page.ctx().locale).await?).into_response())
 }
 
 /// `POST …/select-create/{tbtopField}` and `POST …/relation-create/{tbtopField}`.

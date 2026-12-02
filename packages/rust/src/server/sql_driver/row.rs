@@ -21,7 +21,7 @@ use serde_json::{Map, Value};
 use super::schema::{ColumnKind, TableSchema};
 
 /// One row as `{column: value}`, in the order the query returned the columns.
-pub(super) struct JsonRow(pub(super) Map<String, Value>);
+pub(crate) struct JsonRow(pub(crate) Map<String, Value>);
 
 /// How a cell decodes, from the type the backend reports for its value.
 // Each backend produces only some of these (`Unsigned` is MySQL's).
