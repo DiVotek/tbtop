@@ -510,6 +510,20 @@ async fn sign_in_is_throttled_per_email_and_ip_after_five_failures_a_minute() {
         "These credentials do not match our records."
     );
 
+    // A user the gate refuses spends an attempt each time, right password or not.
+    for _ in 0..5 {
+        attempt("customer@example.com", "password", home).await;
+    }
+    let refused = attempt("customer@example.com", "password", home).await;
+    let message = email_error(&refused).await;
+    assert!(
+        message
+            .as_str()
+            .unwrap()
+            .starts_with("Too many login attempts"),
+        "{message}"
+    );
+
     // The bucket refills: a minute later the right password signs in again.
     app.travel(1.minutes());
     attempt("admin@admin.com", "password", home)

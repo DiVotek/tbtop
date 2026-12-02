@@ -5,7 +5,7 @@
 //! guest flows, `layout: "admin"` for profile) wired to host callbacks.
 
 use std::future::Future;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -103,12 +103,13 @@ async fn gate_allows(user: &AuthUser) -> Result<bool, AdminError> {
 
 const FAILED_LOGIN: &str = "These credentials do not match our records.";
 
-/// The client's address (behind trusted proxies, the one they report); `0.0.0.0` outside a
-/// panel request.
-fn client_ip() -> IpAddr {
+/// The client's address (behind trusted proxies, the one they report), set for every panel
+/// request. Outside one there is no address to throttle by, so sign-in fails closed rather
+/// than sharing one bucket.
+fn client_ip() -> Result<IpAddr, AdminError> {
     CURRENT_CLIENT_IP
         .try_with(|ip| *ip)
-        .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+        .map_err(|_| AdminError::internal_message("LoginPage signs in only within a panel request"))
 }
 
 fn email_error(message: String) -> AdminError {
@@ -207,7 +208,7 @@ async fn sign_in(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let email = field("email");
-    let key = format!("tbtop-login|{}|{}", email.to_lowercase(), client_ip());
+    let key = format!("tbtop-login|{}|{}", email.to_lowercase(), client_ip()?);
     let limit = rate_limit::Limit::per_minute(max_attempts);
     // Every attempt takes its slot before the password is checked (a success gives the count
     // back below), so parallel submissions cannot all slip past one check.
