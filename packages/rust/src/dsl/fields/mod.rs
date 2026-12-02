@@ -243,6 +243,13 @@ impl<K> FieldBuilder<K> {
         &self.name
     }
 
+    /// The same field under another form data key, everything else kept: one block's
+    /// fields reused under per-row names (`block_{id}_title`) in a block editor.
+    pub fn renamed(mut self, name: impl Into<String>) -> Self {
+        self.name = name.into();
+        self
+    }
+
     /// Validation rules collected for the server.
     #[must_use]
     pub fn field_rules(&self) -> &[Rule] {

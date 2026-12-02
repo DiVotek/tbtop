@@ -141,3 +141,20 @@ fn form_rules_include_fields_nested_in_layout() {
     // The rule-less repeater itself gets the `nullable` baseline.
     assert_eq!(paths, ["name", "email", "links", "links.*.url"]);
 }
+
+#[test]
+fn a_renamed_field_keeps_everything_but_its_name() {
+    let s = S::new();
+    let field = s
+        .text("title")
+        .label("Title")
+        .translatable()
+        .required()
+        .renamed("block_7_title");
+    let node = field.clone().into_node().to_value();
+    assert_eq!(field.name(), "block_7_title");
+    assert_eq!(node["name"], json!("block_7_title"));
+    assert_eq!(node["options"]["label"], json!("Title"));
+    assert_eq!(node["options"]["translatable"], json!(true));
+    assert!(!field.field_rules().is_empty());
+}
