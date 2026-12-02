@@ -106,10 +106,11 @@ func (n *Notifications) pollProp() any {
 	case n.PollInterval < 0:
 		return nil
 	case n.PollInterval == 0:
-		return 30
+		return 30 * 1000
 	}
 
-	return n.PollInterval
+	// The client polls in milliseconds; PollInterval is in seconds, like PHP and Node.
+	return n.PollInterval * 1000
 }
 
 // MemoryNotifications is an in-process store for tests and demos; KeyOf names a

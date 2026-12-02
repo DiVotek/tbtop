@@ -10,7 +10,7 @@ import (
 func TestTheBellListsTheSeededWelcome(t *testing.T) {
 	client := signedIn(t)
 
-	client.Get("/admin/posts").AssertProp("tbtop.notifications.pollInterval", 30)
+	client.Get("/admin/posts").AssertProp("tbtop.notifications.pollInterval", 30000)
 	client.GetJSON("/admin/api/notifications").AssertOK().AssertJSONMatches(func(j *webtest.JSON) {
 		j.Equals("unreadCount", 1)
 		j.Count("data", 1)

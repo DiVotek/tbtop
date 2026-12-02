@@ -1,8 +1,10 @@
 package admin
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -230,7 +232,7 @@ func (c *endpointCtx) formShape(form *FormBuilder) (map[string]Field, map[string
 
 func (c *endpointCtx) describeForm(form *FormBuilder, withValues bool) (map[string]any, error) {
 	fields, rules := c.formShape(form)
-	described, excluded, _, err := c.describeFields(fields, rules)
+	described, excluded, _, err := c.describeFields(fields, rules, c.panel.mcpFiles())
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +268,7 @@ func (c *endpointCtx) unfillableReason(form *FormBuilder, validated bool) string
 		return ""
 	}
 	fields, rules := c.formShape(form)
-	described, excluded, required, err := c.describeFields(fields, rules)
+	described, excluded, required, err := c.describeFields(fields, rules, c.panel.mcpFiles())
 	if err != nil {
 		return "the form failed to build"
 	}
@@ -292,7 +294,7 @@ func (c *endpointCtx) unfillableReason(form *FormBuilder, validated bool) string
 
 // describeFields lists fields keyed as FieldsByKey keys them; a container's
 // children follow it as name.*.child. File fields are excluded.
-func (c *endpointCtx) describeFields(fields map[string]Field, rules map[string][]string) ([]map[string]any, []map[string]any, [][2]string, error) {
+func (c *endpointCtx) describeFields(fields map[string]Field, rules map[string][]string, files bool) ([]map[string]any, []map[string]any, [][2]string, error) {
 	described, excluded, required := []map[string]any{}, []map[string]any{}, [][2]string{}
 	rowMandatory := map[string]bool{}
 	for _, name := range sortedKeys(fields) {
@@ -302,8 +304,12 @@ func (c *endpointCtx) describeFields(fields map[string]Field, rules map[string][
 			mandatory = rowMandatory[name[:cut]]
 		}
 		kind := field.FieldKind()
-		if slices.Contains(fileKinds, kind) {
-			excluded = append(excluded, map[string]any{"name": name, "kind": kind, "reason": kind + " fields cannot be filled over MCP"})
+		if excludesKind(kind, files) {
+			reason := kind + " fields cannot be filled over MCP"
+			if kind == "upload" {
+				reason = "upload fields need the host's MCP.FetchRemote to be filled over MCP"
+			}
+			excluded = append(excluded, map[string]any{"name": name, "kind": kind, "reason": reason})
 			if mandatory && isRequiredKey(name, rules) {
 				required = append(required, [2]string{name, kind})
 			}
@@ -368,6 +374,23 @@ func (c *endpointCtx) describeField(field Field, name string, options map[string
 	if choices := optionsOf(field, options); choices != nil {
 		out["options"] = choices
 	}
+	if slices.Contains(fileKinds, field.FieldKind()) {
+		out["value"] = "{url}"
+		if accept, ok := options["accept"].(string); ok {
+			list := []string{}
+			for _, part := range strings.Split(accept, ",") {
+				if part = strings.TrimSpace(part); part != "" {
+					list = append(list, part)
+				}
+			}
+			out["accept"] = list
+		} else if options["accept"] != nil {
+			out["accept"] = options["accept"]
+		}
+		if options["multiple"] == true {
+			out["multiple"] = true
+		}
+	}
 	if field.core().IsTranslatable() {
 		out["translatable"] = true
 	}
@@ -385,11 +408,17 @@ func (c *endpointCtx) describeEmbeds(field *RichtextField) []any {
 	out := []any{}
 	for _, embed := range field.EmbedList() {
 		children := embed.FieldList()
-		described, excluded, _, err := c.describeFields(FieldsByKey(children, ""), CollectRules(c.ctx(), children))
+		described, excluded, _, err := c.describeFields(FieldsByKey(children, ""), CollectRules(c.ctx(), children), false)
 		if err != nil {
 			continue
 		}
 		entry := map[string]any{"kind": embed.Kind(), "label": embed.LabelText(), "fields": described}
+		for _, ex := range excluded {
+			// fetchInto walks only the form's own fields: a file in an embed stays excluded.
+			if ex["kind"] == "upload" {
+				ex["reason"] = "a file inside a richtext embed cannot be sent as {url} over MCP"
+			}
+		}
 		if len(excluded) > 0 {
 			entry["excludedFields"] = excluded
 		}
@@ -431,19 +460,105 @@ func isServed(field Field) bool {
 
 // assertSendable refuses a changed file field: an agent may only echo its stored value.
 func (c *endpointCtx) assertSendable(form *FormBuilder, input map[string]any) error {
+	files := c.panel.mcpFiles()
 	stored := form.RecordData(c.ctx())
 	fields, _ := c.formShape(form)
 	changed := []string{}
 	for _, key := range sortedKeys(fields) {
-		if !slices.Contains(fileKinds, fields[key].FieldKind()) || strings.Contains(key, "*") {
+		field := fields[key]
+		if rich, ok := field.(*RichtextField); ok {
+			if err := assertDocuments(rich, key, input); err != nil {
+				return err
+			}
+		}
+		if !slices.Contains(fileKinds, field.FieldKind()) {
 			continue
 		}
-		if value, sent := input[key]; sent && PHPString(jsonValue(value)) != PHPString(jsonValue(stored[key])) && !looseEqual(jsonValue(value), jsonValue(stored[key])) {
-			changed = append(changed, key)
+		remote := !excludesKind(field.FieldKind(), files)
+		for _, at := range sentAt(key, input) {
+			if !unchangedFile(jsonValue(at[1]), jsonValue(DataGet(stored, at[0].(string))), remote) {
+				changed = append(changed, at[0].(string))
+			}
 		}
 	}
 	if len(changed) > 0 {
-		return agentErr("Send a file field as its current value; fields listed in excludedFields only as their current value: %s.", strings.Join(changed, ", "))
+		return agentErr("Send a file field as {url} or its current value; fields listed in excludedFields only as their current value: %s.", strings.Join(changed, ", "))
+	}
+
+	return nil
+}
+
+// unchangedFile is whether a file field's value keeps what is stored: the same
+// value, or (remote) every stored entry kept or replaced by a {url}, new {url}
+// entries beside them. Dropping a stored entry is a change.
+func unchangedFile(value, stored any, remote bool) bool {
+	if canonicalJSON(value) == canonicalJSON(stored) || (remote && isRemote(value)) {
+		return true
+	}
+	if !remote {
+		return false
+	}
+	before := keyed(stored)
+	after := keyed(value)
+	if after == nil || (before == nil && stored != nil) {
+		return false
+	}
+	for key := range before {
+		if _, kept := after[key]; !kept {
+			return false
+		}
+	}
+	for key, entry := range after {
+		if !unchangedFile(entry, before[key], true) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// canonicalJSON writes numbers as strings, so "12" matches a stored 12 and nothing looser does.
+func canonicalJSON(value any) string {
+	var walk func(v any) any
+	walk = func(v any) any {
+		switch t := v.(type) {
+		case float64, int, int64:
+			return PHPString(t)
+		case []any:
+			out := make([]any, len(t))
+			for i, e := range t {
+				out[i] = walk(e)
+			}
+
+			return out
+		case map[string]any:
+			out := make(map[string]any, len(t))
+			for k, e := range t {
+				out[k] = walk(e)
+			}
+
+			return out
+		}
+
+		return v
+	}
+	raw, _ := json.Marshal(walk(value))
+
+	return string(raw)
+}
+
+// keyed is a list or map by key, nil for a scalar.
+func keyed(value any) map[string]any {
+	switch v := value.(type) {
+	case map[string]any:
+		return v
+	case []any:
+		out := make(map[string]any, len(v))
+		for i, entry := range v {
+			out[strconv.Itoa(i)] = entry
+		}
+
+		return out
 	}
 
 	return nil

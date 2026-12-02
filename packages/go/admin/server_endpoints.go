@@ -19,6 +19,8 @@ type endpointCtx struct {
 	res   *resolved
 	args  []string
 	input map[string]any
+	// issuedHere are paths stored during this call without a session (MCP {url} uploads).
+	issuedHere map[string][]string
 }
 
 func (c *endpointCtx) ctx() *Ctx { return c.res.ctx.Ctx }

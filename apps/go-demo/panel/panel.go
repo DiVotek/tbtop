@@ -3,6 +3,9 @@
 package panel
 
 import (
+	"context"
+	"net/http"
+
 	"github.com/DiVotek/tbtop/packages/go/admin"
 	"go.laravel.com/auth"
 	"go.laravel.com/web"
@@ -34,6 +37,7 @@ func Admin() *admin.Panel {
 			Authenticate: func(r *web.Request) any {
 				return models.UserByToken(r.Context(), r.BearerToken())
 			},
+			FetchRemote: func(ctx context.Context, url string) (*http.Response, error) { return FetchRemote(ctx, url) },
 		},
 		Pages: []*admin.Page{
 			dashboardPage(),
@@ -42,6 +46,7 @@ func Admin() *admin.Panel {
 			postEditPage(),
 			usersPage(),
 			brandsPage(),
+			uploadDemoPage(),
 		},
 	}
 }

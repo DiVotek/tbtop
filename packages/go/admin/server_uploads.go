@@ -237,6 +237,11 @@ func viewUpload(c *endpointCtx) (any, error) {
 // rememberIssued keeps, per field, the last paths the endpoint issued to this session.
 func (c *endpointCtx) rememberIssued(field, stored string) {
 	if !c.r.HasSession() {
+		if c.issuedHere == nil {
+			c.issuedHere = map[string][]string{}
+		}
+		c.issuedHere[field] = append(c.issuedHere[field], stored)
+
 		return
 	}
 	all := c.issued()
@@ -249,12 +254,15 @@ func (c *endpointCtx) rememberIssued(field, stored string) {
 
 func (c *endpointCtx) issued() map[string][]string {
 	out := map[string][]string{}
+	for k, v := range c.issuedHere {
+		out[k] = slices.Clone(v)
+	}
 	if !c.r.HasSession() {
 		return out
 	}
 	stored, _ := c.r.Session().Value[map[string][]string](issuedSession)
 	for k, v := range stored {
-		out[k] = v
+		out[k] = append(out[k], v...)
 	}
 
 	return out

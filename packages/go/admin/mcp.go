@@ -27,6 +27,9 @@ type MCP struct {
 	// AllowedOrigins are browser origins that may call the endpoint; a request
 	// without Origin passes.
 	AllowedOrigins []string
+	// FetchRemote downloads the {url} an agent sends for an upload field; nil keeps
+	// upload fields off MCP. It owns the SSRF policy (see FetchRemote).
+	FetchRemote FetchRemote
 	// Report receives unexpected tool failures; default slog. The agent gets a generic message.
 	Report func(err error)
 }

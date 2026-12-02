@@ -200,6 +200,9 @@ func (p *Panel) mcpExecute(r *web.Request, args map[string]any) (any, error) {
 		if err := c.assertSendable(form, input); err != nil {
 			return nil, err
 		}
+		if err := c.fetchInto(form, input); err != nil {
+			return nil, err
+		}
 	}
 	input = p.trim(input)
 	if action == nil {
