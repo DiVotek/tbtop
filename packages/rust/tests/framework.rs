@@ -447,3 +447,72 @@ async fn the_gate_refuses_sign_in_and_answers_403_to_a_session_it_no_longer_allo
         .await
         .assert_ok();
 }
+
+#[tokio::test]
+async fn sign_in_is_throttled_per_email_and_ip_after_five_failures_a_minute() {
+    let app = app().await;
+    let attempt = |email: &'static str, password: &'static str, ip: [u8; 4]| {
+        app.post("/admin/login/forms/login")
+            .header("x-inertia", "true")
+            .header("x-inertia-version", "1")
+            .header("referer", "/admin/login")
+            .with_ip(ip)
+            .json(json!({ "email": email, "password": password }))
+    };
+    let email_error = |res: &laravel::testing::TestResponse| {
+        let back = app
+            .get("/admin/login")
+            .header("x-inertia", "true")
+            .header("x-inertia-version", "1")
+            .with_cookies_from(res);
+        async move { back.await.json()["props"]["errors"]["email"].clone() }
+    };
+    let home = [127, 0, 0, 1];
+
+    // A success clears the count: four failures, a sign-in, then five more failures still answer
+    // "do not match".
+    for _ in 0..4 {
+        attempt("admin@admin.com", "wrong", home).await;
+    }
+    attempt("admin@admin.com", "password", home)
+        .await
+        .assert_header("location", "/admin/dash");
+    for _ in 0..5 {
+        let failed = attempt("Admin@Admin.com", "wrong", home).await;
+        assert_eq!(
+            email_error(&failed).await,
+            "These credentials do not match our records."
+        );
+    }
+
+    // The sixth is refused before the password is checked, even the right one, with the wait.
+    let locked = attempt("admin@admin.com", "password", home).await;
+    locked.assert_header("location", "/admin/login");
+    let message = email_error(&locked).await;
+    let message = message.as_str().unwrap();
+    assert!(
+        message.starts_with("Too many login attempts. Please try again in ")
+            && message.ends_with(" seconds."),
+        "{message}"
+    );
+    app.get("/admin/dash")
+        .with_cookies_from(&locked)
+        .await
+        .assert_header("location", "/admin/login");
+
+    // The key is email + IP: another address, or another email, still gets its tries.
+    attempt("admin@admin.com", "password", [203, 0, 113, 7])
+        .await
+        .assert_header("location", "/admin/dash");
+    let other = attempt("nobody@admin.com", "wrong", home).await;
+    assert_eq!(
+        email_error(&other).await,
+        "These credentials do not match our records."
+    );
+
+    // The bucket refills: a minute later the right password signs in again.
+    app.travel(1.minutes());
+    attempt("admin@admin.com", "password", home)
+        .await
+        .assert_header("location", "/admin/dash");
+}

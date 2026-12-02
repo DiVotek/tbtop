@@ -53,6 +53,7 @@ pub(crate) struct CurrentPanel {
 
 impl Middleware for SetCurrentPanel {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        let client_ip = request.ip();
         let (parts, body) = request.into_http().into_parts();
         let auth = match &self.guard {
             Some(resolve) => Some(resolve(&parts).await?),
@@ -81,7 +82,7 @@ impl Middleware for SetCurrentPanel {
             session_locale,
         });
         let gate = self.admin.gate.clone();
-        Ok(crate::auth::with_auth(auth, gate, next.run(request)).await)
+        Ok(crate::auth::with_auth(auth, gate, client_ip, next.run(request)).await)
     }
 }
 
