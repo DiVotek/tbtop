@@ -15,7 +15,7 @@ use crate::dsl::{
     AuthUser, Callback, Color, Effects, FormSubmitCtx, IntoNode, Node, Rule, S, TextVariant,
 };
 use crate::error::AdminError;
-use crate::server::Page;
+use crate::server::{Page, PanelGate};
 use crate::validation::ValidationErrors;
 
 /// An auth page's submit handler (the form data untyped).
@@ -63,6 +63,7 @@ pub trait RequestAuth: Send + Sync {
 
 tokio::task_local! {
     static CURRENT_AUTH: Arc<dyn RequestAuth>;
+    static CURRENT_GATE: Option<Arc<dyn PanelGate>>;
 }
 
 /// The request's guard, while a panel request is being handled; `None` outside one or
@@ -73,11 +74,24 @@ pub fn current_auth() -> Option<Arc<dyn RequestAuth>> {
     CURRENT_AUTH.try_with(Arc::clone).ok()
 }
 
-/// Runs `fut` with `auth` as the [`current_auth`] guard.
-pub(crate) async fn with_auth<F: Future>(auth: Option<Arc<dyn RequestAuth>>, fut: F) -> F::Output {
+/// Runs `fut` with `auth` as the [`current_auth`] guard and `gate` as the panel's gate.
+pub(crate) async fn with_auth<F: Future>(
+    auth: Option<Arc<dyn RequestAuth>>,
+    gate: Option<Arc<dyn PanelGate>>,
+    fut: F,
+) -> F::Output {
+    let fut = CURRENT_GATE.scope(gate, fut);
     match auth {
         Some(auth) => CURRENT_AUTH.scope(auth, fut).await,
         None => fut.await,
+    }
+}
+
+/// Whether the panel's [gate](crate::TabletopAdmin::gate) lets `user` in (`true` without one).
+async fn gate_allows(user: &AuthUser) -> Result<bool, AdminError> {
+    match CURRENT_GATE.try_with(Clone::clone).ok().flatten() {
+        Some(gate) => gate.allows(user).await,
+        None => Ok(true),
     }
 }
 
@@ -141,16 +155,25 @@ async fn sign_in(ctx: FormSubmitCtx, redirect_to: String) -> Result<Effects, Adm
         .get("remember")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    match auth
-        .attempt(field("email"), field("password"), remember)
-        .await?
-    {
-        Some(_) => Ok(Effects::new().redirect(redirect_to)),
-        None => Err(AdminError::Validation(ValidationErrors::from([(
+    let failed = || {
+        AdminError::Validation(ValidationErrors::from([(
             "email".to_string(),
             vec![FAILED_LOGIN.to_string()],
-        )]))),
+        )]))
+    };
+    let Some(user) = auth
+        .attempt(field("email"), field("password"), remember)
+        .await?
+    else {
+        return Err(failed());
+    };
+    // A user the panel's gate refuses is signed straight out and told the credentials don't
+    // match, so the sign-in page reveals nothing about who may use the panel.
+    if !gate_allows(&user).await? {
+        auth.logout().await?;
+        return Err(failed());
     }
+    Ok(Effects::new().redirect(redirect_to))
 }
 
 #[async_trait]
@@ -565,8 +588,8 @@ impl Page for ProfilePage {
             .record(record)
             .on_submit(move |ctx: FormSubmitCtx| profile_handler(ctx));
 
+        // The shell already shows the page title: no heading of its own (as in PHP).
         let mut children: Vec<Node> = vec![
-            s.heading("Profile").into_node(),
             s.section()
                 .title("Account")
                 .schema(profile_form)

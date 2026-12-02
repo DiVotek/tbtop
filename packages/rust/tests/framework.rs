@@ -1,6 +1,7 @@
 //! The panel inside a real Laravel for Rust application: the `web` stack (session, CSRF),
 //! the host's session guard, and session flash.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
@@ -99,13 +100,20 @@ async fn whoami() -> laravel::Result<laravel::http::Response> {
     Ok(Json(json!({ "email": user.map(|u| u.email) })).into_response())
 }
 
-/// The panel's gate: only `@admin.com` addresses may use it.
+/// Whether the gate lets the customer in, as if an admin granted them access. Only the
+/// gate test touches the customer.
+static CUSTOMER_GRANTED: AtomicBool = AtomicBool::new(false);
+
+/// The panel's gate: only `@admin.com` addresses may use it, and the customer while
+/// [`CUSTOMER_GRANTED`].
 struct AdminsOnly;
 
 #[async_trait]
 impl PanelGate for AdminsOnly {
     async fn allows(&self, user: &AuthUser) -> Result<bool, AdminError> {
-        Ok(user.email.ends_with("@admin.com"))
+        let customer =
+            user.email == "customer@example.com" && CUSTOMER_GRANTED.load(Ordering::SeqCst);
+        Ok(customer || user.email.ends_with("@admin.com"))
     }
 }
 
@@ -384,16 +392,44 @@ async fn a_host_route_sits_under_the_prefix_behind_the_sign_in() {
 }
 
 #[tokio::test]
-async fn a_signed_in_user_the_gate_refuses_gets_a_403_everywhere_but_the_public_pages() {
+async fn the_gate_refuses_sign_in_and_answers_403_to_a_session_it_no_longer_allows() {
     let app = app().await;
-    let signed_in = app
-        .post("/admin/login/forms/login")
+    let sign_in = || {
+        app.post("/admin/login/forms/login")
+            .header("x-inertia", "true")
+            .header("x-inertia-version", "1")
+            .header("referer", "/admin/login")
+            .json(json!({ "email": "customer@example.com", "password": "password" }))
+    };
+
+    // Refused at sign-in: the same answer as a wrong password, and no session.
+    let refused = sign_in().await;
+    refused
+        .assert_status(303)
+        .assert_header("location", "/admin/login");
+    let back = app
+        .get("/admin/login")
         .header("x-inertia", "true")
         .header("x-inertia-version", "1")
-        .json(json!({ "email": "customer@example.com", "password": "password" }))
+        .with_cookies_from(&refused)
         .await;
-    signed_in.assert_status(303);
+    assert_eq!(
+        back.json()["props"]["errors"]["email"],
+        "These credentials do not match our records."
+    );
+    app.get("/admin/dash")
+        .with_cookies_from(&refused)
+        .await
+        .assert_status(302)
+        .assert_header("location", "/admin/login");
 
+    // Signed in while granted, then revoked: every panel route but the public pages is 403.
+    CUSTOMER_GRANTED.store(true, Ordering::SeqCst);
+    let signed_in = sign_in().await;
+    CUSTOMER_GRANTED.store(false, Ordering::SeqCst);
+    signed_in
+        .assert_status(303)
+        .assert_header("location", "/admin/dash");
     app.get("/admin/dash")
         .with_cookies_from(&signed_in)
         .await

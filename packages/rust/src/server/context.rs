@@ -80,7 +80,8 @@ impl Middleware for SetCurrentPanel {
             signer,
             session_locale,
         });
-        Ok(crate::auth::with_auth(auth, next.run(request)).await)
+        let gate = self.admin.gate.clone();
+        Ok(crate::auth::with_auth(auth, gate, next.run(request)).await)
     }
 }
 
