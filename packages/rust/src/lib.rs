@@ -11,6 +11,7 @@ pub mod error;
 pub mod provider;
 pub mod server;
 pub mod validation;
+pub mod wire;
 
 pub use async_trait::async_trait;
 pub use error::AdminError;

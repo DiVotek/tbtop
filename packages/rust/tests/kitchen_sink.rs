@@ -717,6 +717,10 @@ fn kitchen_sink_validates_against_structure_schema() {
 
     let validator = jsonschema::validator_for(&schema).expect("compile schema");
     let tree = build_kitchen_sink().to_value();
+    let typed = build_kitchen_sink()
+        .to_typed()
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(typed.to_value().expect("serialize typed"), tree);
 
     let errors: Vec<String> = validator
         .iter_errors(&tree)

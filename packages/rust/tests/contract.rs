@@ -21,6 +21,13 @@ fn contracts_dir() -> PathBuf {
         .join("contracts")
 }
 
+/// The tree also types and round-trips through the generated wire model.
+fn assert_typed(tree: &Value) {
+    if let Err(e) = tbtop_admin::wire::Node::round_trip(tree) {
+        panic!("typed wire model rejects the tree: {e}");
+    }
+}
+
 fn load_validator() -> jsonschema::Validator {
     let schema_path = contracts_dir().join("structure.schema.json");
     let schema_str = std::fs::read_to_string(&schema_path).expect("read structure.schema.json");
@@ -76,6 +83,7 @@ fn all_26_field_kinds_validate_against_structure_schema() {
 
     let form = s.form("allFields", all_fields);
     let tree = form.into_node().to_value();
+    assert_typed(&tree);
 
     let errors: Vec<String> = validator
         .iter_errors(&tree)
@@ -305,6 +313,7 @@ async fn end_to_end_admin_contract_endpoints() {
     assert_eq!(payload["component"], "admin/page");
     let validator = load_validator();
     assert!(validator.is_valid(&payload["props"]["structure"]));
+    assert_typed(&payload["props"]["structure"]);
 
     // 3. Form validation enforces Rust-typed per-field rules + wildcard repeater rules (422)
     let bad_form = app
@@ -563,6 +572,7 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
         schema.validate(&table_node).is_ok(),
         "table with rowClick/width/copyable must pass schema"
     );
+    assert_typed(&table_node);
 
     let dv = s
         .display_value("abc-123")
@@ -573,6 +583,7 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
     assert_eq!(dv["options"]["copyable"]["message"], "Key copied");
     assert_eq!(dv["options"]["copyable"]["duration"], 2000);
     assert!(schema.validate(&dv).is_ok());
+    assert_typed(&dv);
 
     // 2. Custom field registration & custom block
     S::register_field("rating", |name| {
@@ -636,6 +647,11 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
     let login_json = login_res.json();
     assert_eq!(login_json["props"]["layout"], "auth");
     assert!(schema.validate(&login_json["props"]["structure"]).is_ok());
+    assert_typed(&login_json["props"]["structure"]);
+    let chrome: tbtop_admin::wire::Chrome =
+        serde_json::from_value(login_json["props"]["tbtop"]["chrome"].clone())
+            .expect("chrome matches the typed wire model");
+    assert!(chrome.footer.is_some());
     assert_eq!(
         login_json["props"]["tbtop"]["userMenuItems"][0]["label"],
         "Profile"
@@ -665,6 +681,7 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
             .validate(&profile_res.json()["props"]["structure"])
             .is_ok()
     );
+    assert_typed(&profile_res.json()["props"]["structure"]);
 
     // 4. XLSX export returns valid OOXML ZIP
     let xlsx_res = app
@@ -949,6 +966,7 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
         .map(|e| format!("{} -> {}", e.instance_path, e))
         .collect();
     assert!(errs.is_empty(), "Schema errors:\n{}", errs.join("\n"));
+    assert_typed(structure);
 
     let structure_str = serde_json::to_string(structure).unwrap();
     assert!(
