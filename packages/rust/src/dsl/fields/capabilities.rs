@@ -214,7 +214,7 @@ macro_rules! length_rules {
     };
 }
 
-length_rules!(Text, Textarea, Password);
+length_rules!(Text, Textarea, Password, Slug);
 
 impl<K: HasMultiple> FieldBuilder<K> {
     /// Accepts several values.

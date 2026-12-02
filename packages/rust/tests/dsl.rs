@@ -66,6 +66,9 @@ fn numeric_bounds_are_options_and_length_bounds_are_rules() {
     let text = s.text("title").min(3).into_node().to_value();
     assert!(text["options"].get("min").is_none());
     assert_eq!(text["options"]["constraints"]["min"], 3);
+
+    let slug = s.slug("slug").max(200).into_node().to_value();
+    assert_eq!(slug["options"]["constraints"]["max"], 200);
 }
 
 #[test]
