@@ -58,8 +58,8 @@ func isRemote(value any) bool {
 // sentAt is every input value at the rule key pattern, by concrete path.
 func sentAt(pattern string, input map[string]any) [][2]any {
 	out := [][2]any{}
-	for _, at := range ExpandKey(input, pattern) {
-		if !strings.Contains(at, "*") && DataHas(input, at) {
+	for _, at := range expandKey(input, pattern) {
+		if !strings.Contains(at, "*") && dataHas(input, at) {
 			out = append(out, [2]any{at, DataGet(input, at)})
 		}
 	}
@@ -284,8 +284,8 @@ func (c *endpointCtx) fetchRemote(at remoteTarget, ref map[string]any, cfg uploa
 		return nil, "", "", refuse("file_too_large")
 	}
 	claimed, _, _ := strings.Cut(res.Header.Get("Content-Type"), ";")
-	mime := SniffMime(data, strings.TrimSpace(claimed))
-	if !AllowsMime(mime, cfg.accept) {
+	mime := sniffMime(data, strings.TrimSpace(claimed))
+	if !allowsMime(mime, cfg.accept) {
 		return nil, "", "", refuse("mime_not_allowed")
 	}
 	name, _ := ref["name"].(string)

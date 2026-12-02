@@ -156,33 +156,33 @@ func findField[T Field](s *S, matches func(T) bool) (T, bool) {
 	return zero, false
 }
 
-// FindQueryableSelect is a select named name with a Query closure.
-func (s *S) FindQueryableSelect(name string) (*SelectField, bool) {
+// findQueryableSelect is a select named name with a Query closure.
+func (s *S) findQueryableSelect(name string) (*SelectField, bool) {
 	return findField(s, func(f *SelectField) bool { return f.name == name && f.queryFn != nil })
 }
 
-// FindCreatableSelect is a select named name with a Creatable closure.
-func (s *S) FindCreatableSelect(name string) (*SelectField, bool) {
+// findCreatableSelect is a select named name with a Creatable closure.
+func (s *S) findCreatableSelect(name string) (*SelectField, bool) {
 	return findField(s, func(f *SelectField) bool { return f.name == name && f.createFn != nil })
 }
 
-// FindDaterange is a daterange named name with a DisabledRanges closure.
-func (s *S) FindDaterange(name string) (*DaterangeField, bool) {
+// findDaterange is a daterange named name with a DisabledRanges closure.
+func (s *S) findDaterange(name string) (*DaterangeField, bool) {
 	return findField(s, func(f *DaterangeField) bool { return f.name == name && f.rangesFn != nil })
 }
 
-// FindRelation is a relation named name with a Query closure.
-func (s *S) FindRelation(name string) (*RelationField, bool) {
+// findRelation is a relation named name with a Query closure.
+func (s *S) findRelation(name string) (*RelationField, bool) {
 	return findField(s, func(f *RelationField) bool { return f.name == name && f.queryFn != nil })
 }
 
-// FindUpload is an upload field named name.
-func (s *S) FindUpload(name string) (*UploadField, bool) {
+// findUpload is an upload field named name.
+func (s *S) findUpload(name string) (*UploadField, bool) {
 	return findField(s, func(f *UploadField) bool { return f.name == name })
 }
 
 // FindEmbed is the embed of a kind on a richtext named field.
-func (s *S) FindEmbed(field, kind string) (*Embed, bool) {
+func (s *S) findEmbed(field, kind string) (*Embed, bool) {
 	rt, ok := findField(s, func(f *RichtextField) bool { return f.name == field && f.FindEmbed(kind) != nil })
 	if !ok {
 		return nil, false
@@ -191,8 +191,8 @@ func (s *S) FindEmbed(field, kind string) (*Embed, bool) {
 	return rt.FindEmbed(kind), true
 }
 
-// FindLiveRegion is a live region named name inside an included form.
-func (s *S) FindLiveRegion(name string) (*LiveRegion, bool) {
+// findLiveRegion is a live region named name inside an included form.
+func (s *S) findLiveRegion(name string) (*LiveRegion, bool) {
 	for _, form := range s.order {
 		if !form.included(nil) {
 			continue

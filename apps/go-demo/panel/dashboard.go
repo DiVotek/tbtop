@@ -27,7 +27,7 @@ func statsRow(s *admin.S) any {
 			Params(s.Select("months").Options(choices("1", "Last month", "6", "Last 6 months", "12", "Last year")).
 				Default("6").Rules("in:1,6,12")).
 			Value(admin.StatValue(func(ctx *admin.Ctx, params map[string]any) (any, error) {
-				return posts().WhereRaw("created_at >= date('now', ?)", "-"+admin.PHPString(params["months"])+" months").Count(ctx)
+				return posts().WhereRaw("created_at >= date('now', ?)", "-"+admin.ToString(params["months"])+" months").Count(ctx)
 			})).
 			Description("Posts created recently").Icon("clock").Color("info"),
 	)
@@ -96,7 +96,7 @@ func chartsGrid(s *admin.S) any {
 			Series(map[string]any{"dataKey": "count", "label": "Posts"}).
 			Params(s.Select("interval").Options(choices("day", "Day", "week", "Week", "month", "Month")).Default("month")).
 			Query(func(ctx *admin.Ctx, params map[string]any) ([]map[string]any, error) {
-				format := map[string]string{"day": "%Y-%m-%d", "week": "%Y-W%W"}[admin.PHPString(params["interval"])]
+				format := map[string]string{"day": "%Y-%m-%d", "week": "%Y-W%W"}[admin.ToString(params["interval"])]
 				if format == "" {
 					format = "%Y-%m"
 				}

@@ -16,7 +16,7 @@ func (c *endpointCtx) applyEmbed(payload map[string]any) (any, error) {
 	ref := bag(payload["embed"])
 	field, _ := ref["field"].(string)
 	kind, _ := ref["kind"].(string)
-	embed, ok := c.res.s.FindEmbed(field, kind)
+	embed, ok := c.res.s.findEmbed(field, kind)
 	if !ok {
 		return nil, notFound("No richtext on this page declares that embed.")
 	}
@@ -77,7 +77,7 @@ func (c *endpointCtx) bindEmbeds(rules map[string][]string, children []any, reco
 
 	return func(validated map[string]any) map[string]any {
 		for key, document := range cleaned {
-			if DataHas(validated, key) {
+			if dataHas(validated, key) {
 				DataSet(validated, key, document)
 			}
 		}

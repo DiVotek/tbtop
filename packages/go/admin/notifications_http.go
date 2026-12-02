@@ -172,5 +172,5 @@ func jsonRoundTrip(in, out any) error {
 func userKey(user any) string {
 	props, _ := userProp(user).(map[string]any)
 
-	return PHPString(props["id"])
+	return phpString(props["id"])
 }

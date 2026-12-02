@@ -94,7 +94,7 @@ func centerLayoutPage() *admin.Page {
 					s.Password("password").Label("Password").Required(),
 					s.ActionsRow(s.Action("submit").Label("Submit demo form").Color("primary").Submit()),
 				).Record(map[string]any{"email": ""}).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
-					return admin.NewEffects().Notify("Form submitted: " + admin.PHPString(ctx.Form["email"])), nil
+					return admin.NewEffects().Notify("Form submitted: " + admin.ToString(ctx.Form["email"])), nil
 				}),
 			), nil
 		},

@@ -69,7 +69,7 @@ func relationDemoPage() *admin.Page {
 							rows, err := users.Get[user](ctx)
 							out := []admin.Choice{}
 							for _, row := range rows {
-								out = append(out, admin.Choice{Value: admin.PHPString(row.ID), Label: row.Name})
+								out = append(out, admin.Choice{Value: admin.ToString(row.ID), Label: row.Name})
 							}
 
 							return out, err
@@ -80,7 +80,7 @@ func relationDemoPage() *admin.Page {
 					picked := []string{}
 					list, _ := ctx.Form["authors"].([]any)
 					for _, id := range list {
-						picked = append(picked, admin.PHPString(id))
+						picked = append(picked, admin.ToString(id))
 					}
 
 					return admin.NewEffects().Notify("Selected authors: " + strings.Join(picked, ", ")), nil
@@ -100,7 +100,7 @@ func reorderablePostsPage() *admin.Page {
 			return s.Stack(
 				s.Table("posts").Source(admin.TableSource{Table: "posts"}).Columns(
 					// A formatted key column: rows stay identified by `_key`.
-					admin.Col("id").Label("ID").FormatUsing(func(value any, _ admin.Row) any { return "#" + admin.PHPString(value) }),
+					admin.Col("id").Label("ID").FormatUsing(func(value any, _ admin.Row) any { return "#" + admin.ToString(value) }),
 					admin.Col("title").Label("Title").Kind("text").Translatable(),
 					admin.Col("views").Label("Views").Number().Sortable().Align("right"),
 				).Reorderable("sort_order").Paginate(50, 25, 50, 100).

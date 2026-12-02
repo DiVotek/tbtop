@@ -185,7 +185,7 @@ func (c *endpointCtx) runActionWith(name string, payload map[string]any) (any, e
 		return c.applyEmbed(payload)
 	}
 	action, ok := c.res.s.ReachableAction(c.ctx(), name)
-	if !ok || action.Handler() == nil {
+	if !ok || action.handlerFn() == nil {
 		return nil, notFound(`Action "` + name + `" has no server handler on this page.`)
 	}
 	actx, err := c.actionCtx(name, payload)
@@ -199,7 +199,7 @@ func (c *endpointCtx) runActionWith(name string, payload map[string]any) (any, e
 	if form != nil {
 		actx.Form = form
 	}
-	outcome, err := action.Handler()(actx)
+	outcome, err := action.handlerFn()(actx)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +289,7 @@ func actionData(c *endpointCtx) (any, error) {
 func declaredKeysOnly(input map[string]any, rules map[string][]string) map[string]any {
 	keys := []string{}
 	for pattern := range rules {
-		keys = append(keys, ExpandKey(input, pattern)...)
+		keys = append(keys, expandKey(input, pattern)...)
 	}
 	containers := map[string]bool{}
 	for _, key := range keys {
@@ -300,12 +300,12 @@ func declaredKeysOnly(input map[string]any, rules map[string][]string) map[strin
 	}
 	picked := map[string]any{}
 	for _, key := range keys {
-		if !DataHas(input, key) {
+		if !dataHas(input, key) {
 			continue
 		}
 		if !containers[key] {
 			DataSet(picked, key, DataGet(input, key))
-		} else if !DataHas(picked, key) {
+		} else if !dataHas(picked, key) {
 			DataSet(picked, key, map[string]any{})
 		}
 	}
@@ -422,7 +422,7 @@ func mapAt(data any, segments []string, fn func(any) any) {
 		}
 	case []any:
 		for i := range v {
-			if head == "*" || PHPString(i) == head {
+			if head == "*" || phpString(i) == head {
 				visit(func() any { return v[i] }, func(x any) { v[i] = x })
 			}
 		}

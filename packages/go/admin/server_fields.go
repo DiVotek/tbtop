@@ -23,7 +23,7 @@ func deps(body map[string]any, field Field) map[string]string {
 }
 
 func selectOptions(c *endpointCtx) (any, error) {
-	field, ok := c.res.s.FindQueryableSelect(c.arg(0))
+	field, ok := c.res.s.findQueryableSelect(c.arg(0))
 	if !ok {
 		return nil, notFound(fmt.Sprintf("Select field %q with query() is not defined on this page.", c.arg(0)))
 	}
@@ -71,7 +71,7 @@ func respondOptions(ctx *Ctx, field *SelectField, body map[string]any) (any, err
 	}
 	out := []any{}
 	for _, choice := range choices {
-		out = append(out, optionWire(choice, PHPString(choice.Value)))
+		out = append(out, optionWire(choice, phpString(choice.Value)))
 	}
 
 	return map[string]any{"options": out}, nil
@@ -101,7 +101,7 @@ func optionWire(choice Choice, value string) map[string]any {
 // resolveOne is a keyed lookup only: a capped search result must not lend a neighbour's label.
 func resolveOne(ctx *Ctx, field *SelectField, choices []Choice, value string) (map[string]any, error) {
 	for _, choice := range choices {
-		if PHPString(choice.Value) == value {
+		if phpString(choice.Value) == value {
 			return optionWire(choice, value), nil
 		}
 	}
@@ -131,7 +131,7 @@ func (c *endpointCtx) miniForm(fields []Field) (map[string]any, error) {
 }
 
 func selectCreate(c *endpointCtx) (any, error) {
-	field, ok := c.res.s.FindCreatableSelect(c.arg(0))
+	field, ok := c.res.s.findCreatableSelect(c.arg(0))
 	if !ok || field.CreateClosure() == nil {
 		return nil, notFound(fmt.Sprintf("Select field %q with creatable() is not defined on this page.", c.arg(0)))
 	}
@@ -144,11 +144,11 @@ func selectCreate(c *endpointCtx) (any, error) {
 		return nil, err
 	}
 
-	return optionWire(choice, PHPString(choice.Value)), nil
+	return optionWire(choice, phpString(choice.Value)), nil
 }
 
 func relationSearch(c *endpointCtx) (any, error) {
-	field, ok := c.res.s.FindRelation(c.arg(0))
+	field, ok := c.res.s.findRelation(c.arg(0))
 	if !ok || field.QueryClosure() == nil {
 		return nil, notFound(fmt.Sprintf("Relation field %q with query() is not defined on this page.", c.arg(0)))
 	}
@@ -166,7 +166,7 @@ func (c *endpointCtx) relationOptions(field *RelationField, body map[string]any)
 	key, label := driver.KeyName(), field.LabelColumn()
 	window := Window{Select: []Target{{Field: label}}}
 	if raw, ok := body["value"]; ok {
-		scoped, err := driver.Where(base, Clause{Target: Target{Field: key}, Op: "=", Value: PHPString(raw)})
+		scoped, err := driver.Where(base, Clause{Target: Target{Field: key}, Op: "=", Value: phpString(raw)})
 		if err != nil {
 			return nil, err
 		}
@@ -201,11 +201,11 @@ func (c *endpointCtx) relationOptions(field *RelationField, body map[string]any)
 }
 
 func (c *endpointCtx) relationOption(row Row, key, label string) map[string]any {
-	return map[string]any{"value": PHPString(row[key]), "label": PHPString(pickTranslation(c.ctx(), row[label]))}
+	return map[string]any{"value": phpString(row[key]), "label": phpString(pickTranslation(c.ctx(), row[label]))}
 }
 
 func relationCreate(c *endpointCtx) (any, error) {
-	field, ok := c.res.s.FindRelation(c.arg(0))
+	field, ok := c.res.s.findRelation(c.arg(0))
 	if !ok || field.CreateClosure() == nil {
 		return nil, notFound(fmt.Sprintf("Relation field %q with creatable() is not defined on this page.", c.arg(0)))
 	}
@@ -226,7 +226,7 @@ func relationCreate(c *endpointCtx) (any, error) {
 }
 
 func daterangeRanges(c *endpointCtx) (any, error) {
-	field, ok := c.res.s.FindDaterange(c.arg(0))
+	field, ok := c.res.s.findDaterange(c.arg(0))
 	if !ok {
 		return nil, notFound(fmt.Sprintf("Daterange field %q with disabledRanges() is not defined on this page.", c.arg(0)))
 	}
@@ -239,7 +239,7 @@ func daterangeRanges(c *endpointCtx) (any, error) {
 }
 
 func liveRegion(c *endpointCtx) (any, error) {
-	region, ok := c.res.s.FindLiveRegion(c.arg(0))
+	region, ok := c.res.s.findLiveRegion(c.arg(0))
 	if !ok {
 		return nil, notFound(fmt.Sprintf("Live region %q is not defined on this page.", c.arg(0)))
 	}

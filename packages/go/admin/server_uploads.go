@@ -89,7 +89,7 @@ func disk(name string) (d *storage.Disk, err error) {
 }
 
 func (c *endpointCtx) uploadField() (*UploadField, uploadConfig, error) {
-	field, ok := c.res.s.FindUpload(c.arg(0))
+	field, ok := c.res.s.findUpload(c.arg(0))
 	if !ok {
 		return nil, uploadConfig{}, notFound(fmt.Sprintf("Upload field %q is not defined on this page.", c.arg(0)))
 	}
@@ -143,8 +143,8 @@ func (c *endpointCtx) storeUpload(file io.Reader, name, claimed string, size int
 	if int64(len(data)) > cfg.maxSize {
 		return StoredFile{}, unprocessable(ctx.Trans("media.errors.file_too_large"))
 	}
-	mime := SniffMime(data, claimed)
-	if !AllowsMime(mime, cfg.accept) {
+	mime := sniffMime(data, claimed)
+	if !allowsMime(mime, cfg.accept) {
 		return StoredFile{}, unprocessable(fmt.Sprintf("File type %s is not allowed.", mime))
 	}
 	if mime == "image/svg+xml" {
@@ -229,7 +229,7 @@ func viewUpload(c *endpointCtx) (any, error) {
 	}
 
 	return web.Attachment(path.Base(stored), bytes.NewReader(data)).
-		WithHeader("Content-Type", SniffMime(data, "")).
+		WithHeader("Content-Type", sniffMime(data, "")).
 		WithHeader("Content-Disposition", "inline").
 		WithHeader("X-Content-Type-Options", "nosniff"), nil
 }

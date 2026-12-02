@@ -137,7 +137,7 @@ func postForm(s *admin.S) *admin.FormBuilder {
 			Multiple().Rules("in:read,write,delete").
 			Creatable([]admin.Field{s.Text("name").Label("Permission name").Required()},
 				func(_ *admin.Ctx, v map[string]any) (admin.Choice, error) {
-					return admin.Opt(v["name"], admin.PHPString(v["name"])), nil
+					return admin.Opt(v["name"], admin.ToString(v["name"])), nil
 				}),
 		s.Select("car_id").Searchable().Options([]admin.Choice{
 			{Value: 12, Label: "Toyota Camry", Display: &admin.ChoiceDisplay{
@@ -219,7 +219,7 @@ func postsTable(s *admin.S) *admin.TableBuilder {
 			Rules("required|numeric|min:0").OnSave(noSave),
 		admin.Col("rank").Number().Prefix("#").Label("Rank"),
 		admin.Col("view").Label("View").Link(func(row admin.Row) string {
-			return "/admin/posts/" + admin.PHPString(row["id"])
+			return "/admin/posts/" + admin.ToString(row["id"])
 		}, true, "external-link"),
 		admin.Col("car").Label("Авто").Group(admin.Col("car_name").Emphasized(), admin.Col("car_plate").Muted()),
 	).

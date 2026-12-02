@@ -47,10 +47,10 @@ func DatabaseHostRules() map[string]HostRule {
 				}
 				present := map[string]bool{}
 				for _, v := range stored {
-					present[PHPString(v)] = true
+					present[phpString(v)] = true
 				}
 				for _, v := range values {
-					if !present[PHPString(v)] {
+					if !present[phpString(v)] {
 						return false, "", nil
 					}
 				}

@@ -12,7 +12,7 @@ import (
 
 func itoa(i int) string { return strconv.Itoa(i) }
 
-func text(v any) string { return admin.PHPString(v) }
+func text(v any) string { return admin.ToString(v) }
 
 func show(v any) string {
 	raw, err := json.Marshal(v)

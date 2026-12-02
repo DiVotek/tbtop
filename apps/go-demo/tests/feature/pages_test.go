@@ -24,7 +24,7 @@ func TestEveryDemoPageRenders(t *testing.T) {
 
 func TestThePostDocumentsPageRendersForAPost(t *testing.T) {
 	client := signedIn(t)
-	client.Get("/admin/posts/" + itoa(firstPostID(t, client, true)) + "/documents").AssertOK().AssertProp("title", "Post documents")
+	client.Get("/admin/posts/"+itoa(firstPostID(t, client, true))+"/documents").AssertOK().AssertProp("title", "Post documents")
 	client.Get("/admin/posts/999999/documents").AssertNotFound()
 }
 

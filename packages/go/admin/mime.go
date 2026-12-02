@@ -29,10 +29,10 @@ var (
 	htmlLike = regexp.MustCompile(`^<!doctype html|^<html|<script|<body|<iframe`)
 )
 
-// SniffMime is the type the content says it is: known binaries by signature, markup
+// sniffMime is the type the content says it is: known binaries by signature, markup
 // by its text; only a text-like claim on text-like content is kept, anything else
 // is application/octet-stream.
-func SniffMime(data []byte, claimed string) string {
+func sniffMime(data []byte, claimed string) string {
 	for _, s := range signatures {
 		if bytes.HasPrefix(data, s.sig) {
 			return s.mime
@@ -114,9 +114,9 @@ func looksLikeText(head []byte) bool {
 	return true
 }
 
-// AllowsMime refuses active markup (SVG aside, which is sanitized), then matches
+// allowsMime refuses active markup (SVG aside, which is sanitized), then matches
 // the accept globs; no accept list allows everything else.
-func AllowsMime(mime string, accept []string) bool {
+func allowsMime(mime string, accept []string) bool {
 	if isMarkup(mime) && baseType(mime) != "image/svg+xml" {
 		return false
 	}

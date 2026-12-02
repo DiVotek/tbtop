@@ -26,8 +26,8 @@ func dataChild(value any, segment string) (any, bool) {
 	return nil, false
 }
 
-// DataHas is Arr::has over a dot path.
-func DataHas(data any, key string) bool {
+// dataHas is Arr::has over a dot path.
+func dataHas(data any, key string) bool {
 	current := data
 	for _, segment := range strings.Split(key, ".") {
 		next, ok := dataChild(current, segment)
@@ -95,8 +95,8 @@ func finishLists(value any, like any) any {
 	return m
 }
 
-// ExpandKey turns "sections.*.heading" into the concrete keys present in the data.
-func ExpandKey(data any, key string) []string {
+// expandKey turns "sections.*.heading" into the concrete keys present in the data.
+func expandKey(data any, key string) []string {
 	star := strings.Index(key, "*")
 	if star == -1 {
 		return []string{key}
@@ -130,7 +130,7 @@ func ExpandKey(data any, key string) []string {
 	}
 	out := []string{}
 	for _, k := range keys {
-		out = append(out, ExpandKey(data, prefix+k+tail)...)
+		out = append(out, expandKey(data, prefix+k+tail)...)
 	}
 
 	return out

@@ -320,7 +320,7 @@ func (f *FieldBase[F]) NotIn(values ...any) F { return f.Rules("not_in:" + joinV
 func joinValues(values []any) string {
 	parts := make([]string, len(values))
 	for i, value := range values {
-		parts[i] = PHPString(value)
+		parts[i] = phpString(value)
 	}
 
 	return strings.Join(parts, ",")
@@ -406,7 +406,7 @@ func (n *NumericRules[F]) Integer() F { return n.m.add("integer") }
 // Numeric requires a number.
 func (n *NumericRules[F]) Numeric() F { return n.m.add("numeric") }
 
-func num(v float64) string { return PHPString(v) }
+func num(v float64) string { return phpString(v) }
 
 // DatabaseRules is table-backed validation; server-only.
 type DatabaseRules[F any] struct{ m mixin[F] }
@@ -426,7 +426,7 @@ func (d *DatabaseRules[F]) Ignore(id any, idColumn ...string) F {
 	rules := d.m.c.rules
 	for i := len(rules) - 1; i >= 0; i-- {
 		if strings.HasPrefix(rules[i], "unique:") {
-			rules[i] += "," + PHPString(id) + "," + orDefault(idColumn, "id")
+			rules[i] += "," + phpString(id) + "," + orDefault(idColumn, "id")
 			return d.m.self
 		}
 	}

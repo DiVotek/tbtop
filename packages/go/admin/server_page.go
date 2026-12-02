@@ -320,7 +320,7 @@ func serverAction(tree any) string {
 	case map[string]any:
 		if v["kind"] == "action" {
 			if spec, ok := bag(v["options"])["spec"].(map[string]any); ok && spec["type"] == "server" {
-				return PHPString(v["name"])
+				return phpString(v["name"])
 			}
 		}
 		for _, child := range v {

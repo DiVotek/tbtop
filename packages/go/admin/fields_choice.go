@@ -202,7 +202,7 @@ func scalarText(value any) (string, bool) {
 	case string:
 		return v, true
 	case int, int64, int32, float64, float32, uint, uint64:
-		return PHPString(v), true
+		return phpString(v), true
 	}
 
 	return "", false

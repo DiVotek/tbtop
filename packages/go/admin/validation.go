@@ -47,8 +47,8 @@ func Validate(ctx *Ctx, data map[string]any, rules map[string][]string, opts Val
 	validated := map[string]any{}
 	for _, pattern := range patterns {
 		list := rules[pattern]
-		for _, key := range ExpandKey(data, pattern) {
-			present := DataHas(data, key)
+		for _, key := range expandKey(data, pattern) {
+			present := dataHas(data, key)
 			if !present && contains(list, "sometimes") {
 				continue
 			}
@@ -93,7 +93,7 @@ var implicitRules = map[string]bool{
 
 func checkKey(ctx *Ctx, data any, t target, opts ValidateOptions) ([]string, error) {
 	value := DataGet(data, t.key)
-	present := DataHas(data, t.key)
+	present := dataHas(data, t.key)
 	skipOptional := !present || (contains(t.list, "nullable") && value == nil)
 	kind := sizeKind(t.list, value)
 	bail := contains(t.list, "bail")
@@ -143,7 +143,7 @@ func passes(ctx *Ctx, in ruleInput, t target, opts ValidateOptions) (bool, strin
 	case "confirmed":
 		other := in.key + "_confirmation"
 
-		return DataHas(in.data, other) && looseEqual(DataGet(in.data, other), in.value), "", nil
+		return dataHas(in.data, other) && looseEqual(DataGet(in.data, other), in.value), "", nil
 	case "distinct":
 		if strings.Contains(t.pattern, "*") {
 			return distinctAmongSiblings(in, t), "", nil
@@ -190,7 +190,7 @@ func distinctAmongSiblings(in ruleInput, t target) bool {
 		return s
 	}
 	own := norm(in.value)
-	for _, key := range ExpandKey(in.data, t.pattern) {
+	for _, key := range expandKey(in.data, t.pattern) {
 		if key != t.key && norm(DataGet(in.data, key)) == own {
 			return false
 		}
@@ -331,7 +331,7 @@ func displayValue(value any) string {
 		return "empty"
 	}
 
-	return PHPString(value)
+	return phpString(value)
 }
 
 var placeholder = regexp.MustCompile(`:([a-z]+)`)
@@ -371,7 +371,7 @@ func text(v any) string {
 	case string:
 		return x
 	case float64, int, int64, json.Number:
-		return PHPString(x)
+		return phpString(x)
 	}
 
 	return ""
@@ -396,7 +396,7 @@ func matchesAny(value any, params []string) bool {
 		return contains(params, "null")
 	}
 
-	return contains(params, PHPString(value))
+	return contains(params, phpString(value))
 }
 
 func sizeOf(in ruleInput) float64 {
@@ -412,7 +412,7 @@ func sizeOf(in ruleInput) float64 {
 		return float64(len(v))
 	}
 
-	return float64(utf8.RuneCountInString(PHPString(in.value)))
+	return float64(utf8.RuneCountInString(phpString(in.value)))
 }
 
 func param(in ruleInput, i int) float64 {
@@ -528,7 +528,7 @@ func init() {
 			}
 			seen := map[string]bool{}
 			for _, item := range list {
-				key := PHPString(item)
+				key := phpString(item)
 				if seen[key] {
 					return false
 				}
@@ -568,7 +568,7 @@ func init() {
 		},
 		"not_in":   func(in ruleInput) bool { return !matchesAny(in.value, in.params) },
 		"numeric":  func(in ruleInput) bool { return isNumeric(in.value) },
-		"present":  func(in ruleInput) bool { return DataHas(in.data, in.key) },
+		"present":  func(in ruleInput) bool { return dataHas(in.data, in.key) },
 		"required": func(in ruleInput) bool { return filled(in.value) },
 		"required_if": requiredWhen(func(in ruleInput) bool {
 			return len(in.params) > 0 && matchesAny(others(in)[0], in.params[1:])

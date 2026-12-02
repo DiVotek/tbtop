@@ -1,7 +1,6 @@
 package panel
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/DiVotek/tbtop/packages/go/admin"
@@ -43,7 +42,7 @@ func postEditPage() *admin.Page {
 			if err != nil {
 				return nil, err
 			}
-			record, err := asRecord(post)
+			record, err := admin.RecordOf(post)
 			if err != nil {
 				return nil, err
 			}
@@ -137,15 +136,4 @@ func orZero(v any) any {
 	return v
 }
 
-func editURL(id any) string { return "/admin/posts/" + admin.PHPString(id) + "/edit" }
-
-// asRecord is a model as the form's record: its JSON shape.
-func asRecord(v any) (map[string]any, error) {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]any{}
-
-	return out, json.Unmarshal(raw, &out)
-}
+func editURL(id any) string { return "/admin/posts/" + admin.ToString(id) + "/edit" }

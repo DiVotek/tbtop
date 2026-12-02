@@ -30,10 +30,10 @@ func tableExport(c *endpointCtx) (any, error) {
 	ctx := c.ctx()
 	table, okTable := c.res.s.ReachableTable(ctx, c.arg(0))
 	action, okAction := c.res.s.ReachableAction(ctx, c.arg(1))
-	if !okTable || !okAction || action.Spec()["type"] != "custom" || action.Spec()["handler"] != ExportHandler || !table.HasHeaderOrBulkAction(ctx, action.Name()) {
+	if !okTable || !okAction || action.specMap()["type"] != "custom" || action.specMap()["handler"] != ExportHandler || !table.HasHeaderOrBulkAction(ctx, action.Name()) {
 		return nil, notFound("Export not found on this table.")
 	}
-	params := bag(action.Spec()["params"])
+	params := bag(action.specMap()["params"])
 	formats, _ := params["formats"].([]string)
 	maxRows := toInt(params["maxRows"])
 	query := c.queryParams(c.r.URL.Query())
@@ -228,7 +228,7 @@ func exportCell(ctx *Ctx, col *Column, value any) any {
 	if b, ok := value.(bool); col.KindName() == "boolean" || ok {
 		truthy := b
 		if !ok {
-			truthy = slices.Contains([]string{"1", "true", "on", "yes"}, strings.ToLower(PHPString(value))) || value == 1.0 || value == int64(1)
+			truthy = slices.Contains([]string{"1", "true", "on", "yes"}, strings.ToLower(phpString(value))) || value == 1.0 || value == int64(1)
 		}
 		if truthy {
 			return ctx.Trans("export.yes")
@@ -237,7 +237,7 @@ func exportCell(ctx *Ctx, col *Column, value any) any {
 		return ctx.Trans("export.no")
 	}
 	if s, ok := value.(string); ok || isNumber(value) {
-		key := PHPString(value)
+		key := phpString(value)
 		if col.KindName() == "badge" {
 			if labels, ok := bag(col.KindMeta()["badge"])["labels"].(map[string]any); ok {
 				if label, ok := labels[key].(string); ok {
@@ -247,7 +247,7 @@ func exportCell(ctx *Ctx, col *Column, value any) any {
 		}
 		for _, raw := range col.editOptions {
 			option := bag(raw)
-			if PHPString(option["value"]) == key {
+			if phpString(option["value"]) == key {
 				if label, ok := option["label"].(string); ok {
 					return label
 				}
@@ -266,7 +266,7 @@ func exportCell(ctx *Ctx, col *Column, value any) any {
 			case bool:
 				parts[i] = map[bool]string{true: "1", false: "0"}[x]
 			default:
-				parts[i] = PHPString(x)
+				parts[i] = phpString(x)
 			}
 		}
 
@@ -276,7 +276,7 @@ func exportCell(ctx *Ctx, col *Column, value any) any {
 		return t.UTC().Format(time.RFC3339)
 	}
 
-	return PHPString(value)
+	return phpString(value)
 }
 
 func isNumber(v any) bool {
@@ -313,7 +313,7 @@ func writeCSV(w io.Writer, headers []any, rows rowSource) error {
 func csvLine(cells []any) string {
 	out := make([]string, len(cells))
 	for i, cell := range cells {
-		text := PHPString(cell)
+		text := phpString(cell)
 		if _, isString := cell.(string); isString && text != "" && strings.ContainsRune("=+-@\t\r", rune(text[0])) {
 			text = "'" + text
 		}
@@ -381,9 +381,9 @@ func rowXML(cells []any, style string) string {
 	b.WriteString("<row>")
 	for _, cell := range cells {
 		if isNumber(cell) {
-			fmt.Fprintf(&b, "<c%s><v>%s</v></c>", style, PHPString(cell))
+			fmt.Fprintf(&b, "<c%s><v>%s</v></c>", style, phpString(cell))
 		} else {
-			fmt.Fprintf(&b, `<c%s t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>`, style, xmlText(PHPString(cell)))
+			fmt.Fprintf(&b, `<c%s t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>`, style, xmlText(phpString(cell)))
 		}
 	}
 	b.WriteString("</row>")

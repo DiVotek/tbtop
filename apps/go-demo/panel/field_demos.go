@@ -11,7 +11,7 @@ import (
 
 func formValue(ctx *admin.ActionCtx, key string) string {
 	if v := ctx.Form[key]; v != nil && v != "" {
-		return admin.PHPString(v)
+		return admin.ToString(v)
 	}
 
 	return "—"

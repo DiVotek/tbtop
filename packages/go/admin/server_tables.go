@@ -159,7 +159,7 @@ func reorder(c *endpointCtx) (any, error) {
 	for _, id := range list {
 		if isKeyValue(id) {
 			ids = append(ids, id)
-			seen[PHPString(id)] = true
+			seen[phpString(id)] = true
 		}
 	}
 	st := c.step(table, nil)

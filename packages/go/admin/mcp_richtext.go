@@ -56,7 +56,7 @@ func assertRichtextDocument(key string, value any) error {
 }
 
 func assertRichtextNode(key string, node map[string]any, at string, needs []string) error {
-	kind := PHPString(node["type"])
+	kind := phpString(node["type"])
 	for _, need := range needs {
 		value, ok := node[need]
 		if _, isList := value.([]any); !ok || (need == "children" && !isList) {
@@ -65,7 +65,7 @@ func assertRichtextNode(key string, node map[string]any, at string, needs []stri
 	}
 	children, _ := node["children"].([]any)
 	for i, raw := range children {
-		path := at + ".children[" + PHPString(i) + "]"
+		path := at + ".children[" + phpString(i) + "]"
 		child, _ := raw.(map[string]any)
 		childType, ok := child["type"].(string)
 		if !ok {

@@ -15,8 +15,8 @@ func TestAClaimedTypeNeedsItsSignature(t *testing.T) {
 		{"plain", "", "application/octet-stream"},
 	}
 	for _, c := range cases {
-		if got := SniffMime([]byte(c.data), c.claimed); got != c.want {
-			t.Errorf("SniffMime(%q, %q) = %q, want %q", c.data, c.claimed, got, c.want)
+		if got := sniffMime([]byte(c.data), c.claimed); got != c.want {
+			t.Errorf("sniffMime(%q, %q) = %q, want %q", c.data, c.claimed, got, c.want)
 		}
 	}
 }

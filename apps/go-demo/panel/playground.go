@@ -20,7 +20,7 @@ func joined(v any) string {
 	list, _ := v.([]any)
 	parts := []string{}
 	for _, item := range list {
-		parts = append(parts, admin.PHPString(item))
+		parts = append(parts, admin.ToString(item))
 	}
 
 	return strings.Join(parts, ", ")
@@ -49,7 +49,7 @@ func newFieldsPage() *admin.Page {
 					f := ctx.Form
 
 					return admin.NewEffects().Notify(fmt.Sprintf("channels=[%s] plan=%s tags=[%s] volume=%s",
-						joined(f["channels"]), admin.PHPString(f["plan"]), joined(f["tags"]), admin.PHPString(f["volume"]))), nil
+						joined(f["channels"]), admin.ToString(f["plan"]), joined(f["tags"]), admin.ToString(f["volume"]))), nil
 				}),
 			), nil
 		},
@@ -64,7 +64,7 @@ func playgroundPage() *admin.Page {
 		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
 			notify := func(format, key string) admin.ActionHandler {
 				return func(ctx *admin.ActionCtx) (admin.Outcome, error) {
-					return admin.NewEffects().Notify(fmt.Sprintf(format, admin.PHPString(ctx.Form[key]))), nil
+					return admin.NewEffects().Notify(fmt.Sprintf(format, admin.ToString(ctx.Form[key]))), nil
 				}
 			}
 
@@ -79,7 +79,7 @@ func playgroundPage() *admin.Page {
 						Rules("in:admin,editor,viewer").
 						Creatable([]admin.Field{s.Text("label").Label("Role name").Required()},
 							func(_ *admin.Ctx, v map[string]any) (admin.Choice, error) {
-								label := admin.PHPString(v["label"])
+								label := admin.ToString(v["label"])
 
 								return admin.Choice{Value: strings.ToLower(label), Label: label}, nil
 							}),

@@ -290,7 +290,7 @@ func scalarString(value any) (string, bool) {
 	case string:
 		return v, true
 	case float64, int, int64, bool:
-		return PHPString(v), true
+		return phpString(v), true
 	}
 
 	return "", false

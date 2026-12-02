@@ -16,7 +16,7 @@ func postsPage() *admin.Page {
 			BadgeFn: func(ctx *admin.Ctx) (string, error) {
 				count, err := db.Table("posts").WhereNull("deleted_at").Count(ctx)
 
-				return admin.PHPString(count), err
+				return admin.ToString(count), err
 			}},
 		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
 			return s.SoftDeletes(postsTable(s), softDeletes), nil
@@ -46,7 +46,7 @@ func postsTable(s *admin.S) *admin.TableBuilder {
 		).
 		DefaultSort("published_at", "desc").
 		Selects("id").
-		RecordURL(func(row admin.Row) string { return "/admin/posts/" + admin.PHPString(row["id"]) + "/edit" }).
+		RecordURL(func(row admin.Row) string { return "/admin/posts/" + admin.ToString(row["id"]) + "/edit" }).
 		HeaderActions(
 			s.Action("createPost").Label("New post").Icon("plus").URL("/admin/posts/new"),
 			s.ExportAction(admin.ExportOpts{Filename: "posts"}),

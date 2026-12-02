@@ -26,12 +26,12 @@ func (c *endpointCtx) describeSurface(withValues bool) (map[string]any, error) {
 		if !ok {
 			continue
 		}
-		if action.Spec()["type"] == "custom" {
+		if action.specMap()["type"] == "custom" {
 			excluded = append(excluded, map[string]any{"id": id, "reason": "client-only custom action: it runs in the browser"})
 
 			continue
 		}
-		if action.Handler() == nil {
+		if action.handlerFn() == nil {
 			continue
 		}
 		form := c.enclosingForm(name)
@@ -125,7 +125,7 @@ func (c *endpointCtx) executable(name string) (*ActionBuilder, *FormBuilder, err
 	refused := agentErr("%q is not executable here. Call search() for this page.", id)
 	if c.res.s.Actions()[name] != nil {
 		action, ok := c.exposedAction(name)
-		if !ok || action.Handler() == nil || action.Spec()["type"] == "custom" {
+		if !ok || action.handlerFn() == nil || action.specMap()["type"] == "custom" {
 			return nil, nil, refused
 		}
 		form := c.enclosingForm(name)
@@ -244,7 +244,7 @@ func (c *endpointCtx) describeForm(form *FormBuilder, withValues bool) (map[stri
 		shown := map[string]bool{}
 		for _, f := range described {
 			if f["kind"] != "password" {
-				shown[PHPString(f["name"])] = true
+				shown[phpString(f["name"])] = true
 			}
 		}
 		values := map[string]any{}
@@ -435,7 +435,7 @@ func optionsOf(field Field, options map[string]any) any {
 		out := []any{}
 		for _, o := range list {
 			option := bag(o)
-			out = append(out, map[string]any{"value": option["value"], "label": PHPString(option["label"])})
+			out = append(out, map[string]any{"value": option["value"], "label": phpString(option["label"])})
 		}
 
 		return out
@@ -523,7 +523,7 @@ func canonicalJSON(value any) string {
 	walk = func(v any) any {
 		switch t := v.(type) {
 		case float64, int, int64:
-			return PHPString(t)
+			return phpString(t)
 		case []any:
 			out := make([]any, len(t))
 			for i, e := range t {

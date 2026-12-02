@@ -38,7 +38,7 @@ func validationRulesPage() *admin.Page {
 					f := ctx.Form
 
 					return admin.NewEffects().Notify(fmt.Sprintf("Valid! username=%s slug=%s age=%s code=%s",
-						admin.PHPString(f["username"]), admin.PHPString(f["slug"]), admin.PHPString(f["age"]), admin.PHPString(f["code"]))), nil
+						admin.ToString(f["username"]), admin.ToString(f["slug"]), admin.ToString(f["age"]), admin.ToString(f["code"]))), nil
 				}),
 			), nil
 		},
@@ -89,7 +89,7 @@ func settingsPage() *admin.Page {
 			if err != nil {
 				return nil, err
 			}
-			record, err := asRecord(settings)
+			record, err := admin.RecordOf(settings)
 			if err != nil {
 				return nil, err
 			}

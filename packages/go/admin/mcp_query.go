@@ -118,8 +118,8 @@ func (c *endpointCtx) checkTableArgs(table *TableBuilder, args map[string]any) (
 		out[k] = v
 	}
 	sortable, _ := described["sortable"].([]string)
-	if isSent(args["sort"]) && !slices.Contains(sortable, PHPString(args["sort"])) {
-		return nil, agentErr("Unknown sort %q for table %q.", PHPString(args["sort"]), table.Name())
+	if isSent(args["sort"]) && !slices.Contains(sortable, phpString(args["sort"])) {
+		return nil, agentErr("Unknown sort %q for table %q.", phpString(args["sort"]), table.Name())
 	}
 	if dir := args["dir"]; isSent(dir) && dir != "asc" && dir != "desc" {
 		return nil, agentErr(`dir must be "asc" or "desc".`)
@@ -180,7 +180,7 @@ func checkPerPage(table *TableBuilder, perPage any) error {
 		list[i] = fmt.Sprint(a)
 	}
 
-	return agentErr("perPage %s is not one of %s.", PHPString(perPage), strings.Join(list, ", "))
+	return agentErr("perPage %s is not one of %s.", phpString(perPage), strings.Join(list, ", "))
 }
 
 var rowArgs = []string{"pageNumber", "perPage", "columnSearch", "filters", "tab", "sort", "dir"}
@@ -211,18 +211,18 @@ func (c *endpointCtx) optionsLookup(args map[string]any) (any, error) {
 	search, _ := scalarString(args["search"])
 	deps := bag(args["deps"])
 	if given("executable") {
-		field, what, err := c.lookupField(PHPString(args["executable"]), PHPString(args["field"]))
+		field, what, err := c.lookupField(phpString(args["executable"]), phpString(args["field"]))
 		if err != nil {
 			return nil, err
 		}
 
 		return c.serveOptions(field, what, search, deps)
 	}
-	table, ok := c.res.s.ReachableTable(c.ctx(), PHPString(args["table"]))
+	table, ok := c.res.s.ReachableTable(c.ctx(), phpString(args["table"]))
 	if !ok {
-		return nil, agentErr("Table %q is not on this page.", PHPString(args["table"]))
+		return nil, agentErr("Table %q is not on this page.", phpString(args["table"]))
 	}
-	name := PHPString(args["filter"])
+	name := phpString(args["filter"])
 	for _, f := range table.FilterFields() {
 		if f.FieldName() == name {
 			return c.serveOptions(f, fmt.Sprintf("Filter %q", name), search, deps)

@@ -128,7 +128,7 @@ func (a *ActionBuilder) Color(color string) *ActionBuilder { return a.opt("color
 
 // Badge is a count after the label, optionally tinted.
 func (a *ActionBuilder) Badge(count any, color ...string) *ActionBuilder {
-	a.opts["badge"] = PHPString(count)
+	a.opts["badge"] = phpString(count)
 	if len(color) > 0 {
 		a.opts["badgeColor"] = color[0]
 	}
@@ -295,11 +295,11 @@ func (a *ActionBuilder) included(ctx *Ctx) bool {
 // MCPEnabled is false when MCP(false) hid the action from the panel's MCP server.
 func (a *ActionBuilder) MCPEnabled() bool { return a.mcp }
 
-// Spec is the action's spec type: visit, submit, server, modal, custom.
-func (a *ActionBuilder) Spec() map[string]any { return a.spec }
+// specMap is the action's spec type: visit, submit, server, modal, custom.
+func (a *ActionBuilder) specMap() map[string]any { return a.spec }
 
-// Handler is the server handler, nil for other specs.
-func (a *ActionBuilder) Handler() ActionHandler { return a.handler }
+// handlerFn is the server handler, nil for other specs.
+func (a *ActionBuilder) handlerFn() ActionHandler { return a.handler }
 
 // QueryClosure is the modal data source, nil when unset.
 func (a *ActionBuilder) QueryClosure() ModalQuery { return a.queryFn }

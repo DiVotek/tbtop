@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 )
@@ -24,7 +25,7 @@ type ChoiceDisplay struct {
 func Opt(value any, label string) Choice { return Choice{Value: value, Label: label} }
 
 func (c Choice) wire() map[string]any {
-	out := map[string]any{"value": PHPString(c.Value), "label": c.Label}
+	out := map[string]any{"value": phpString(c.Value), "label": c.Label}
 	setIf(out, "description", c.Description)
 	if c.Disabled {
 		out["disabled"] = true
@@ -82,7 +83,7 @@ func EnumChoices(enum Enum) []Choice {
 func EnumBadges(enum Enum) Badges {
 	out := Badges{}
 	for _, c := range enum.Cases() {
-		out[PHPString(c.Value)] = Badge{Label: caseLabel(c), Color: c.Color}
+		out[phpString(c.Value)] = Badge{Label: caseLabel(c), Color: c.Color}
 	}
 
 	return out
@@ -90,14 +91,14 @@ func EnumBadges(enum Enum) Badges {
 
 func caseLabel(c EnumCase) string {
 	if c.Label == "" {
-		return PHPString(c.Value)
+		return phpString(c.Value)
 	}
 
 	return c.Label
 }
 
-// PHPString is PHP's (string) cast: true is "1", false is "", nil is "".
-func PHPString(value any) string {
+// phpString is PHP's (string) cast: true is "1", false is "", nil is "".
+func phpString(value any) string {
 	switch v := value.(type) {
 	case nil:
 		return ""
@@ -117,4 +118,19 @@ func PHPString(value any) string {
 	}
 
 	return fmt.Sprint(value)
+}
+
+// ToString is a form or row value as text, the way the wire compares values:
+// true is "1", false and nil are "", numbers print without a trailing ".0".
+func ToString(value any) string { return phpString(value) }
+
+// RecordOf is a struct (a model) as a form record: its JSON fields by their JSON names.
+func RecordOf(v any) (map[string]any, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+
+	return out, json.Unmarshal(raw, &out)
 }

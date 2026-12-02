@@ -161,7 +161,7 @@ func (p *Panel) mcpQuery(r *web.Request, args map[string]any) (any, error) {
 	if options, err := c.optionsLookup(args); options != nil || err != nil {
 		return options, err
 	}
-	name := PHPString(args["table"])
+	name := phpString(args["table"])
 	table, ok := c.res.s.ReachableTable(c.ctx(), name)
 	if !ok || table.QueryClosure() == nil {
 		return nil, agentErr("Table %q has no query on this page.", name)
@@ -185,7 +185,7 @@ func (p *Panel) mcpQuery(r *web.Request, args map[string]any) (any, error) {
 }
 
 func (p *Panel) mcpExecute(r *web.Request, args map[string]any) (any, error) {
-	id := PHPString(args["id"])
+	id := phpString(args["id"])
 	slug, name, _ := strings.Cut(id, ":")
 	c, err := p.mcpOpen(r, slug, args["params"])
 	if err != nil {

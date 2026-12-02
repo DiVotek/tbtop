@@ -40,7 +40,7 @@ func textParam(v any) string {
 	case string:
 		return strings.TrimSpace(x)
 	case float64, int:
-		return PHPString(x)
+		return phpString(x)
 	}
 
 	return ""
@@ -410,7 +410,7 @@ func filterClauses(field Field, value any) ([]Clause, error) {
 			return nil, nil
 		}
 
-		return []Clause{{Target: Target{Field: name}, Op: "contains", Value: PHPString(value)}}, nil
+		return []Clause{{Target: Target{Field: name}, Op: "contains", Value: phpString(value)}}, nil
 	case slices.Contains(equalityKinds, kind):
 		if list, ok := value.([]any); ok {
 			return inClause(list), nil
@@ -450,7 +450,7 @@ func toBoolean(v any) bool {
 		return b
 	}
 
-	return slices.Contains([]string{"1", "true", "yes"}, strings.ToLower(PHPString(v)))
+	return slices.Contains([]string{"1", "true", "yes"}, strings.ToLower(phpString(v)))
 }
 
 // projectRows is the rows as the client receives them: an allowlist of the key and
@@ -522,7 +522,7 @@ func attachResolved(target Row, key string, columns []*Column, row Row, pick fun
 				values[col.Name()] = v
 			}
 		case float64, int, int64, bool:
-			values[col.Name()] = PHPString(v)
+			values[col.Name()] = phpString(v)
 		}
 	}
 	if len(values) > 0 {

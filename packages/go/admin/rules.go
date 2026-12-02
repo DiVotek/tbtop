@@ -164,7 +164,7 @@ func ruleValue(value any) string {
 	case bool:
 		text = strconv.FormatBool(v)
 	default:
-		text = PHPString(v)
+		text = phpString(v)
 	}
 	if strings.Contains(text, ",") {
 		panic(fmt.Sprintf("admin: RequiredIf: value %q contains a comma, which a Laravel rule string cannot encode", text))
