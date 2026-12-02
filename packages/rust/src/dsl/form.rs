@@ -22,6 +22,7 @@ use super::layout::{
     TabsBuilder,
 };
 use super::node::{Embedded, IntoNode, Node};
+use super::rule_walker::{ContentLocales, attribute_entries_of, rule_entries_of};
 use super::rules::Rule;
 use super::table::TableBuilder;
 use super::walk::{self, Interactive};
@@ -390,14 +391,12 @@ impl FormBuilder {
         out
     }
 
-    /// Validation rules keyed by field path (repeater items as `name.*.field`).
+    /// Validation rules keyed by field path, as Laravel rule strings (see
+    /// [`Self::field_rule_entries`]).
     #[must_use]
-    pub fn collect_rules(&self) -> Map<String, Value> {
-        let mut out = Vec::new();
-        for field in self.all_fields() {
-            collect_field_rule_entries("", field, false, &mut out);
-        }
-        out.into_iter()
+    pub fn collect_rules(&self, locales: &ContentLocales) -> Map<String, Value> {
+        self.field_rule_entries(locales)
+            .into_iter()
             .map(|(path, rules)| {
                 let list = rules
                     .iter()
@@ -408,11 +407,19 @@ impl FormBuilder {
             .collect()
     }
 
-    /// Validation rules as `(field_path, rules)` pairs in document order, repeater rows as
-    /// `parent.*.child`. A rule-less field gets `nullable` so it stays in the validated data.
+    /// Validation rules as `(field_path, rules)` pairs in document order (see
+    /// [`rule_entries_of`]): repeater rows as `parent.*.child`, translatable fields per
+    /// locale, multiple values per element.
     #[must_use]
-    pub fn field_rule_entries(&self) -> Vec<(String, Vec<Rule>)> {
-        rule_entries_of(self.all_fields())
+    pub fn field_rule_entries(&self, locales: &ContentLocales) -> Vec<(String, Vec<Rule>)> {
+        rule_entries_of(self.all_fields(), locales)
+    }
+
+    /// Validator `:attribute` labels of this form's fields, keyed like its rules (see
+    /// [`attribute_entries_of`]).
+    #[must_use]
+    pub fn field_attributes(&self, locales: &ContentLocales) -> Vec<(String, String)> {
+        attribute_entries_of(self.all_fields(), locales)
     }
 
     /// Finds a field by name (including nested layout containers and repeater items).
@@ -430,42 +437,6 @@ impl FormBuilder {
     #[must_use]
     pub fn find_live_region(&self, name: &str) -> Option<&LiveRegion> {
         self.all_live_regions().into_iter().find(|r| r.name == name)
-    }
-}
-
-/// The `(field_path, rules)` entries of `fields` (see [`FormBuilder::field_rule_entries`]).
-pub fn rule_entries_of<'a>(
-    fields: impl IntoIterator<Item = &'a FieldBuilder>,
-) -> Vec<(String, Vec<Rule>)> {
-    let mut out = Vec::new();
-    for field in fields {
-        collect_field_rule_entries("", field, true, &mut out);
-    }
-    out
-}
-
-/// Walks a field (and repeater items); `baseline` gives rule-less fields `nullable`.
-fn collect_field_rule_entries(
-    prefix: &str,
-    field: &FieldBuilder,
-    baseline: bool,
-    out: &mut Vec<(String, Vec<Rule>)>,
-) {
-    let path = if prefix.is_empty() {
-        field.name().to_string()
-    } else {
-        format!("{prefix}.{}", field.name())
-    };
-    if !field.field_rules().is_empty() {
-        out.push((path.clone(), field.field_rules().to_vec()));
-    } else if baseline {
-        out.push((path.clone(), vec![Rule::Nullable]));
-    }
-    if field.kind() == "repeater" {
-        let item_prefix = format!("{path}.*");
-        for nested in &field.nested_fields {
-            collect_field_rule_entries(&item_prefix, nested, baseline, out);
-        }
     }
 }
 

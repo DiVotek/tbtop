@@ -2,6 +2,8 @@
 
 use tbtop_admin::prelude::*;
 
+use crate::models::Brand;
+
 pub struct BrandsIndexPage;
 
 #[async_trait]
@@ -28,7 +30,7 @@ impl Page for BrandsIndexPage {
 
     async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         Ok(s.stack((s
-            .table("brands")
+            .table_for::<Brand>()
             .columns([
                 Column::new("name").label("Name").kind("text").sortable(),
                 Column::new("slug").label("Slug").kind("text"),

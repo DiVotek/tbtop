@@ -53,6 +53,21 @@ async fn the_seeded_admin_opens_every_page(app: Application) {
         page.assert_inertia()
             .equals("tbtop.user.email", "admin@admin.com");
     }
+    // The posts nav item counts the seeded drafts in the database.
+    let dashboard = app.get("/admin").with_cookies_from(&session).await;
+    let page = dashboard.assert_inertia();
+    let posts = page
+        .prop("navigation")
+        .and_then(|items| items.as_array())
+        .and_then(|items| items.iter().find(|item| item["label"] == "Posts"))
+        .cloned()
+        .expect("posts nav item");
+    assert!(
+        posts["badge"]
+            .as_str()
+            .is_some_and(|n| n.parse::<u64>().is_ok_and(|n| n > 0))
+    );
+    assert_eq!(posts["badgeColor"], "warning");
     app.get("/admin/posts/999/edit")
         .with_cookies_from(&session)
         .await
@@ -73,6 +88,17 @@ async fn the_posts_table_reads_the_database(app: Application) {
     let rows = rows.as_array().expect("rows");
     assert!(!rows.is_empty());
     assert!(rows.iter().all(|row| row["status"] == "published"));
+    // The author column reads `users.name` through `Post::author`, and only that.
+    assert!(rows.iter().all(|row| row["author.name"] == "Admin"));
+    assert!(!table.text().contains("password"));
+
+    let sorted = app
+        .get("/admin/posts/tables/posts?sort=author.name&dir=desc&search=admin")
+        .with_cookies_from(&session)
+        .await;
+    sorted.assert_ok();
+    let total = sorted.json()["data"]["total"].as_u64().expect("total");
+    assert!(total > 0, "searching the author's name finds the posts");
 
     let users = app
         .get("/admin/posts/tables/users")

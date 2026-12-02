@@ -97,8 +97,12 @@ async fn narrow_form(
     else {
         return Ok(payload.form.clone());
     };
-    let rules = form.field_rule_entries();
-    let validator = page.admin().validator();
+    let locales = page.admin().content_locales();
+    let rules = form.field_rule_entries(&locales);
+    let validator = page
+        .admin()
+        .validator()
+        .attributes(form.field_attributes(&locales));
     if action.skip_validation {
         return Ok(validator.declared_only(&payload.form, &rules));
     }

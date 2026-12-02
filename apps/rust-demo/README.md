@@ -60,7 +60,7 @@ dependent-option, create-option and live-region endpoints.
 | `src/models/` | `User`, `Post`, `Brand`, `Country`, `City`, `Setting` (`#[model]`, `#[belongs_to]`, `#[has_many]`) |
 | `database/migrations/` | One file per change, as `apps/demo/database/migrations` |
 | `database/seeders/` | The admin user, posts, brands, countries → cities → people, the settings row |
-| `src/admin/mod.rs` | The panel: appearance, `SqlDriver` table sources, the `public` storage disk |
+| `src/admin/mod.rs` | The panel: appearance, one `SqlDriver` for every table (each page names its model with `s.table_for::<Post>()`), the `public` storage disk |
 | `src/admin/pages/` | The pages (below) |
 | `src/testing.rs` | The test application: `sqlite::memory:`, fast hashing, in-memory session and cache |
 | `src/client.tsx` | The client entry: `@tbtop/inertia-admin` from `packages/client/src` |

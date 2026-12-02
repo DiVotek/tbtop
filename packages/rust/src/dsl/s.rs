@@ -215,6 +215,17 @@ impl S {
         t
     }
 
+    /// A table over `#[model]` `M`: named after its table (`posts` for `Post`), reading
+    /// `M::META`'s table, key, connection and columns ([`TableSource::model`]). The model is
+    /// checked by the compiler, where `table("posts")` only fails at query time.
+    ///
+    /// [`TableSource::model`]: crate::server::TableSource::model
+    #[cfg(any(feature = "database", test))]
+    pub fn table_for<M: laravel::model::Model>(&self) -> TableBuilder {
+        self.table(M::META.table)
+            .source(crate::server::TableSource::model::<M>())
+    }
+
     /// An action gated with this request's context.
     pub fn action(&self, name: impl Into<String>) -> ActionBuilder {
         ActionBuilder::new(name).inherit_ctx(Some(&self.ctx))

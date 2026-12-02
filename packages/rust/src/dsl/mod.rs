@@ -10,8 +10,10 @@ pub mod effects;
 pub mod enums;
 pub mod fields;
 pub mod form;
+pub mod format;
 pub mod layout;
 pub mod node;
+pub mod rule_walker;
 pub mod rules;
 pub mod s;
 pub mod table;
@@ -21,8 +23,7 @@ pub mod widgets;
 pub use action::{ActionBuilder, ActionCtx, RowCtx, SelectionCtx, export_action};
 pub use blocks::{
     AlertBlock, BadgeSpec, DisplayImageBlock, DisplayKeyValueBlock, DisplayRichtextBlock,
-    DisplayValueBlock, HtmlBlock, IconMapSpec, MarkdownBlock, TextBlock, format_decimal,
-    format_php_date,
+    DisplayValueBlock, HtmlBlock, IconMapSpec, MarkdownBlock, TextBlock,
 };
 pub use callback::{Callback, CallbackData};
 pub use cond::{CmpOp, Cond, UnknownCmpOp};
@@ -39,18 +40,20 @@ pub use fields::{
     HasFiles, HasInputMode, HasMask, HasMultiple, HasNumericBounds, HasOptions, HasTranslatable,
     OptionDisplay, kind as field_kind,
 };
-pub use form::{FormBuilder, FormChild, FormSubmitCtx, IntoFormChildren, rule_entries_of};
+pub use form::{FormBuilder, FormChild, FormSubmitCtx, IntoFormChildren};
+pub use format::{format_php_date, kind_format, number_format};
 pub use layout::{
     CollapsibleBuilder, FlexBuilder, GridBuilder, RowBuilder, SectionBuilder, StackBuilder,
     TabPanel, TabsBuilder,
 };
 pub use node::{Breakpoints, ColumnsSpec, Icon, IconPosition, IntoNode, IntoNodes, Node};
+pub use rule_walker::{ContentLocales, attribute_entries_of, rule_entries_of};
 pub use rules::{
     IntoRuleStrings, IntoRules, Pattern, PatternError, Rule, RuleError, cond_to_required_rule,
     to_constraints,
 };
 pub use s::S;
-pub use table::{Column, InlineSaveCtx, Summary, SummaryKind, Tab, TableBuilder};
+pub use table::{BooleanDisplay, Column, InlineSaveCtx, Summary, SummaryKind, Tab, TableBuilder};
 pub use walk::PageRegistry;
 pub use widgets::{ChartBuilder, ListBuilder, ListItem, LiveRegion, Stat};
 

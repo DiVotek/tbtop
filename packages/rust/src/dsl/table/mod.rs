@@ -10,12 +10,16 @@ use super::enums::{FiltersLayout, SortDir};
 use super::fields::FieldBuilder;
 use super::node::{Embedded, IntoNode, Node, serialize_detached};
 use super::walk::Interactive;
+use crate::server::{QueryDriver, TableSource};
 
 mod column;
+mod related;
 mod summary;
 mod tab;
 
-pub use column::{Column, InlineSaveCtx, InlineSaveFn, RowFn};
+pub use column::{
+    BooleanDisplay, Column, FormatFn, InlineSaveCtx, InlineSaveFn, Row, RowFn, RowTextFn,
+};
 pub use summary::{Summary, SummaryCustomFn, SummaryKind};
 pub use tab::Tab;
 
@@ -33,7 +37,10 @@ pub struct TableBuilder {
     pub bulk_actions: Vec<ActionBuilder>,
     pub record_url_fn: Option<RowFn>,
     pub reorder_column: Option<String>,
-    pub table_source: Option<String>,
+    pub(crate) source: TableSource,
+    pub(crate) driver: Option<Arc<dyn QueryDriver>>,
+    pub(crate) groups_column: Option<String>,
+    pub(crate) uses: Vec<String>,
     opts: Map<String, Value>,
     pagination_per_page: u64,
     pagination_options: Vec<u64>,
@@ -48,6 +55,7 @@ impl std::fmt::Debug for TableBuilder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TableBuilder")
             .field("name", &self.name)
+            .field("source", &self.source)
             .field("columns", &self.columns)
             .field("filters", &self.filters)
             .field("tabs", &self.tabs)
@@ -59,8 +67,11 @@ impl std::fmt::Debug for TableBuilder {
 
 impl TableBuilder {
     pub fn new(name: impl Into<String>) -> Self {
+        let name = name.into();
         Self {
-            name: name.into(),
+            source: TableSource::named(name.clone()),
+            driver: None,
+            name,
             columns: Vec::new(),
             searchable_fields: Vec::new(),
             filters: Vec::new(),
@@ -70,7 +81,8 @@ impl TableBuilder {
             bulk_actions: Vec::new(),
             record_url_fn: None,
             reorder_column: None,
-            table_source: None,
+            groups_column: None,
+            uses: Vec::new(),
             opts: Map::new(),
             pagination_per_page: 25,
             pagination_options: vec![10, 25, 50, 100],
@@ -81,10 +93,38 @@ impl TableBuilder {
         }
     }
 
-    /// Names the backing table/collection passed to `QueryDriver` (defaults to the table's name).
-    pub fn source(mut self, source: impl Into<String>) -> Self {
-        self.table_source = Some(source.into());
+    /// The source the table's driver reads: a name (`"posts"`) or a [`TableSource`]
+    /// (defaults to the table's name).
+    pub fn source(mut self, source: impl Into<TableSource>) -> Self {
+        self.source = source.into();
         self
+    }
+
+    /// Limits the table's source to the rows matching `condition` (soft deletes:
+    /// `Post::deleted_at.is_null()`); see [`TableSource::scope`].
+    #[cfg(any(feature = "database", test))]
+    pub fn scope(mut self, condition: laravel::db::Condition) -> Self {
+        self.source = self.source.scope(condition);
+        self
+    }
+
+    /// Serves this table from `driver` instead of the panel's (`TabletopAdmin::driver`):
+    /// listing, counts, summaries, inline edits, reorder and export all go through it.
+    pub fn driver(mut self, driver: Arc<dyn QueryDriver>) -> Self {
+        self.driver = Some(driver);
+        self
+    }
+
+    /// The source the table's driver reads.
+    #[must_use]
+    pub fn table_source(&self) -> &TableSource {
+        &self.source
+    }
+
+    /// The table's own driver, when [`driver`](Self::driver) set one.
+    #[must_use]
+    pub fn own_driver(&self) -> Option<&Arc<dyn QueryDriver>> {
+        self.driver.as_ref()
     }
 
     pub fn columns(mut self, cols: impl IntoIterator<Item = Column>) -> Self {
@@ -202,8 +242,10 @@ impl TableBuilder {
     }
 
     pub fn groups(mut self, column: impl Into<String>, collapsible: bool, collapsed: bool) -> Self {
+        let column = column.into();
         let mut g = Map::new();
-        g.insert("column".into(), Value::String(column.into()));
+        g.insert("column".into(), Value::String(column.clone()));
+        self.groups_column = Some(column);
         g.insert("collapsible".into(), Value::Bool(collapsible));
         g.insert("collapsed".into(), Value::Bool(collapsed));
         self.opts.insert("groups".into(), Value::Object(g));
@@ -262,6 +304,92 @@ impl TableBuilder {
 
     pub fn default_per_page(&self) -> u64 {
         self.pagination_per_page
+    }
+
+    /// The columns the server lets through: not [`Column::hidden`], not gated out by
+    /// [`Column::visible`]. Only these reach the wire, the rows, search, export and edits.
+    pub fn visible_columns(&self) -> impl Iterator<Item = &Column> {
+        self.columns.iter().filter(|c| c.is_visible())
+    }
+
+    /// The visible columns that carry a value: group parents give way to their children.
+    pub fn value_columns(&self) -> impl Iterator<Item = &Column> {
+        self.visible_columns()
+            .flat_map(|c| match c.group_columns.is_empty() {
+                true => std::slice::from_ref(c).iter(),
+                false => c.group_columns.iter(),
+            })
+    }
+
+    /// The visible columns and their group children: where per-row tooltips and
+    /// descriptions live.
+    pub fn meta_columns(&self) -> impl Iterator<Item = &Column> {
+        self.visible_columns()
+            .flat_map(|c| std::iter::once(c).chain(c.group_columns.iter()))
+    }
+
+    /// Row fields the table's own closures read (`record_url`, custom summaries), so the
+    /// driver selects them; columns declare theirs with [`Column::uses`].
+    pub fn uses(mut self, fields: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.uses.extend(fields.into_iter().map(Into::into));
+        self
+    }
+
+    /// The row fields projecting this table reads: `key`, the visible value columns, the
+    /// group column and every declared [`uses`](Self::uses) field — what a driver selects.
+    #[must_use]
+    pub fn selected_fields(&self, key: &str) -> Vec<String> {
+        let mut fields = vec![key.to_string()];
+        let mut add = |name: &str| {
+            if !fields.iter().any(|f| f == name) {
+                fields.push(name.to_string());
+            }
+        };
+        self.value_columns().for_each(|c| add(&c.name));
+        self.meta_columns()
+            .flat_map(|c| &c.uses)
+            .for_each(|f| add(f));
+        self.groups_column().into_iter().for_each(&mut add);
+        self.uses.iter().for_each(|f| add(f));
+        fields
+    }
+
+    /// The related values the table's visible relation columns read, once per row key.
+    #[must_use]
+    pub fn related_fields(&self) -> Vec<crate::server::RelatedField> {
+        let mut fields: Vec<crate::server::RelatedField> = Vec::new();
+        for field in self.value_columns().filter_map(Column::related_field) {
+            if !fields.iter().any(|f| f.key() == field.key()) {
+                fields.push(field.clone());
+            }
+        }
+        fields
+    }
+
+    /// The [`groups`](Self::groups) column the client partitions rows by.
+    #[must_use]
+    pub fn groups_column(&self) -> Option<&str> {
+        self.groups_column.as_deref()
+    }
+
+    /// The table-wide search fields: [`searchable`](Self::searchable) plus every visible
+    /// [`Column::searchable`] column (a searchable group searches all its children).
+    #[must_use]
+    pub fn search_fields(&self) -> Vec<String> {
+        let mut fields = self.searchable_fields.clone();
+        for col in self.visible_columns() {
+            let names: Vec<&Column> = match col.group_columns.is_empty() {
+                true => vec![col].into_iter().filter(|c| c.searchable).collect(),
+                false if col.searchable => col.group_columns.iter().collect(),
+                false => col.group_columns.iter().filter(|c| c.searchable).collect(),
+            };
+            for c in names {
+                if !fields.contains(&c.name) {
+                    fields.push(c.name.clone());
+                }
+            }
+        }
+        fields
     }
 }
 
@@ -333,7 +461,13 @@ impl IntoNode for TableBuilder {
         opts.insert("name".into(), Value::String(self.name.clone()));
         opts.insert(
             "columns".into(),
-            Value::Array(self.columns.iter().map(Column::to_value).collect()),
+            Value::Array(
+                self.columns
+                    .iter()
+                    .filter(|c| c.is_visible())
+                    .map(Column::to_value)
+                    .collect(),
+            ),
         );
         Node::with_parts("table", opts, Some(self.name), Map::new())
             .when(self.included)

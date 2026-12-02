@@ -1,5 +1,6 @@
 //! `/admin/posts` — the posts table (as `PostsIndexPage.php`): search, filters, tabs,
-//! summaries, export, row and bulk actions, drag-reorder, inline toggle; and the users table.
+//! summaries, export, row and bulk actions, drag-reorder, inline toggle, the author through
+//! its relation; and the users table.
 
 use laravel::model::{create, update};
 use serde::Deserialize;
@@ -54,6 +55,16 @@ impl Page for PostsIndexPage {
         1
     }
 
+    /// Drafts waiting to be published, counted in the database on every navigation render.
+    async fn nav_badge(&self, _ctx: &RenderContext) -> Result<Option<NavBadge>, AdminError> {
+        let drafts = Post::query()
+            .filter(Post::not_trashed())
+            .filter(Post::status.eq(PostStatus::Draft))
+            .count()
+            .await?;
+        Ok((drafts > 0).then(|| NavBadge::new(drafts).color(Color::Warning)))
+    }
+
     async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         Ok(s.stack((
             s.actions_row([s
@@ -69,7 +80,9 @@ impl Page for PostsIndexPage {
 }
 
 fn posts_table(s: &S) -> TableBuilder {
-    s.table("posts")
+    // Soft-deleted posts stay out of the listing, counts, summaries, edits and export.
+    s.table_for::<Post>()
+        .scope(Post::deleted_at.is_null())
         .header_actions([quick_create(s), s.export_action("posts")])
         .columns(columns())
         .searchable(["title", "intro", "slug"])
@@ -139,6 +152,12 @@ fn columns() -> Vec<Column> {
                 };
                 Ok(Some(Effects::new().notify(message).refresh_table("posts")))
             }),
+        // The author's name from `users`, loaded for each page in one query; sorting and
+        // searching it run as subqueries. Read-only, and nothing else of the user is read.
+        Column::related(Post::author, User::name)
+            .label("Author")
+            .sortable()
+            .searchable(),
         Column::new("status").label("Status").badge([
             ("published", BadgeSpec::new("Live", Color::Success)),
             ("draft", BadgeSpec::new("Draft", Color::Gray)),
@@ -303,8 +322,9 @@ fn row_actions(s: &S) -> Vec<ActionBuilder> {
     ]
 }
 
+/// `User` has a password hash: the table selects only the columns it shows.
 fn users_table(s: &S) -> TableBuilder {
-    s.table("users")
+    s.table_for::<User>()
         .columns([
             Column::new("name").label("Name").sortable(),
             Column::new("email").label("Email"),

@@ -92,7 +92,7 @@ async fn matching(driver: &SqlDriver, clause: Clause) -> Vec<i64> {
     let mut query = TableQuery::new();
     query.clauses.push(clause);
     query.sort_field = Some("id".into());
-    ids(&driver.query("posts", &query).await.expect("query"))
+    ids(&driver.query(&"posts".into(), &query).await.expect("query"))
 }
 
 fn eq(field: &str, value: Value) -> Clause {
@@ -105,7 +105,10 @@ fn eq(field: &str, value: Value) -> Clause {
 #[tokio::test]
 async fn rows_come_back_as_typed_json() {
     let driver = driver().await;
-    let result = driver.query("posts", &TableQuery::new()).await.unwrap();
+    let result = driver
+        .query(&"posts".into(), &TableQuery::new())
+        .await
+        .unwrap();
     assert_eq!(result.total, 4);
     assert_eq!(
         Value::Object(result.rows[0].clone()),
@@ -183,33 +186,46 @@ async fn search_sort_and_pagination() {
     let mut query = TableQuery::new();
     query.search_fields = vec!["title".into(), "status".into()];
     query.search_text = Some(" alpha ".into());
-    assert_eq!(ids(&driver.query("posts", &query).await.unwrap()), [1, 4]);
+    assert_eq!(
+        ids(&driver.query(&"posts".into(), &query).await.unwrap()),
+        [1, 4]
+    );
     query.search_text = Some("live".into());
-    assert_eq!(ids(&driver.query("posts", &query).await.unwrap()), [2, 4]);
+    assert_eq!(
+        ids(&driver.query(&"posts".into(), &query).await.unwrap()),
+        [2, 4]
+    );
 
     let mut query = TableQuery::new();
     query.sort_field = Some("views".into());
     query.sort_dir = SortDir::Desc;
     assert_eq!(
-        ids(&driver.query("posts", &query).await.unwrap()),
+        ids(&driver.query(&"posts".into(), &query).await.unwrap()),
         [4, 3, 2, 1]
     );
     query.sort_dir = SortDir::Asc;
     assert_eq!(
-        ids(&driver.query("posts", &query).await.unwrap()),
+        ids(&driver.query(&"posts".into(), &query).await.unwrap()),
         [1, 2, 3, 4]
     );
 
     query.per_page = 3;
     query.page = 2;
-    let page = driver.query("posts", &query).await.unwrap();
+    let page = driver.query(&"posts".into(), &query).await.unwrap();
     assert_eq!((ids(&page), page.total), (vec![4], 4));
     query.page = 9;
-    assert!(driver.query("posts", &query).await.unwrap().rows.is_empty());
+    assert!(
+        driver
+            .query(&"posts".into(), &query)
+            .await
+            .unwrap()
+            .rows
+            .is_empty()
+    );
 
     let mut live = TableQuery::new();
     live.clauses.push(eq("status", json!("live")));
-    assert_eq!(driver.count("posts", &live).await.unwrap(), 2);
+    assert_eq!(driver.count(&"posts".into(), &live).await.unwrap(), 2);
 }
 
 #[tokio::test]
@@ -219,7 +235,12 @@ async fn aggregates_run_in_sql() {
     let aggregate = |func, field: &'static str| {
         let driver = driver.clone();
         let all = all.clone();
-        async move { driver.aggregate("posts", &all, func, field).await.unwrap() }
+        async move {
+            driver
+                .aggregate(&"posts".into(), &all, func, field)
+                .await
+                .unwrap()
+        }
     };
     assert_eq!(aggregate(Aggregate::Count, "id").await, json!(4));
     assert_eq!(aggregate(Aggregate::Sum, "views").await, json!(100));
@@ -230,7 +251,7 @@ async fn aggregates_run_in_sql() {
     let mut none = TableQuery::new();
     none.clauses.push(eq("status", json!("archived")));
     let sum = driver
-        .aggregate("posts", &none, Aggregate::Sum, "views")
+        .aggregate(&"posts".into(), &none, Aggregate::Sum, "views")
         .await
         .unwrap();
     assert_eq!(sum, Value::Null);
@@ -244,11 +265,11 @@ async fn update_row_writes_typed_values() {
     )
     .unwrap();
     driver
-        .update_row("posts", &json!("1"), &patch)
+        .update_row(&"posts".into(), &json!("1"), &patch)
         .await
         .unwrap();
     let row = &driver
-        .query("posts", &TableQuery::new())
+        .query(&"posts".into(), &TableQuery::new())
         .await
         .unwrap()
         .rows[0];
@@ -262,10 +283,10 @@ async fn update_row_writes_typed_values() {
         (&json!("Renamed"), &json!(99), &json!(false), &Value::Null)
     );
 
-    let missing = driver.update_row("posts", &json!(42), &patch).await;
+    let missing = driver.update_row(&"posts".into(), &json!(42), &patch).await;
     assert!(matches!(missing, Err(DriverError::RecordNotFound { .. })));
     let bad: Map<String, Value> = serde_json::from_value(json!({ "views": "many" })).unwrap();
-    let rejected = driver.update_row("posts", &json!(1), &bad).await;
+    let rejected = driver.update_row(&"posts".into(), &json!(1), &bad).await;
     assert!(matches!(rejected, Err(DriverError::Unsupported(_))));
 }
 
@@ -275,17 +296,21 @@ async fn reorder_is_one_transaction() {
     let order = |driver: SqlDriver| async move {
         let mut query = TableQuery::new();
         query.sort_field = Some("sort".into());
-        ids(&driver.query("posts", &query).await.unwrap())
+        ids(&driver.query(&"posts".into(), &query).await.unwrap())
     };
     driver
-        .reorder("posts", "sort", &[json!(3), json!(1), json!(4), json!(2)])
+        .reorder(
+            &"posts".into(),
+            "sort",
+            &[json!(3), json!(1), json!(4), json!(2)],
+        )
         .await
         .unwrap();
     assert_eq!(order(driver.clone()).await, [3, 1, 4, 2]);
 
     // The missing id fails after two writes, and both roll back.
     let failed = driver
-        .reorder("posts", "sort", &[json!(2), json!(4), json!(99)])
+        .reorder(&"posts".into(), "sort", &[json!(2), json!(4), json!(99)])
         .await;
     assert!(matches!(failed, Err(DriverError::RecordNotFound { .. })));
     assert_eq!(order(driver).await, [3, 1, 4, 2]);
@@ -329,12 +354,11 @@ async fn unique_and_exists_validate_through_the_driver() {
 }
 
 #[tokio::test]
-async fn unique_ignores_by_the_source_key() {
-    let driver = driver()
-        .await
-        .source("posts", SqlSource::table("posts").key("views"));
-    assert_eq!(driver.key_name_for("posts"), "views");
-    assert_eq!(driver.key_name_for("other"), "id");
+async fn unique_ignores_by_the_driver_key() {
+    let driver = driver().await.key_name("views");
+    let keyed = TableSource::named("posts").key("id");
+    assert_eq!(driver.key_for(&keyed), "id");
+    assert_eq!(driver.key_for(&"posts".into()), "views");
     let validator = Validator::new().driver(&driver);
     let data: Map<String, Value> = serde_json::from_value(json!({ "title": "Alpha" })).unwrap();
     let entries = |rules: &str| vec![("title".to_string(), rules.into_rules("title"))];
@@ -363,7 +387,7 @@ async fn column_names_outside_the_table_are_rejected() {
     for field in attempts {
         let mut sorted = TableQuery::new();
         sorted.sort_field = Some(field.into());
-        let result = driver.query("posts", &sorted).await;
+        let result = driver.query(&"posts".into(), &sorted).await;
         assert!(
             matches!(result, Err(DriverError::Unsupported(_))),
             "{field}"
@@ -371,14 +395,14 @@ async fn column_names_outside_the_table_are_rejected() {
 
         let mut filtered = TableQuery::new();
         filtered.clauses.push(eq(field, json!(1)));
-        let result = driver.query("posts", &filtered).await;
+        let result = driver.query(&"posts".into(), &filtered).await;
         assert!(
             matches!(result, Err(DriverError::Unsupported(_))),
             "{field}"
         );
 
         let summary = driver
-            .aggregate("posts", &TableQuery::new(), Aggregate::Sum, field)
+            .aggregate(&"posts".into(), &TableQuery::new(), Aggregate::Sum, field)
             .await;
         assert!(
             matches!(summary, Err(DriverError::Unsupported(_))),
@@ -386,28 +410,34 @@ async fn column_names_outside_the_table_are_rejected() {
         );
     }
     let unknown = driver
-        .query("posts; drop table posts", &TableQuery::new())
+        .query(&"posts; drop table posts".into(), &TableQuery::new())
         .await;
     assert!(matches!(unknown, Err(DriverError::UnknownSource(_))));
-    let missing = driver.query("nope", &TableQuery::new()).await;
+    let missing = driver.query(&"nope".into(), &TableQuery::new()).await;
     assert!(matches!(missing, Err(DriverError::UnknownSource(_))));
     // The table survived.
-    assert_eq!(driver.count("posts", &TableQuery::new()).await.unwrap(), 4);
+    assert_eq!(
+        driver
+            .count(&"posts".into(), &TableQuery::new())
+            .await
+            .unwrap(),
+        4
+    );
 }
 
 #[tokio::test]
 async fn declared_columns_narrow_what_a_source_exposes() {
-    let driver = SqlDriver::on(database().await)
-        .source("drafts", SqlSource::table("posts").columns(["title"]));
+    let driver = SqlDriver::on(database().await);
+    let drafts = TableSource::named("posts").columns(["title"]);
     let mut query = TableQuery::new();
     query.sort_field = Some("views".into());
     assert!(matches!(
-        driver.query("drafts", &query).await,
+        driver.query(&drafts, &query).await,
         Err(DriverError::Unsupported(_))
     ));
     // Rows carry only the declared columns and the key.
     let rows = driver
-        .query("drafts", &TableQuery::new())
+        .query(&drafts, &TableQuery::new())
         .await
         .unwrap()
         .rows;
@@ -417,10 +447,7 @@ async fn declared_columns_narrow_what_a_source_exposes() {
     );
     // The key stays addressable for edits.
     let patch: Map<String, Value> = serde_json::from_value(json!({ "title": "T" })).unwrap();
-    driver
-        .update_row("drafts", &json!(2), &patch)
-        .await
-        .unwrap();
+    driver.update_row(&drafts, &json!(2), &patch).await.unwrap();
 }
 
 #[model]
@@ -431,36 +458,37 @@ pub struct Post {
 }
 
 #[tokio::test]
-async fn a_model_registers_its_table_key_and_columns() {
-    let driver = SqlDriver::on(database().await).model_as::<Post>("articles");
+async fn a_model_source_reads_its_table_key_and_columns() {
+    let driver = SqlDriver::on(database().await);
+    let articles = TableSource::model::<Post>();
+    assert_eq!(articles.name(), "posts");
+    assert_eq!(articles.key_column(), Some("id"));
     let mut query = TableQuery::new();
     query.sort_field = Some("views".into());
     query.sort_dir = SortDir::Desc;
-    let result = driver.query("articles", &query).await.unwrap();
+    let result = driver.query(&articles, &query).await.unwrap();
     assert_eq!(ids(&result), [4, 3, 2, 1]);
     query.sort_field = Some("rating".into());
     assert!(matches!(
-        driver.query("articles", &query).await,
+        driver.query(&articles, &query).await,
         Err(DriverError::Unsupported(_))
     ));
 }
 
 #[tokio::test]
 async fn a_scope_limits_every_query_and_write_of_its_source() {
-    let driver = SqlDriver::on(database().await).source(
-        "published",
-        SqlSource::table("posts")
-            .scope(col("published").eq(true))
-            .scope(col("views").gt(10)),
-    );
+    let driver = SqlDriver::on(database().await);
+    let published = TableSource::named("posts")
+        .scope(col("published").eq(true))
+        .scope(col("views").gt(10));
     let mut query = TableQuery::new();
     query.sort_field = Some("id".into());
-    let result = driver.query("published", &query).await.unwrap();
+    let result = driver.query(&published, &query).await.unwrap();
     assert_eq!(ids(&result), [3]);
-    assert_eq!(driver.count("published", &query).await.unwrap(), 1);
+    assert_eq!(driver.count(&published, &query).await.unwrap(), 1);
     assert_eq!(
         driver
-            .aggregate("published", &query, Aggregate::Sum, "views")
+            .aggregate(&published, &query, Aggregate::Sum, "views")
             .await
             .unwrap(),
         json!(30)
@@ -468,11 +496,47 @@ async fn a_scope_limits_every_query_and_write_of_its_source() {
     // A row outside the scope is not found for an inline edit.
     let patch: Map<String, Value> = serde_json::from_value(json!({ "title": "T" })).unwrap();
     assert!(matches!(
-        driver.update_row("published", &json!(1), &patch).await,
+        driver.update_row(&published, &json!(1), &patch).await,
         Err(DriverError::RecordNotFound { .. })
     ));
     driver
-        .update_row("published", &json!(3), &patch)
+        .update_row(&published, &json!(3), &patch)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn only_the_selected_columns_leave_the_database() {
+    let connection = database().await;
+    connection
+        .query("create table users (id integer primary key, name text, password text)")
+        .statement()
+        .await
+        .expect("create users");
+    connection
+        .table("users")
+        .insert(
+            Values::new()
+                .set("id", 1)
+                .set("name", "Ann")
+                .set("password", "$2y$hash"),
+        )
+        .await
+        .expect("seed users");
+    let driver = SqlDriver::on(connection);
+    let mut query = TableQuery::new();
+    // A name that is no column (a link column) is ignored; the key always comes back.
+    query.select = Some(vec!["name".into(), "profile".into()]);
+    let rows = driver.query(&"users".into(), &query).await.unwrap().rows;
+    assert_eq!(
+        Value::Object(rows[0].clone()),
+        json!({ "id": 1, "name": "Ann" })
+    );
+    // Without a selection every column is read, as validation lookups do.
+    let all = driver
+        .query(&"users".into(), &TableQuery::new())
+        .await
+        .unwrap()
+        .rows;
+    assert_eq!(all[0]["password"], json!("$2y$hash"));
 }

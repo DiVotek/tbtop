@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 
 use super::cond::Cond;
 use super::enums::TextVariant;
+use super::format::kind_format;
 use super::node::{ColumnsSpec, IntoNode, Node};
 
 /// Static text block (`displayText`). Heading = `.variant(TextVariant::Heading)`.
@@ -339,32 +340,26 @@ impl DisplayValueBlock {
         self
     }
 
-    /// Formats minor units (e.g. `12345` cents -> `"123.45 USD"`).
-    pub fn money(mut self, currency: impl Into<String>) -> Self {
-        self.kind = Some("money".into());
-        let currency = currency.into();
-        if let Some(cents) = self.value.as_f64() {
-            let major = cents / 100.0;
-            self.value = Value::String(format!("{} {}", format_decimal(major, 2), currency));
-        }
-        self
+    /// Formats minor units (e.g. `12345` cents -> `"123.45 USD"`), as a `money` column does.
+    pub fn money(self, currency: impl Into<String>) -> Self {
+        self.format_as("money", "currency", Value::String(currency.into()))
     }
 
-    /// Formats a date string using PHP-style format (`Y-m-d`, `H:i`, etc.).
-    pub fn date(mut self, format: &str) -> Self {
-        self.kind = Some("date".into());
-        if let Some(raw) = self.value.as_str() {
-            self.value = Value::String(format_php_date(raw, format));
-        }
-        self
+    /// Formats a date with a PHP format (`Y-m-d`, `d.m.Y H:i`), as a `date` column does.
+    pub fn date(self, format: &str) -> Self {
+        self.format_as("date", "format", Value::String(format.into()))
     }
 
     /// Formats a number with `decimals` fractional digits and thousands separators.
-    pub fn number(mut self, decimals: usize) -> Self {
-        self.kind = Some("number".into());
-        if let Some(n) = self.value.as_f64() {
-            self.value = Value::String(format_decimal(n, decimals));
-        }
+    pub fn number(self, decimals: usize) -> Self {
+        self.format_as("number", "decimals", Value::from(decimals))
+    }
+
+    /// Sets `kind` and bakes the value through [`kind_format`], like PHP's `KindFormat`.
+    fn format_as(mut self, kind: &str, key: &str, meta: Value) -> Self {
+        self.kind = Some(kind.into());
+        let meta: Map<String, Value> = [(key.to_string(), meta)].into_iter().collect();
+        self.value = kind_format(kind, &meta, &self.value);
         self
     }
 
@@ -544,68 +539,4 @@ impl IntoNode for DisplayKeyValueBlock {
         opts.insert("entries".into(), Value::Object(self.entries));
         Node::with_parts("displayKeyValue", opts, None, Map::new()).when(self.included)
     }
-}
-
-/// Formats a floating-point number with thousands commas and fixed decimal places.
-pub fn format_decimal(n: f64, decimals: usize) -> String {
-    let negative = n < 0.0;
-    let abs = n.abs();
-    let formatted = format!("{abs:.decimals$}");
-    let (int_part, frac_part) = match formatted.split_once('.') {
-        Some((i, f)) => (i, Some(f)),
-        None => (formatted.as_str(), None),
-    };
-    let mut with_commas = String::new();
-    for (idx, ch) in int_part.chars().rev().enumerate() {
-        if idx > 0 && idx % 3 == 0 {
-            with_commas.push(',');
-        }
-        with_commas.push(ch);
-    }
-    let int_formatted: String = with_commas.chars().rev().collect();
-    let mut out = String::new();
-    if negative {
-        out.push('-');
-    }
-    out.push_str(&int_formatted);
-    if let Some(frac) = frac_part {
-        out.push('.');
-        out.push_str(frac);
-    }
-    out
-}
-
-/// Formats common date/datetime strings using PHP `date()` format tokens.
-pub fn format_php_date(raw: &str, format: &str) -> String {
-    use chrono::{NaiveDate, NaiveDateTime};
-
-    let dt = NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S")
-        .or_else(|_| NaiveDateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M:%S"))
-        .or_else(|_| chrono::DateTime::parse_from_rfc3339(raw).map(|d| d.naive_utc()))
-        .or_else(|_| {
-            NaiveDate::parse_from_str(raw, "%Y-%m-%d")
-                .map(|d| d.and_hms_opt(0, 0, 0).expect("valid midnight"))
-        });
-
-    let Ok(dt) = dt else {
-        return raw.to_string();
-    };
-
-    let mut chrono_fmt = String::new();
-    for ch in format.chars() {
-        match ch {
-            'Y' => chrono_fmt.push_str("%Y"),
-            'y' => chrono_fmt.push_str("%y"),
-            'm' => chrono_fmt.push_str("%m"),
-            'd' => chrono_fmt.push_str("%d"),
-            'H' => chrono_fmt.push_str("%H"),
-            'i' => chrono_fmt.push_str("%M"),
-            's' => chrono_fmt.push_str("%S"),
-            'M' => chrono_fmt.push_str("%b"),
-            'F' => chrono_fmt.push_str("%B"),
-            '%' => chrono_fmt.push_str("%%"),
-            other => chrono_fmt.push(other),
-        }
-    }
-    dt.format(&chrono_fmt).to_string()
 }

@@ -32,18 +32,18 @@ pub mod prelude {
     };
     pub use crate::dsl::field_kind;
     pub use crate::dsl::{
-        ActionBuilder, ActionCtx, AlertBlock, Align, AuthUser, BadgeSpec, Breakpoints, ButtonSize,
-        CallbackData, ChartBuilder, ChartType, CmpOp, Color, Column, ColumnAlign, ColumnsSpec,
-        Cond, DeltaDirection, Density, DisabledRange, DisplayImageBlock, DisplayKeyValueBlock,
-        DisplayRichtextBlock, DisplayValueBlock, Dynamic, Effect, Effects, Embed, FieldBuilder,
-        FieldOption, FiltersFormWidth, FiltersLayout, FlexDirection, FormBuilder, FormChild,
-        FormSubmitCtx, HtmlBlock, Icon, IconMapSpec, IconPosition, ImageFormat, InlineSaveCtx,
-        InputMode, IntoFormChildren, IntoNode, IntoNodes, IntoRuleStrings, IntoRules, Justify,
-        ListBuilder, ListItem, ListItemColor, LiveRegion, MarkdownBlock, MaxWidth, MenuStyle,
-        ModalSize, Need, Node, NotifyLevel, OptionDisplay, PageRegistry, RenderContext, RowCtx,
-        Rule, S, SectionVariant, SelectionCtx, SortDir, Stat, StylePreset, Summary, SummaryKind,
-        Tab, TableBuilder, TextBlock, TextVariant, ThemeMode, Visibility, WhenParentEmpty,
-        export_action,
+        ActionBuilder, ActionCtx, AlertBlock, Align, AuthUser, BadgeSpec, BooleanDisplay,
+        Breakpoints, ButtonSize, CallbackData, ChartBuilder, ChartType, CmpOp, Color, Column,
+        ColumnAlign, ColumnsSpec, Cond, ContentLocales, DeltaDirection, Density, DisabledRange,
+        DisplayImageBlock, DisplayKeyValueBlock, DisplayRichtextBlock, DisplayValueBlock, Dynamic,
+        Effect, Effects, Embed, FieldBuilder, FieldOption, FiltersFormWidth, FiltersLayout,
+        FlexDirection, FormBuilder, FormChild, FormSubmitCtx, HtmlBlock, Icon, IconMapSpec,
+        IconPosition, ImageFormat, InlineSaveCtx, InputMode, IntoFormChildren, IntoNode, IntoNodes,
+        IntoRuleStrings, IntoRules, Justify, ListBuilder, ListItem, ListItemColor, LiveRegion,
+        MarkdownBlock, MaxWidth, MenuStyle, ModalSize, Need, Node, NotifyLevel, OptionDisplay,
+        PageRegistry, RenderContext, RowCtx, Rule, S, SectionVariant, SelectionCtx, SortDir, Stat,
+        StylePreset, Summary, SummaryKind, Tab, TableBuilder, TextBlock, TextVariant, ThemeMode,
+        Visibility, WhenParentEmpty, export_action,
     };
     pub use crate::dsl::{
         CollapsibleBuilder, FlexBuilder, GridBuilder, RowBuilder, SectionBuilder, StackBuilder,
@@ -54,9 +54,9 @@ pub mod prelude {
     pub use crate::server::{
         Appearance, Brand, Chrome, Clause, DefaultChrome, Disk, EnvironmentIndicator, InMemoryDisk,
         InMemoryDriver, InMemoryMediaLibrary, InMemoryNotificationStore, MediaFolder, MediaItem,
-        MediaLibrary, MediaListQuery, MediaListResult, NavItem, Notification, NotificationStore,
-        Page, PageUrlError, PanelConfig, QueryDriver, QueryResult, StorageDisk, StoredFile,
-        TableQuery, TabletopAdmin, UserMenuItem, json_map,
+        MediaLibrary, MediaListQuery, MediaListResult, NavBadge, NavItem, Notification,
+        NotificationStore, Page, PageUrlError, PanelConfig, QueryDriver, QueryResult, RelationLink,
+        StorageDisk, StoredFile, TableQuery, TableSource, TabletopAdmin, UserMenuItem, json_map,
     };
     pub use crate::validation::{
         HostRule, HostRuleInput, HostRules, RuleOutcome, ValidationEngineError, ValidationErrors,

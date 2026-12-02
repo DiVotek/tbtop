@@ -76,7 +76,7 @@ pub(super) struct TableSchema {
     pub(super) driver: Driver,
     /// The columns queries may name, in table order.
     pub(super) columns: IndexMap<String, ColumnKind>,
-    /// The source's [`scope`](super::SqlSource::scope): every query starts from it.
+    /// The source's [`scope`](crate::server::TableSource::scope): every query starts from it.
     pub(super) scope: Option<Condition>,
 }
 

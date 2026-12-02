@@ -49,6 +49,26 @@ s.action("purge").on_selection(|ctx: SelectionCtx<i64>| async move { Ok(Effects:
 Column::new("published").toggle().on_save(|ctx: InlineSaveCtx<bool>| async move { Ok(None) });
 ```
 
+`Page::nav_badge` is async too and gets the request's `RenderContext`, so a page can count
+rows for its navigation badge; badges are awaited concurrently, and a failing one is logged
+and left out:
+
+```rust
+async fn nav_badge(&self, _ctx: &RenderContext) -> Result<Option<NavBadge>, AdminError> {
+    let drafts = Post::query().filter(Post::status.eq(PostStatus::Draft)).count().await?;
+    Ok((drafts > 0).then(|| NavBadge::new(drafts).color(Color::Warning)))
+}
+```
+
+### Table cells
+
+Rows reach the browser projected, as in PHP: only the visible columns, the key (also `_key`),
+the group column, `_recordUrl`, `_tooltips` and `_descriptions`. `link(..)` replaces the cell's
+value; `format_using(|value, row| ..)` or the kind formats it on the server: `date("d.m.Y")`,
+`datetime(..)`, `time(..)` take PHP date formats, `decimals(2)` and `money("USD")` follow
+`number_format`. `hidden()` / `visible(bool)` keep a column off the wire, the rows, search,
+export and inline edits. Export writes the cells the table shows.
+
 `select` / `relation` options come from a database query (feature `database`), as in PHP: the
 closure returns an unexecuted model or table query; the endpoint adds the `contains` search on
 `label_key` (default `name`), orders by it, caps it at `search_limit` (default 50), and resolves
@@ -90,29 +110,44 @@ tbtop-admin = { version = "0.9", features = ["database-sqlite"] } # or database-
 ```
 
 ```rust
-use tbtop_admin::server::{SqlDriver, SqlSource};
+use tbtop_admin::server::SqlDriver;
 
-let driver = SqlDriver::new()                 // the app's default connection, resolved per query
-    .model::<Post>()                          // source "posts": Post's table, key and columns
-    .source("drafts", SqlSource::table("posts").columns(["id", "title", "status"]));
-let admin = TabletopAdmin::new(panel).driver(Arc::new(driver));
+// One driver for the panel: the app's default connection, resolved per query.
+let admin = TabletopAdmin::new(panel).driver(Arc::new(SqlDriver::new()));
+
+// In a page: the table names its model, checked by the compiler.
+s.table_for::<Post>()                         // table "posts": Post's table, key, connection, columns
+    .scope(Post::deleted_at.is_null())        // soft deletes
+    .columns([/* … */]);
+s.table("drafts")                             // any name, any source
+    .source(TableSource::named("posts").columns(["id", "title", "status"]));
 ```
 
-- A source is its table name unless registered with `.source(..)` / `.model::<M>()` /
-  `.model_as::<M>(alias)`. `SqlDriver::connection("reporting")` or `SqlDriver::on(handle)` pick
-  another connection; `.key_name("uuid")` changes the default key; `SqlSource::key(..)` one source's.
+- Every driver call carries the table's `TableSource`: `s.table("leads")` reads the source
+  `leads` (its table name), `s.table_for::<M>()` / `TableSource::model::<M>()` read `M::META`'s
+  table, key, connection and columns. `TableSource::key(..)`, `.connection(..)`, `.columns(..)`
+  override them. `SqlDriver::connection("reporting")` or `SqlDriver::on(handle)` pick the default
+  connection; `.key_name("uuid")` changes the default key.
+- A table can bring its own driver: `.driver(Arc::new(cms_driver))` serves that table (listing,
+  counts, summaries, inline edits and their `unique`/`exists` rules, reorder, export) while the
+  others use the panel's.
 - Filters (`=`, `in` with `null`, `contains`, `>=`, `<=`), search (OR of `LIKE` over the search
   fields), sorting, `limit`/`offset` pagination, `COUNT(*)` and `SUM`/`AVG`/`MIN`/`MAX` summaries run
   in SQL. Reorder writes all positions in one transaction. `unique`/`exists` rules query it through
   `Validator::driver(&driver)`.
-- `SqlSource::scope(condition)` limits a source to matching rows for every query and write, the
-  way a PHP table's `query(fn () => Post::query())` carries model scopes (soft deletes:
-  `SqlSource::model::<Post>().scope(Post::deleted_at.is_null())`).
+- `TableSource::scope(condition)` (or `TableBuilder::scope`) limits a source to matching rows for
+  every query and write, the way a PHP table's `query(fn () => Post::query())` carries model
+  scopes. `InMemoryDriver` ignores scopes.
 - Column names are checked before any SQL is built: each must be a plain identifier and one of the
   table's real columns (read once from the schema and cached; `forget_schemas()` after a runtime
   migration), and one of the source's declared columns when it declares them. Anything else fails
   with `DriverError::Unsupported`. Values bind as their column's type (`"20"` against an integer
   column binds `20`), so PostgreSQL's strict comparisons work with query-string input.
+- A table query selects only what the table reads (`TableQuery::select`): its key, visible
+  columns, group column and the fields its closures declare with `Column::uses` /
+  `TableBuilder::uses` (e.g. `.link(|r| …r["slug"]…, false, None).uses(["slug"])`). A column no
+  table shows, such as a password hash, never leaves the database; responses also carry only the
+  projected columns.
 - A `<=` day bound (`2024-01-31`) on a date-time column compares by date, like `whereDate`, so the
   whole end day is kept. Rows order by the key after the requested sort, so pages are stable.
 

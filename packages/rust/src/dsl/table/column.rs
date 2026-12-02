@@ -1,4 +1,5 @@
-//! Table columns: display formatting, inline editing, export and search options.
+//! Table columns: display formatting, server-side projection hooks, inline editing, export
+//! and search options. Mirrors PHP's `Dsl/Column.php`, wire key order included.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -8,19 +9,27 @@ use serde_json::{Map, Value};
 
 use crate::error::AdminError;
 
-use crate::dsl::blocks::{BadgeSpec, TextBlock};
+use crate::dsl::blocks::{BadgeSpec, IconMapSpec, TextBlock};
 use crate::dsl::callback::{Callback, CallbackData, decoding, field_error};
 use crate::dsl::context::AuthUser;
 use crate::dsl::effects::Effects;
+use crate::dsl::enums::ColumnAlign;
 use crate::dsl::fields::{FieldOption, num_value};
-use crate::dsl::node::IntoNode;
+use crate::dsl::node::{Icon, IconPosition, IntoNode};
 use crate::dsl::rules::{IntoRules, Rule, append_rules, to_constraints};
 
-use super::Summary;
+use super::{Summary, SummaryKind};
+use crate::server::RelatedField;
 
+/// A table row as the driver returns it.
+pub type Row = Map<String, Value>;
 /// Per-row value computed while rows are projected (record URLs, links). Synchronous:
 /// it runs for every row of every page.
-pub type RowFn = Arc<dyn Fn(&Map<String, Value>) -> Value + Send + Sync>;
+pub type RowFn = Arc<dyn Fn(&Row) -> Value + Send + Sync>;
+/// Per-row text (tooltip, description); `None` or `""` leaves the row without one.
+pub type RowTextFn = Arc<dyn Fn(&Row) -> Option<String> + Send + Sync>;
+/// A cell formatter over the stored value and its row ([`Column::format_using`]).
+pub type FormatFn = Arc<dyn Fn(&Value, &Row) -> Value + Send + Sync>;
 /// Inline cell save: the stored edit -> optional effects.
 pub type InlineSaveFn = Callback<InlineSaveCtx, Option<Effects>>;
 
@@ -60,6 +69,54 @@ impl InlineSaveCtx {
     }
 }
 
+/// Icons and colors of a `boolean` column ([`Column::boolean_with`]).
+#[must_use]
+#[derive(Debug, Clone, Default)]
+pub struct BooleanDisplay {
+    true_icon: Option<String>,
+    false_icon: Option<String>,
+    true_color: Option<String>,
+    false_color: Option<String>,
+}
+
+impl BooleanDisplay {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn true_icon(mut self, icon: impl Into<String>) -> Self {
+        self.true_icon = Some(icon.into());
+        self
+    }
+
+    pub fn false_icon(mut self, icon: impl Into<String>) -> Self {
+        self.false_icon = Some(icon.into());
+        self
+    }
+
+    pub fn true_color(mut self, color: impl Into<String>) -> Self {
+        self.true_color = Some(color.into());
+        self
+    }
+
+    pub fn false_color(mut self, color: impl Into<String>) -> Self {
+        self.false_color = Some(color.into());
+        self
+    }
+
+    fn to_map(&self) -> Map<String, Value> {
+        [
+            ("trueIcon", &self.true_icon),
+            ("falseIcon", &self.false_icon),
+            ("trueColor", &self.true_color),
+            ("falseColor", &self.false_color),
+        ]
+        .into_iter()
+        .filter_map(|(k, v)| v.clone().map(|v| (k.to_string(), Value::String(v))))
+        .collect()
+    }
+}
+
 /// Fluent builder for a table column.
 #[must_use]
 #[derive(Clone)]
@@ -74,18 +131,11 @@ pub struct Column {
     pub emphasized: bool,
     pub muted: bool,
     pub description: Option<String>,
-    pub format: Option<String>,
-    pub shape: Option<String>,
-    pub alt: Option<String>,
     pub line_clamp: Option<u32>,
     pub width: Option<String>,
     pub copyable: Option<(String, u64)>,
-    pub currency: Option<String>,
     pub export_opts: Option<Map<String, Value>>,
     pub summaries: Vec<Summary>,
-    pub badge_opts: Option<Map<String, Value>>,
-    pub prefix: Option<Value>,
-    pub suffix: Option<Value>,
     pub editable_as: Option<String>,
     pub editable_rules: Vec<Rule>,
     pub editable_options: Option<Vec<Value>>,
@@ -93,18 +143,43 @@ pub struct Column {
     pub on_save_fn: Option<InlineSaveFn>,
     /// Checks an edit fits the hook's value type before the driver stores it.
     pub(crate) on_save_check: Option<InlineSaveCheck>,
-    pub link_opts: Option<Map<String, Value>>,
     pub link_fn: Option<RowFn>,
     pub group_columns: Vec<Column>,
+    pub(crate) searchable: bool,
+    pub(crate) sort_by: Option<String>,
+    pub(crate) toggleable: bool,
+    pub(crate) hidden_by_default: bool,
+    pub(crate) visible: bool,
+    pub(crate) align: Option<ColumnAlign>,
+    pub(crate) icon: Option<Icon>,
+    pub(crate) wrap: Option<bool>,
+    pub(crate) tooltip: Option<String>,
+    pub(crate) tooltip_fn: Option<RowTextFn>,
+    pub(crate) description_fn: Option<RowTextFn>,
+    pub(crate) uppercase: bool,
+    pub(crate) translatable: bool,
+    pub(crate) format_fn: Option<FormatFn>,
+    pub(crate) export_fn: Option<FormatFn>,
+    /// Kind metadata (`format`, `decimals`, `currency`, `badge`, `boolean`, `iconMap`,
+    /// `shape`, `alt`, `link`), in the order it was set, as PHP's `kindMeta`.
+    pub(crate) kind_meta: Map<String, Value>,
+    /// `prefix` / `suffix` display nodes, in the order they were set.
+    pub(crate) affixes: Map<String, Value>,
+    /// Extra row fields this column's closures read ([`Column::uses`]).
+    pub(crate) uses: Vec<String>,
+    /// The related value the column shows ([`Column::related`]); such a column is read-only.
+    pub(crate) related: Option<RelatedField>,
 }
 
 impl std::fmt::Debug for Column {
-    // `on_save_fn` and `link_fn` are closures; show the wire-facing state.
+    // The hooks are closures; show the wire-facing state.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Column")
             .field("name", &self.name)
             .field("label", &self.label)
             .field("kind", &self.kind)
+            .field("kind_meta", &self.kind_meta)
+            .field("visible", &self.visible)
             .field("summaries", &self.summaries)
             .field("editable_as", &self.editable_as)
             .field("editable_rules", &self.editable_rules)
@@ -126,27 +201,38 @@ impl Column {
             emphasized: false,
             muted: false,
             description: None,
-            format: None,
-            shape: None,
-            alt: None,
             line_clamp: None,
             width: None,
             copyable: None,
-            currency: None,
             export_opts: None,
             summaries: Vec::new(),
-            badge_opts: None,
-            prefix: None,
-            suffix: None,
             editable_as: None,
             editable_rules: Vec::new(),
             editable_options: None,
             editable_input: Map::new(),
             on_save_fn: None,
             on_save_check: None,
-            link_opts: None,
             link_fn: None,
             group_columns: Vec::new(),
+            searchable: false,
+            sort_by: None,
+            toggleable: false,
+            hidden_by_default: false,
+            visible: true,
+            align: None,
+            icon: None,
+            wrap: None,
+            tooltip: None,
+            tooltip_fn: None,
+            description_fn: None,
+            uppercase: false,
+            translatable: false,
+            format_fn: None,
+            export_fn: None,
+            kind_meta: Map::new(),
+            affixes: Map::new(),
+            uses: Vec::new(),
+            related: None,
         }
     }
 
@@ -155,93 +241,213 @@ impl Column {
         Self::new(name).label(label).kind("text")
     }
 
+    /// Column header text; the client humanizes `name` when unset.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
     }
 
+    /// Raw kind string; prefer a dedicated kind method when one exists.
     pub fn kind(mut self, kind: impl Into<String>) -> Self {
         self.kind = Some(kind.into());
         self
     }
 
+    /// Lets the user sort the table by this column.
     pub fn sortable(mut self) -> Self {
         self.sortable = true;
         self
     }
 
+    /// Server-only: sorting this column orders the query by `field` instead of its name.
+    /// Never serialized.
+    pub fn sort_by(mut self, field: impl Into<String>) -> Self {
+        self.sort_by = Some(field.into());
+        self
+    }
+
+    /// Includes this column in the table-wide search (a group: all its children).
+    pub fn searchable(mut self) -> Self {
+        self.searchable = true;
+        self
+    }
+
+    /// A per-column search input in the table header.
     pub fn individually_searchable(mut self) -> Self {
         self.column_searchable = true;
         self
     }
 
+    /// Lets the user show/hide the column in the column-visibility menu.
+    pub fn toggleable(mut self) -> Self {
+        self.toggleable = true;
+        self
+    }
+
+    /// [`toggleable`](Self::toggleable), starting hidden; the column still ships.
+    pub fn hidden_by_default(mut self) -> Self {
+        self.toggleable = true;
+        self.hidden_by_default = true;
+        self
+    }
+
+    /// Leaves the column out of the wire, the rows, search, export and inline edits: no
+    /// client can bring it back.
+    pub fn hidden(mut self) -> Self {
+        self.visible = false;
+        self
+    }
+
+    /// Server-side visibility gate, decided per request (e.g. by the user's role): `false`
+    /// behaves as [`hidden`](Self::hidden).
+    pub fn visible(mut self, visible: bool) -> Self {
+        self.visible = visible;
+        self
+    }
+
+    /// Horizontal alignment of the cell and its header.
+    pub fn align(mut self, align: ColumnAlign) -> Self {
+        self.align = Some(align);
+        self
+    }
+
+    /// A fixed icon before every cell value (kebab-case Lucide name).
+    pub fn icon(self, name: impl Into<String>) -> Self {
+        self.icon_pos(name, IconPosition::Left)
+    }
+
+    /// A fixed icon beside every cell value, at `position`.
+    pub fn icon_pos(mut self, name: impl Into<String>, position: IconPosition) -> Self {
+        self.icon = Some(Icon::new(name, position));
+        self
+    }
+
+    /// Column width as a CSS length (e.g. `"120px"`, `"10%"`).
+    pub fn width(mut self, width: impl Into<String>) -> Self {
+        self.width = Some(width.into());
+        self
+    }
+
+    /// Pins the column to the left edge while the table scrolls horizontally.
     pub fn sticky(mut self) -> Self {
         self.sticky = true;
         self
     }
 
+    /// Lets the cell wrap. Exclusive with truncate/no_wrap/line_clamp: the last call wins.
+    pub fn wrap(mut self) -> Self {
+        self.set_line_mode(Some(true), false, None);
+        self
+    }
+
+    /// Truncates the cell with an ellipsis. The last line-mode call wins.
+    pub fn truncate(mut self) -> Self {
+        self.set_line_mode(Some(false), false, None);
+        self
+    }
+
+    /// Keeps the cell on one line. The last line-mode call wins.
     pub fn no_wrap(mut self) -> Self {
-        self.no_wrap = true;
+        self.set_line_mode(None, true, None);
         self
     }
 
-    pub fn emphasized(mut self) -> Self {
-        self.emphasized = true;
+    /// At most `lines` lines, the last one ending in an ellipsis. The last line-mode call
+    /// wins.
+    ///
+    /// # Panics
+    /// When `lines` is `0`.
+    pub fn line_clamp(mut self, lines: u32) -> Self {
+        assert!(
+            lines >= 1,
+            "Column [{}]: line_clamp() needs at least 1 line",
+            self.name
+        );
+        self.set_line_mode(None, false, Some(lines));
         self
     }
 
-    pub fn muted(mut self) -> Self {
-        self.muted = true;
+    fn set_line_mode(&mut self, wrap: Option<bool>, no_wrap: bool, line_clamp: Option<u32>) {
+        self.wrap = wrap;
+        self.no_wrap = no_wrap;
+        self.line_clamp = line_clamp;
+    }
+
+    /// A static tooltip on every cell.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
         self
     }
 
+    /// A per-row tooltip, resolved on the server into the row's `_tooltips`.
+    pub fn tooltip_using(
+        mut self,
+        f: impl Fn(&Row) -> Option<String> + Send + Sync + 'static,
+    ) -> Self {
+        self.tooltip_fn = Some(Arc::new(f));
+        self
+    }
+
+    /// A static muted line under every cell.
     pub fn description(mut self, desc: impl Into<String>) -> Self {
         self.description = Some(desc.into());
         self
     }
 
-    pub fn time(mut self, format: impl Into<String>) -> Self {
-        self.kind = Some("time".into());
-        self.format = Some(format.into());
+    /// A per-row muted line under the cell, resolved on the server into `_descriptions`.
+    pub fn description_using(
+        mut self,
+        f: impl Fn(&Row) -> Option<String> + Send + Sync + 'static,
+    ) -> Self {
+        self.description_fn = Some(Arc::new(f));
         self
     }
 
-    pub fn date(mut self, format: impl Into<String>) -> Self {
-        self.kind = Some("date".into());
-        self.format = Some(format.into());
+    /// The cell shows the stored locale map's value in the default content locale (else
+    /// the first filled one), as PHP's `TranslatableValue::pick`.
+    pub fn translatable(mut self) -> Self {
+        self.translatable = true;
         self
     }
 
-    pub fn image(mut self) -> Self {
-        self.kind = Some("image".into());
+    /// Emphasized primary label style.
+    pub fn emphasized(mut self) -> Self {
+        self.emphasized = true;
         self
     }
 
-    pub fn circular(mut self) -> Self {
-        self.shape = Some("circular".into());
+    /// Small muted style for secondary metadata.
+    pub fn muted(mut self) -> Self {
+        self.muted = true;
         self
     }
 
-    pub fn rounded(mut self) -> Self {
-        self.shape = Some("rounded".into());
+    /// Uppercase with wide tracking, for short code-like values.
+    pub fn uppercase(mut self) -> Self {
+        self.uppercase = true;
         self
     }
 
-    pub fn alt(mut self, alt: impl Into<String>) -> Self {
-        self.alt = Some(alt.into());
+    /// Server-side formatter over the stored value and its row; runs instead of the kind's
+    /// own formatting (dates, numbers, money). Not run for inline-editable columns, whose
+    /// editor needs the stored value: decorate those with `prefix` / `suffix`.
+    pub fn format_using(
+        mut self,
+        f: impl Fn(&Value, &Row) -> Value + Send + Sync + 'static,
+    ) -> Self {
+        self.format_fn = Some(Arc::new(f));
         self
     }
 
-    pub fn color(mut self) -> Self {
-        self.kind = Some("color".into());
+    /// Row fields this column's closures (link, `format_using`, tooltip, description,
+    /// `export_using`) read besides the column itself, so the driver selects them.
+    pub fn uses(mut self, fields: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.uses.extend(fields.into_iter().map(Into::into));
         self
     }
 
-    pub fn line_clamp(mut self, lines: u32) -> Self {
-        self.line_clamp = Some(lines);
-        self
-    }
-
+    /// How the column lands in an export file: `label` renames its header, `enabled: false`
+    /// leaves it unticked in the export dialog.
     pub fn export(mut self, label: Option<&str>, enabled: bool) -> Self {
         let mut m = Map::new();
         if let Some(l) = label {
@@ -254,27 +460,90 @@ impl Column {
         self
     }
 
-    pub fn money(mut self, currency: impl Into<String>) -> Self {
-        self.kind = Some("money".into());
-        self.currency = Some(currency.into());
+    /// The exported value, from the stored value and its row, instead of the cell's.
+    pub fn export_using(
+        mut self,
+        f: impl Fn(&Value, &Row) -> Value + Send + Sync + 'static,
+    ) -> Self {
+        self.export_opts.get_or_insert_with(Map::new);
+        self.export_fn = Some(Arc::new(f));
         self
     }
 
-    pub fn number(mut self) -> Self {
-        self.kind = Some("number".into());
-        self
-    }
-
+    /// Summaries under the column, in the footer and at the end of each row group.
+    ///
+    /// # Panics
+    /// When a [`related`](Self::related) column asks for `sum`/`avg`/`min`/`max`: those
+    /// aggregate a column of the table's own source; use [`Summary::using`] instead.
     pub fn summarize(mut self, summaries: impl IntoIterator<Item = Summary>) -> Self {
         self.summaries = summaries.into_iter().collect();
+        let aggregated = self
+            .summaries
+            .iter()
+            .find(|s| !matches!(s.kind, SummaryKind::Count | SummaryKind::Custom));
+        if let (Some(_), Some(summary)) = (&self.related, aggregated) {
+            panic!(
+                "Column [{}]: Summary::{}() needs a column of the table's own source — use \
+                 Summary::using() for a relation value",
+                self.name,
+                summary.kind.as_str()
+            );
+        }
         self
     }
 
-    pub fn badge(
-        mut self,
-        entries: impl IntoIterator<Item = (impl Into<String>, BadgeSpec)>,
-    ) -> Self {
-        self.kind = Some("badge".into());
+    fn kind_with(mut self, kind: &str, meta: Option<(&str, Value)>) -> Self {
+        self.kind = Some(kind.into());
+        if let Some((key, value)) = meta {
+            self.kind_meta.insert(key.into(), value);
+        }
+        self
+    }
+
+    /// A `date` cell, formatted on the server with a PHP date format (`d.m.Y`).
+    pub fn date(self, format: impl Into<String>) -> Self {
+        self.kind_with("date", Some(("format", Value::String(format.into()))))
+    }
+
+    /// A `datetime` cell, formatted on the server with a PHP date format (`d.m.Y H:i`).
+    pub fn datetime(self, format: impl Into<String>) -> Self {
+        self.kind_with("datetime", Some(("format", Value::String(format.into()))))
+    }
+
+    /// A `time` cell, formatted on the server with a PHP date format (`H:i`).
+    pub fn time(self, format: impl Into<String>) -> Self {
+        self.kind_with("time", Some(("format", Value::String(format.into()))))
+    }
+
+    /// A `number` cell, shown as stored.
+    pub fn number(self) -> Self {
+        self.kind_with("number", None)
+    }
+
+    /// A `number` cell formatted as PHP's `number_format($value, $decimals)`.
+    pub fn decimals(self, decimals: u32) -> Self {
+        self.kind_with("number", Some(("decimals", Value::from(decimals))))
+    }
+
+    /// Minor units (cents) shown as `"123.45 USD"`.
+    pub fn money(self, currency: impl Into<String>) -> Self {
+        self.kind_with("money", Some(("currency", Value::String(currency.into()))))
+    }
+
+    /// A `boolean` icon cell.
+    pub fn boolean(self) -> Self {
+        self.kind_with("boolean", None)
+    }
+
+    /// A `boolean` icon cell with its own icons and colors.
+    pub fn boolean_with(self, display: BooleanDisplay) -> Self {
+        let meta = display.to_map();
+        let meta = (!meta.is_empty()).then(|| ("boolean", Value::Object(meta)));
+        self.kind_with("boolean", meta)
+    }
+
+    /// A colored badge keyed by the stored value.
+    pub fn badge(self, entries: impl IntoIterator<Item = (impl Into<String>, BadgeSpec)>) -> Self {
         let mut colors = Map::new();
         let mut labels = Map::new();
         for (k, spec) in entries {
@@ -293,41 +562,107 @@ impl Column {
         if !labels.is_empty() {
             b.insert("labels".into(), Value::Object(labels));
         }
-        self.badge_opts = Some(b);
+        self.kind_with("badge", Some(("badge", Value::Object(b))))
+    }
+
+    /// An icon keyed by the stored value; a value without an entry shows as text.
+    pub fn icon_map(
+        self,
+        entries: impl IntoIterator<Item = (impl Into<String>, IconMapSpec)>,
+    ) -> Self {
+        let map = entries
+            .into_iter()
+            .map(|(key, spec)| {
+                let mut item = Map::new();
+                item.insert("icon".into(), Value::String(spec.icon));
+                if let Some(c) = spec.color {
+                    item.insert("color".into(), Value::String(c));
+                }
+                (key.into(), Value::Object(item))
+            })
+            .collect();
+        self.kind_with("icon", Some(("iconMap", Value::Object(map))))
+    }
+
+    /// A thumbnail image.
+    pub fn image(self) -> Self {
+        self.kind_with("image", None)
+    }
+
+    /// A color swatch.
+    pub fn color(self) -> Self {
+        self.kind_with("color", None)
+    }
+
+    fn shape(mut self, shape: &str) -> Self {
+        self.kind_meta
+            .insert("shape".into(), Value::String(shape.into()));
+        self
+    }
+
+    /// Square image shape. The last shape call wins.
+    pub fn square(self) -> Self {
+        self.shape("square")
+    }
+
+    /// Circular image shape. The last shape call wins.
+    pub fn circular(self) -> Self {
+        self.shape("circular")
+    }
+
+    /// Rounded image shape. The last shape call wins.
+    pub fn rounded(self) -> Self {
+        self.shape("rounded")
+    }
+
+    /// Alt text of the image thumbnail.
+    pub fn alt(mut self, alt: impl Into<String>) -> Self {
+        self.kind_meta
+            .insert("alt".into(), Value::String(alt.into()));
         self
     }
 
     pub fn prefix(mut self, text: impl Into<String>) -> Self {
-        self.prefix = Some(TextBlock::new(text).into_node().to_value());
+        let node = TextBlock::new(text).into_node().to_value();
+        self.affixes.insert("prefix".into(), node);
         self
     }
 
     pub fn suffix(mut self, text: impl Into<String>) -> Self {
-        self.suffix = Some(TextBlock::new(text).into_node().to_value());
+        let node = TextBlock::new(text).into_node().to_value();
+        self.affixes.insert("suffix".into(), node);
         self
     }
 
-    // Inline editable columns
+    /// An inline boolean toggle (`kind: boolean`).
     pub fn toggle(mut self) -> Self {
+        self.assert_writable("toggle");
         self.kind = Some("boolean".into());
         self.editable_as = Some("boolean".into());
         self
     }
 
+    /// An inline text input (`kind: text` unless a kind is set).
     pub fn text_input(mut self) -> Self {
-        self.kind = Some("text".into());
+        self.assert_writable("text_input");
+        self.kind.get_or_insert_with(|| "text".into());
         self.editable_as = Some("text".into());
         self
     }
 
+    /// An inline select (`kind: select` unless a kind is set). Options alone validate
+    /// nothing: add `Rule::In` through [`rules`](Self::rules).
     pub fn select_column(mut self) -> Self {
-        self.kind = Some("select".into());
+        self.assert_writable("select_column");
+        self.kind.get_or_insert_with(|| "select".into());
         self.editable_as = Some("select".into());
         self
     }
 
+    /// An inline number input (`kind: number` unless a kind is set); cells stay raw.
     pub fn number_input(mut self) -> Self {
-        self.kind = Some("number".into());
+        self.assert_writable("number_input");
+        self.kind.get_or_insert_with(|| "number".into());
         self.editable_as = Some("number".into());
         self
     }
@@ -365,12 +700,6 @@ impl Column {
         self
     }
 
-    /// Column width as a CSS length (e.g. `"120px"`, `"10%"`).
-    pub fn width(mut self, width: impl Into<String>) -> Self {
-        self.width = Some(width.into());
-        self
-    }
-
     /// Renders a copy-to-clipboard button next to the cell value.
     pub fn copyable(mut self, message: Option<String>) -> Self {
         self.copyable = Some((message.unwrap_or_else(|| "Copied".into()), 2000));
@@ -383,13 +712,13 @@ impl Column {
         self
     }
 
+    /// A link cell: `f` turns the row into the URL, which replaces the cell's value.
     pub fn link(
         mut self,
-        f: impl Fn(&Map<String, Value>) -> Value + Send + Sync + 'static,
+        f: impl Fn(&Row) -> Value + Send + Sync + 'static,
         external: bool,
         icon: Option<&str>,
     ) -> Self {
-        self.kind = Some("link".into());
         let mut l = Map::new();
         if external {
             l.insert("external".into(), Value::Bool(true));
@@ -397,73 +726,50 @@ impl Column {
         if let Some(ic) = icon {
             l.insert("icon".into(), Value::String(ic.into()));
         }
-        self.link_opts = Some(l);
         self.link_fn = Some(Arc::new(f));
-        self
+        let meta = (!l.is_empty()).then(|| ("link", Value::Object(l)));
+        self.kind_with("link", meta)
     }
 
+    /// One header and one stacked cell over several leaf columns.
     pub fn group(mut self, columns: impl IntoIterator<Item = Column>) -> Self {
         self.kind = Some("group".into());
         self.group_columns = columns.into_iter().collect();
         self
     }
 
+    /// Whether the column is inline-editable.
+    #[must_use]
+    pub fn is_editable(&self) -> bool {
+        self.editable_as.is_some()
+    }
+
+    /// Whether the server lets the column reach the wire and the rows.
+    #[must_use]
+    pub fn is_visible(&self) -> bool {
+        self.visible
+    }
+
+    /// The field the query sorts by when this column is sorted.
+    #[must_use]
+    pub fn sort_field(&self) -> &str {
+        self.sort_by.as_deref().unwrap_or(&self.name)
+    }
+
+    /// The column's wire object, in PHP's key order.
+    #[must_use]
     pub fn to_value(&self) -> Value {
         let mut m = Map::new();
         m.insert("name".into(), Value::String(self.name.clone()));
-        if let Some(ref l) = self.label {
-            m.insert("label".into(), Value::String(l.clone()));
-        }
-        if let Some(ref k) = self.kind {
-            m.insert("kind".into(), Value::String(k.clone()));
-        }
-        if self.sortable {
-            m.insert("sortable".into(), Value::Bool(true));
-        }
-        if self.column_searchable {
-            m.insert("columnSearchable".into(), Value::Bool(true));
-        }
-        if self.sticky {
-            m.insert("sticky".into(), Value::Bool(true));
-        }
-        if self.no_wrap {
-            m.insert("noWrap".into(), Value::Bool(true));
-        }
-        if self.emphasized {
-            m.insert("emphasized".into(), Value::Bool(true));
-        }
-        if self.muted {
-            m.insert("muted".into(), Value::Bool(true));
-        }
-        if let Some(ref d) = self.description {
-            m.insert("description".into(), Value::String(d.clone()));
-        }
-        if let Some(ref fmt) = self.format {
-            m.insert("format".into(), Value::String(fmt.clone()));
-        }
-        if let Some(ref sh) = self.shape {
-            m.insert("shape".into(), Value::String(sh.clone()));
-        }
-        if let Some(ref alt) = self.alt {
-            m.insert("alt".into(), Value::String(alt.clone()));
-        }
-        if let Some(lc) = self.line_clamp {
-            m.insert("lineClamp".into(), Value::Number(lc.into()));
-        }
-        if let Some(ref w) = self.width {
-            m.insert("width".into(), Value::String(w.clone()));
-        }
-        if let Some((ref msg, dur)) = self.copyable {
-            let mut cp = Map::new();
-            cp.insert("message".into(), Value::String(msg.clone()));
-            cp.insert("duration".into(), Value::Number(dur.into()));
-            m.insert("copyable".into(), Value::Object(cp));
+        self.display_wire(&mut m);
+        m.extend(self.kind_meta.clone());
+        m.extend(self.affixes.clone());
+        if !self.group_columns.is_empty() {
+            let children = self.group_columns.iter().map(Column::to_value).collect();
+            m.insert("columns".into(), Value::Array(children));
         }
         if let Some(ref exp) = self.export_opts {
             m.insert("export".into(), Value::Object(exp.clone()));
-        }
-        if let Some(ref cur) = self.currency {
-            m.insert("currency".into(), Value::String(cur.clone()));
         }
         if !self.summaries.is_empty() {
             m.insert(
@@ -471,39 +777,68 @@ impl Column {
                 serde_json::to_value(&self.summaries).expect("Summary serialization is infallible"),
             );
         }
-        if let Some(ref b) = self.badge_opts {
-            m.insert("badge".into(), Value::Object(b.clone()));
-        }
-        if let Some(ref p) = self.prefix {
-            m.insert("prefix".into(), p.clone());
-        }
-        if let Some(ref s) = self.suffix {
-            m.insert("suffix".into(), s.clone());
-        }
-        if let Some(ref as_kind) = self.editable_as {
-            let mut ed = Map::new();
-            ed.insert("as".into(), Value::String(as_kind.clone()));
-            let constraints = to_constraints(&self.editable_rules);
-            if !constraints.is_empty() {
-                ed.insert("constraints".into(), Value::Object(constraints));
-            }
-            if let Some(ref opts) = self.editable_options {
-                ed.insert("options".into(), Value::Array(opts.clone()));
-            }
-            if !self.editable_input.is_empty() {
-                ed.insert("input".into(), Value::Object(self.editable_input.clone()));
-            }
-            m.insert("editable".into(), Value::Object(ed));
-        }
-        if let Some(ref l) = self.link_opts {
-            m.insert("link".into(), Value::Object(l.clone()));
-        }
-        if !self.group_columns.is_empty() {
-            m.insert(
-                "columns".into(),
-                Value::Array(self.group_columns.iter().map(Column::to_value).collect()),
-            );
+        if let Some(editable) = self.editable_wire() {
+            m.insert("editable".into(), editable);
         }
         Value::Object(m)
+    }
+
+    /// `label` through `copyable`.
+    fn display_wire(&self, m: &mut Map<String, Value>) {
+        let text = |v: &Option<String>| v.clone().map(Value::String);
+        let flag = |on: bool| on.then_some(Value::Bool(true));
+        let entries = [
+            ("label", text(&self.label)),
+            ("kind", text(&self.kind)),
+            ("sortable", flag(self.sortable)),
+            ("searchable", flag(self.searchable)),
+            ("columnSearchable", flag(self.column_searchable)),
+            ("toggleable", flag(self.toggleable)),
+            ("hiddenByDefault", flag(self.hidden_by_default)),
+            ("align", self.align.map(|a| Value::String(a.into()))),
+            ("icon", self.icon.as_ref().map(Icon::to_value)),
+            ("width", text(&self.width)),
+            ("sticky", flag(self.sticky)),
+            ("wrap", self.wrap.map(Value::Bool)),
+            ("noWrap", flag(self.no_wrap)),
+            ("lineClamp", self.line_clamp.map(Value::from)),
+            ("tooltip", text(&self.tooltip)),
+            ("description", text(&self.description)),
+            ("emphasized", flag(self.emphasized)),
+            ("muted", flag(self.muted)),
+            ("uppercase", flag(self.uppercase)),
+            ("translatable", flag(self.translatable)),
+            ("copyable", self.copyable_wire()),
+        ];
+        m.extend(
+            entries
+                .into_iter()
+                .filter_map(|(k, v)| v.map(|v| (k.to_string(), v))),
+        );
+    }
+
+    fn copyable_wire(&self) -> Option<Value> {
+        let (ref msg, dur) = *self.copyable.as_ref()?;
+        let mut cp = Map::new();
+        cp.insert("message".into(), Value::String(msg.clone()));
+        cp.insert("duration".into(), Value::Number(dur.into()));
+        Some(Value::Object(cp))
+    }
+
+    fn editable_wire(&self) -> Option<Value> {
+        let as_kind = self.editable_as.as_ref()?;
+        let mut ed = Map::new();
+        ed.insert("as".into(), Value::String(as_kind.clone()));
+        let constraints = to_constraints(&self.editable_rules);
+        if !constraints.is_empty() {
+            ed.insert("constraints".into(), Value::Object(constraints));
+        }
+        if let Some(ref opts) = self.editable_options {
+            ed.insert("options".into(), Value::Array(opts.clone()));
+        }
+        if !self.editable_input.is_empty() {
+            ed.insert("input".into(), Value::Object(self.editable_input.clone()));
+        }
+        Some(Value::Object(ed))
     }
 }

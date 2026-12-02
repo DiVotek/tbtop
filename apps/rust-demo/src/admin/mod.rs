@@ -7,9 +7,7 @@ pub mod vite;
 use std::sync::Arc;
 
 use tbtop_admin::prelude::*;
-use tbtop_admin::server::{SqlDriver, SqlSource};
-
-use crate::models::{Brand, Post};
+use tbtop_admin::server::SqlDriver;
 
 /// The `/admin` panel. Tables read the database through `SqlDriver`; uploads go to the
 /// `public` storage disk.
@@ -27,22 +25,9 @@ pub fn panel() -> TabletopAdmin {
     // The package ships no database-backed notification store yet: the bell is in-memory.
     let notifications = Arc::new(InMemoryNotificationStore::new());
     TabletopAdmin::new(config)
-        .driver(Arc::new(driver()))
+        // One driver for every table: each table names its model (`s.table_for::<Post>()`).
+        .driver(Arc::new(SqlDriver::new()))
         .disk(Arc::new(StorageDisk::public()))
         .notifications(notifications.clone())
         .pages(pages::all(notifications))
-}
-
-/// The table sources: models, with soft-deleted posts left out and users without secrets.
-fn driver() -> SqlDriver {
-    SqlDriver::new()
-        .source(
-            "posts",
-            SqlSource::model::<Post>().scope(Post::deleted_at.is_null()),
-        )
-        .model::<Brand>()
-        .source(
-            "users",
-            SqlSource::table("users").columns(["id", "name", "email", "role", "created_at"]),
-        )
 }

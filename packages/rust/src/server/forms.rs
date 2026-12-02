@@ -32,8 +32,13 @@ pub(crate) async fn submit(
         .form(&route.form)
         .cloned()
         .ok_or_else(|| AdminError::not_found("Form not found."))?;
-    let rules = form.field_rule_entries();
-    let validated = match page.admin().validator().validate(&body, &rules).await {
+    let locales = page.admin().content_locales();
+    let rules = form.field_rule_entries(&locales);
+    let validator = page
+        .admin()
+        .validator()
+        .attributes(form.field_attributes(&locales));
+    let validated = match validator.validate(&body, &rules).await {
         Ok(validated) => validated,
         Err(failure) => return failed(&page, &inertia, failure.into()),
     };

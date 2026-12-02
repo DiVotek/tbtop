@@ -154,6 +154,21 @@ impl<'a> Validator<'a> {
         self
     }
 
+    /// Adds `:attribute` names for many keys or patterns at once (see [`Self::attribute`]).
+    #[must_use]
+    pub fn attributes<K, L>(mut self, labels: impl IntoIterator<Item = (K, L)>) -> Self
+    where
+        K: Into<String>,
+        L: Into<String>,
+    {
+        self.attributes.extend(
+            labels
+                .into_iter()
+                .map(|(key, label)| (key.into(), label.into())),
+        );
+        self
+    }
+
     /// Overrides a message template by rule (`min`) or rule and size family (`min.string`).
     #[must_use]
     pub fn message(mut self, rule: impl Into<String>, template: impl Into<String>) -> Self {

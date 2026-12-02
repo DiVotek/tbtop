@@ -17,10 +17,12 @@ pub mod page_url;
 mod pages;
 pub mod panel;
 mod query;
+pub mod relation;
 mod respond;
 pub(crate) mod routes;
 mod session;
 pub mod signing;
+pub mod source;
 // Unit tests build it too: the dev-dependency enables laravel-rust's SQLite backend.
 #[cfg(any(feature = "database", test))]
 pub mod sql_driver;
@@ -29,8 +31,8 @@ mod uploads;
 
 pub use admin::{LOCALE_SESSION_KEY, TabletopAdmin};
 pub use driver::{
-    Aggregate, Clause, InMemoryDriver, QueryDriver, QueryResult, TableQuery, aggregate_in_memory,
-    compute_aggregate,
+    Aggregate, Clause, InMemoryDriver, QueryDriver, QueryResult, TablePlan, TableQuery,
+    aggregate_in_memory, compute_aggregate,
 };
 pub use forms::EFFECTS_FLASH_KEY;
 pub use media::{
@@ -39,9 +41,12 @@ pub use media::{
 pub use page_url::{PageUrlError, PageUrls};
 pub use panel::{
     Appearance, Brand, Chrome, DefaultChrome, Disk, EnvironmentIndicator, InMemoryDisk,
-    InMemoryNotificationStore, NavItem, Notification, NotificationStore, Page, PanelConfig,
-    StorageDisk, StoredFile, UserMenuItem, json_map, vite_dev_tags, vite_manifest_tags,
+    InMemoryNotificationStore, NavBadge, NavItem, Notification, NotificationStore, Page,
+    PanelConfig, StorageDisk, StoredFile, UserMenuItem, json_map, vite_dev_tags,
+    vite_manifest_tags,
 };
+pub use relation::{RelatedField, RelationKind, RelationLink};
 pub use signing::{SignatureError, UrlSigner};
+pub use source::TableSource;
 #[cfg(any(feature = "database", test))]
-pub use sql_driver::{SqlDriver, SqlSource};
+pub use sql_driver::SqlDriver;

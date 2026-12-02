@@ -19,7 +19,7 @@ mod storage;
 mod vite;
 
 pub use config::{
-    Appearance, Brand, Chrome, DefaultChrome, EnvironmentIndicator, NavItem, PanelConfig,
+    Appearance, Brand, Chrome, DefaultChrome, EnvironmentIndicator, NavBadge, NavItem, PanelConfig,
     UserMenuItem,
 };
 pub use notifications::{InMemoryNotificationStore, Notification, NotificationStore};
@@ -55,9 +55,19 @@ pub trait Page: Any + Send + Sync {
         !self.path().contains('{')
     }
 
-    /// Optional badge text rendered beside the navigation item (e.g. row count).
-    fn nav_badge(&self) -> Option<String> {
-        None
+    /// Optional badge beside the navigation item, such as a count of new rows. Awaited for
+    /// every request that renders the navigation, concurrently with the other pages' badges;
+    /// `ctx` is the request's (user, locale). An error is logged and the badge left out, never
+    /// a failed page.
+    ///
+    /// ```ignore
+    /// async fn nav_badge(&self, _ctx: &RenderContext) -> Result<Option<NavBadge>, AdminError> {
+    ///     let new = Lead::query().filter(Lead::status.eq("new")).count().await?;
+    ///     Ok((new > 0).then(|| NavBadge::new(new).color(Color::Danger)))
+    /// }
+    /// ```
+    async fn nav_badge(&self, _ctx: &RenderContext) -> Result<Option<NavBadge>, AdminError> {
+        Ok(None)
     }
 
     /// Shell layout name sent to `@tbtop/inertia-admin` (`"admin"` or `"auth"`).
