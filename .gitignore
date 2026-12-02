@@ -11,3 +11,6 @@ dist/
 .wrangler/
 apps/rust-demo/database/*.sqlite*
 apps/rust-demo/public/build/
+
+# Library crate: no committed lockfile
+packages/rust/Cargo.lock
