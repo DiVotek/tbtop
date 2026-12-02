@@ -231,9 +231,13 @@ async fn unique(
     ignore: Option<&str>,
 ) -> EngineResult<RuleOutcome> {
     let rows = lookup(validator, rule, input, table, column, 10).await?;
+    // `lookup` fails without a driver, so one is set here.
+    let key = validator
+        .driver
+        .map_or("id", |driver| driver.key_name_for(table));
     let taken = rows.iter().any(|row| match ignore {
         None => true,
-        Some(ignored) => row.get("id").map(id_text).as_deref() != Some(ignored),
+        Some(ignored) => row.get(key).map(id_text).as_deref() != Some(ignored),
     });
     Ok((!taken).into())
 }

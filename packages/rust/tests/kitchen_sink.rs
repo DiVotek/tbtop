@@ -114,7 +114,8 @@ fn build_kitchen_sink() -> Node {
                     .hidden_if(Cond::equals("period", "all"))
                     .into_node(),
                 s.stat("Signups")
-                    .value_fn(|_| json!(7))
+                    .value(7)
+                    .value_fn(|_| async { Ok(json!(7)) })
                     .params([s
                         .select("range")
                         .options([
@@ -126,11 +127,11 @@ fn build_kitchen_sink() -> Node {
                 s.chart("byMonth", ChartType::Line, by_month_opts)
                     .into_node(),
                 s.chart("byStatus", ChartType::Donut, by_status_opts)
-                    .query(|_| json!([]))
+                    .query(|_| async { Ok(json!([])) })
                     .hidden_if(Cond::not_equals("view", "status"))
                     .into_node(),
                 s.chart("byInterval", ChartType::Bar, by_interval_opts)
-                    .query(|_| json!([]))
+                    .query(|_| async { Ok(json!([])) })
                     .params(fields![
                         s.select("interval")
                             .options([
@@ -215,7 +216,7 @@ fn build_kitchen_sink() -> Node {
                     .open_url_in_new_tab(),
                 s.action("archive")
                     .label("Archive")
-                    .handle(|_| Effects::new(), [Need::Row]),
+                    .handle(|_: ActionCtx| async { Ok(Effects::new()) }, [Need::Row]),
             ],
         ),
         s.flex()
@@ -351,10 +352,13 @@ fn post_form(s: &S) -> Node {
                             "write".into(),
                             "delete".into(),
                         ]))
-                        .creatable([s.text("name").label("Permission name").required()], |v| {
-                            let name = v.get("name").cloned().unwrap_or(Value::Null);
-                            json!({ "value": name, "label": name })
-                        }),
+                        .creatable(
+                            [s.text("name").label("Permission name").required()],
+                            |v: Map<String, Value>| async move {
+                                let name = v.get("name").cloned().unwrap_or(Value::Null);
+                                Ok(json!({ "value": name, "label": name }))
+                            },
+                        ),
                 ),
                 FormChild::from(s.select("car_id").searchable().options([
                     FieldOption::new(12, "Toyota Camry").display_image(
@@ -411,12 +415,15 @@ fn post_form(s: &S) -> Node {
                     s.relation("category_id")
                         .label_key("name")
                         .searchable()
-                        .query(|_, _| Vec::new())
-                        .creatable([s.text("name").label("Name").required()], |v| {
-                            let mut out = v.clone();
-                            out.insert("id".into(), json!(1));
-                            Value::Object(out)
-                        }),
+                        .options_using(|_, _| async { Ok(Vec::new()) })
+                        .creatable(
+                            [s.text("name").label("Name").required()],
+                            |v: Map<String, Value>| async move {
+                                let mut out = v;
+                                out.insert("id".into(), json!(1));
+                                Ok(Value::Object(out))
+                            },
+                        ),
                 ),
                 FormChild::from(
                     s.repeater("sections")
@@ -496,7 +503,7 @@ fn post_form(s: &S) -> Node {
             ],
         )
         .record(json!({ "title": "Hello" }))
-        .on_submit(|_| Effects::new());
+        .on_submit(|_: FormSubmitCtx| async { Ok(Effects::new()) });
 
     (form).into_node()
 }
@@ -532,12 +539,14 @@ fn posts_table(s: &S) -> Node {
             Column::new("published")
                 .label("Published")
                 .toggle()
-                .on_save(|_, _| Some(Effects::new().refresh_table("posts"))),
+                .on_save(|_: InlineSaveCtx| async {
+                    Ok(Some(Effects::new().refresh_table("posts")))
+                }),
             Column::new("title_edit")
                 .label("Title (editable)")
                 .text_input()
                 .rules([Rule::Required, Rule::Max(200.0)])
-                .on_save(|_, _| None),
+                .on_save(|_: InlineSaveCtx| async { Ok(None) }),
             Column::new("status_edit")
                 .label("Status (editable)")
                 .select_column()
@@ -549,14 +558,14 @@ fn posts_table(s: &S) -> Node {
                     Rule::Required,
                     Rule::In(vec!["draft".into(), "published".into()]),
                 ])
-                .on_save(|_, _| None),
+                .on_save(|_: InlineSaveCtx| async { Ok(None) }),
             Column::new("price")
                 .label("Price (editable)")
                 .number_input()
                 .step(0.01)
                 .suffix("USD")
                 .rules([Rule::Required, Rule::Numeric, Rule::Min(0.0)])
-                .on_save(|_, _| None),
+                .on_save(|_: InlineSaveCtx| async { Ok(None) }),
             Column::new("rank").number().prefix("#").label("Rank"),
             Column::new("view").label("View").link(
                 |row| {
@@ -618,20 +627,23 @@ fn posts_table(s: &S) -> Node {
                 .tooltip("Edit this record")
                 .hidden_if(Cond::equals("published", true))
                 .authorize("kitchen-sink-edit")
-                .handle(|_| Effects::new(), [Need::Row]),
+                .handle(|_: ActionCtx| async { Ok(Effects::new()) }, [Need::Row]),
             s.action("delete")
                 .label("Delete")
                 .color("danger")
                 .icon("trash")
                 .disabled_if(Cond::truthy("locked"))
                 .confirm("Delete?", Some("No undo."))
-                .handle(|_| Effects::new(), [Need::Row]),
+                .handle(|_: ActionCtx| async { Ok(Effects::new()) }, [Need::Row]),
         ])
         .bulk_actions([s
             .action("bulk-delete")
             .label("Delete selected")
             .hidden_if(Cond::equals("role", "manager"))
-            .handle(|_| Effects::new(), [Need::Selection])])
+            .handle(
+                |_: ActionCtx| async { Ok(Effects::new()) },
+                [Need::Selection],
+            )])
         .simple_pagination();
 
     (table).into_node()
@@ -678,8 +690,8 @@ fn modal_actions(s: &S) -> Vec<tbtop_admin::dsl::ActionBuilder> {
                 ],
             ),
             "Edit post",
-            |_| json!({ "title": "Hello", "published": true }),
-            |_| Effects::new(),
+            |_: RowCtx| async { Ok(json!({ "title": "Hello", "published": true })) },
+            |_: ActionCtx| async { Ok(Effects::new()) },
         ),
         s.action("validate").label("Validate").modal(
             "Validate",
@@ -689,7 +701,9 @@ fn modal_actions(s: &S) -> Vec<tbtop_admin::dsl::ActionBuilder> {
                     .label("Check")
                     .color("primary")
                     .handle(
-                        |_| Effects::new().halt_modal("Title is required."),
+                        |_: ActionCtx| async {
+                            Ok(Effects::new().halt_modal("Title is required."))
+                        },
                         [Need::Form],
                     )]),
             ),
@@ -700,11 +714,11 @@ fn modal_actions(s: &S) -> Vec<tbtop_admin::dsl::ActionBuilder> {
                 "createPost",
                 vec![FormChild::from(s.text("title").label("Title").required())],
             ),
-            |_| Effects::new(),
+            |_: ActionCtx| async { Ok(Effects::new()) },
         ),
         s.view_action(
             s.display_value(Value::Null).field("title").into_node(),
-            |_| json!({ "title": "Hello" }),
+            |_: RowCtx| async { Ok(json!({ "title": "Hello" })) },
         ),
     ]
 }

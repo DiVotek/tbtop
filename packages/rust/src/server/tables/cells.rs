@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::dsl::Effects;
+use crate::dsl::table::InlineSaveCtx;
 use crate::error::AdminError;
 use crate::server::context::ResolvedPage;
 use crate::server::respond;
@@ -61,14 +62,22 @@ pub(crate) async fn update(
         value = validated.get(&col.name).cloned().unwrap_or(Value::Null);
     }
 
+    if let Some(check) = col.on_save_check {
+        check(&col.name, &value)?;
+    }
     let patch: Map<String, Value> = [(col.name.clone(), value.clone())].into_iter().collect();
     let driver = page.admin().query_driver()?;
     driver.update_row(source(&table), &id, &patch).await?;
 
     let effects = match col.on_save_fn {
-        Some(ref on_save) => on_save((id, value))
-            .await?
-            .map_or_else(|| Value::Array(Vec::new()), |e| e.to_value()),
+        Some(ref on_save) => on_save(InlineSaveCtx {
+            id,
+            column: col.name.clone(),
+            value,
+            user: page.ctx().user.clone(),
+        })
+        .await?
+        .map_or_else(|| Value::Array(Vec::new()), |e| e.to_value()),
         None => Value::Array(Vec::new()),
     };
     Ok(Json(json!({ "effects": effects })).into_response())

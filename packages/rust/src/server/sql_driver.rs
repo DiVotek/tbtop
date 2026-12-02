@@ -7,7 +7,7 @@
 //! `database-postgres`, `database-mysql`), which forward to `laravel-rust`'s.
 
 mod bind;
-mod row;
+pub(crate) mod row;
 mod schema;
 #[cfg(test)]
 mod tests;
@@ -478,6 +478,14 @@ impl QueryDriver for SqlDriver {
 
     fn key_name(&self) -> &str {
         &self.key_name
+    }
+
+    /// The source's own [`SqlSource::key`], else the driver's [`key_name`](SqlDriver::key_name).
+    fn key_name_for(&self, source: &str) -> &str {
+        self.sources
+            .get(source)
+            .and_then(|spec| spec.key.as_deref())
+            .unwrap_or(&self.key_name)
     }
 }
 

@@ -143,9 +143,11 @@ impl FieldBuilder<kind::Upload> {
 }
 
 impl FieldBuilder<kind::Relation> {
-    /// Record attribute shown as the option label.
-    pub fn label_key(self, key: impl Into<String>) -> Self {
-        self.put("labelKey", key.into())
+    /// Record attribute shown as the option label (also the column `query()` searches).
+    pub fn label_key(mut self, key: impl Into<String>) -> Self {
+        let key = key.into();
+        self.option_keys.label_key = Some(key.clone());
+        self.put("labelKey", key)
     }
 }
 

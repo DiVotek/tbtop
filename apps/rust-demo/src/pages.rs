@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tbtop_admin::prelude::*;
 
 use crate::db::{BlogStore, lexical_doc};
@@ -106,11 +106,14 @@ fn post_form_fields(s: &S, store: &Arc<BlogStore>) -> Vec<FormChild> {
                 .label("Author")
                 .searchable()
                 .options(author_options)
-                .creatable([s.text("name").label("Name").required()], move |v| {
-                    let name = v.get("name").and_then(Value::as_str).unwrap_or("Author");
-                    let (id, label) = store_for_author.create_author(name);
-                    json!({ "value": id.to_string(), "label": label })
-                }),
+                .creatable(
+                    [s.text("name").label("Name").required()],
+                    move |v: Map<String, Value>| {
+                        let name = v.get("name").and_then(Value::as_str).unwrap_or("Author");
+                        let (id, label) = store_for_author.create_author(name);
+                        async move { Ok(json!({ "value": id.to_string(), "label": label })) }
+                    }
+                ),
         )),
         s.section().title("Sections").schema((
             s.repeater("sections")
@@ -176,7 +179,10 @@ impl Page for DashboardPage {
 
         let stat_total = s
             .stat("Total posts")
-            .value_fn(move |_| json!(store_for_stat.count_posts()))
+            .value_fn(move |_| {
+                let count = store_for_stat.count_posts();
+                async move { Ok(json!(count)) }
+            })
             .icon("file-text")
             .url(PostsIndexPage::url(&s.ctx, &[])?);
 
@@ -185,12 +191,12 @@ impl Page for DashboardPage {
             .line_chart("viewsByMonth")
             .x_key("month")
             .series("views", "Views")
-            .query(|_| {
-                json!([
+            .query(|_| async {
+                Ok(json!([
                     { "month": "Oct", "views": 980 },
                     { "month": "Nov", "views": 1640 },
                     { "month": "Dec", "views": 2352 }
-                ])
+                ]))
             });
 
         Ok(s.stack((
@@ -298,12 +304,14 @@ impl Page for PostsIndexPage {
             .record(json!({ "title": "", "slug": "", "intro": "" }));
 
         let quick_action = s
-            .create_action(quick_form, move |ctx| {
+            .create_action(quick_form, move |ctx: ActionCtx| {
                 store_quick.create_post(&ctx.form);
-                Effects::new()
-                    .notify("Post created.")
-                    .close_modal()
-                    .refresh_table("posts")
+                async {
+                    Ok(Effects::new()
+                        .notify("Post created.")
+                        .close_modal()
+                        .refresh_table("posts"))
+                }
             })
             .label("Quick create")
             .slide_over();
@@ -333,17 +341,16 @@ impl Page for PostsIndexPage {
                     ("published", BadgeSpec::new("Published", Color::Success)),
                     ("draft", BadgeSpec::new("Draft", Color::Warning)),
                 ]),
-                Column::new("published")
-                    .label("Live")
-                    .toggle()
-                    .on_save(|_, value| {
-                        let msg = if value.as_bool() == Some(true) {
+                Column::new("published").label("Live").toggle().on_save(
+                    |ctx: InlineSaveCtx| async move {
+                        let msg = if ctx.value.as_bool() == Some(true) {
                             "Post published."
                         } else {
                             "Post unpublished."
                         };
-                        Some(Effects::new().notify(msg).refresh_table("posts"))
-                    }),
+                        Ok(Some(Effects::new().notify(msg).refresh_table("posts")))
+                    },
+                ),
                 Column::new("views")
                     .label("Views")
                     .number()
@@ -387,26 +394,30 @@ impl Page for PostsIndexPage {
                 s.action("duplicate")
                     .label("Duplicate")
                     .icon("copy")
-                    .on_row(move |ctx| {
-                        if let Ok(row) = ctx.row_as::<RowId>() {
+                    .on_row(move |ctx: RowCtx<RowId>| {
+                        if let Some(row) = ctx.row {
                             store_dup.duplicate_post(row.id);
                         }
-                        Effects::new()
-                            .notify("Post duplicated.")
-                            .refresh_table("posts")
+                        async {
+                            Ok(Effects::new()
+                                .notify("Post duplicated.")
+                                .refresh_table("posts"))
+                        }
                     }),
                 s.action("delete")
                     .label("Delete")
                     .color(Color::Danger)
                     .icon("trash")
                     .confirm("Delete post?", Some("This action cannot be undone."))
-                    .on_row(move |ctx| {
-                        if let Ok(row) = ctx.row_as::<RowId>() {
+                    .on_row(move |ctx: RowCtx<RowId>| {
+                        if let Some(row) = ctx.row {
                             store_delete.delete_posts(&[json!(row.id)]);
                         }
-                        Effects::new()
-                            .notify("Post deleted.")
-                            .refresh_table("posts")
+                        async {
+                            Ok(Effects::new()
+                                .notify("Post deleted.")
+                                .refresh_table("posts"))
+                        }
                     }),
             ])
             .bulk_actions([s
@@ -414,11 +425,13 @@ impl Page for PostsIndexPage {
                 .label("Delete selected")
                 .color(Color::Danger)
                 .hidden_if(Cond::equals("role", "viewer"))
-                .on_selection(move |ctx| {
+                .on_selection(move |ctx: SelectionCtx| {
                     let n = store_bulk.delete_posts(&ctx.selection);
-                    Effects::new()
-                        .notify(format!("Deleted {n} posts."))
-                        .refresh_table("posts")
+                    async move {
+                        Ok(Effects::new()
+                            .notify(format!("Deleted {n} posts."))
+                            .refresh_table("posts"))
+                    }
                 })]);
 
         Ok(s.stack((
@@ -484,11 +497,11 @@ impl Page for PostCreatePage {
                 "author_id": "1",
                 "sections": [],
             }))
-            .on_submit(move |ctx| {
+            .on_submit(move |ctx: FormSubmitCtx| {
                 let id = store_create.create_post(&ctx.data);
                 let edit =
                     PostEditPage::url(&urls, &[("post", &id)]).unwrap_or_else(|_| index.clone());
-                Effects::new().notify("Post created.").redirect(edit)
+                async { Ok(Effects::new().notify("Post created.").redirect(edit)) }
             });
 
         Ok(s.stack((s.heading("New post"), form)))
@@ -529,7 +542,7 @@ impl Page for PostEditPage {
             .action("unpublish")
             .label("Unpublish")
             .without_validation()
-            .on_form(move |_| {
+            .on_form(move |_: ActionCtx| {
                 let patch = UnpublishPatch {
                     status: "draft",
                     published: false,
@@ -538,9 +551,11 @@ impl Page for PostEditPage {
                 if let Ok(Value::Object(map)) = serde_json::to_value(&patch) {
                     store_unpublish.update_post(id, &map);
                 }
-                Effects::new()
-                    .notify("Post unpublished.")
-                    .set_form_data(&patch)
+                async move {
+                    Ok(Effects::new()
+                        .notify("Post unpublished.")
+                        .set_form_data(&patch))
+                }
             });
 
         let delete_action = s
@@ -550,9 +565,10 @@ impl Page for PostEditPage {
             .confirm("Delete post?", Some("This cannot be undone."))
             .on_click(move |_| {
                 store_delete.delete_posts(&[json!(id)]);
-                Effects::new()
+                let effects = Effects::new()
                     .notify("Post deleted.")
-                    .redirect(index.clone())
+                    .redirect(index.clone());
+                async { Ok(effects) }
             });
 
         let mut children: Vec<FormChild> = vec![
@@ -579,10 +595,13 @@ impl Page for PostEditPage {
             .into(),
         );
 
-        let form = s.form("post", children).record(post).on_submit(move |ctx| {
-            store_save.update_post(id, &ctx.data);
-            Effects::new().notify("Saved.")
-        });
+        let form = s
+            .form("post", children)
+            .record(post)
+            .on_submit(move |ctx: FormSubmitCtx| {
+                store_save.update_post(id, &ctx.data);
+                async { Ok(Effects::new().notify("Saved.")) }
+            });
 
         Ok(s.stack((s.heading(format!("Edit post #{id}")), form)))
     }

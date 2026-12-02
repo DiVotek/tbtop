@@ -41,6 +41,7 @@ use super::walk::Interactive;
 mod capabilities;
 mod kinds;
 mod options;
+pub(crate) mod query;
 
 pub use capabilities::{
     HasAsyncOptions, HasFiles, HasInputMode, HasMask, HasMultiple, HasNumericBounds, HasOptions,
@@ -85,6 +86,7 @@ pub const FIELD_KINDS: &[&str] = &[
 pub mod kind;
 
 use kind::FieldKind;
+use query::{OptionKeys, OptionRowsFn};
 
 /// The untyped field kind: custom fields (`S::custom_field`) and the stored form of every field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +107,10 @@ pub struct FieldBuilder<K = Dynamic> {
     pub options_query: Option<OptionsQueryFn>,
     /// Option hydration for stored values.
     pub options_load: Option<OptionsLoadFn>,
+    /// Database-backed options (`query()`), run by the options endpoints.
+    pub(crate) options_rows: Option<OptionRowsFn>,
+    /// Columns and cap of the database-backed options.
+    pub(crate) option_keys: OptionKeys,
     /// Creatable mini-form handler.
     pub create_handler: Option<CreatableFn>,
     /// Creatable mini-form fields.
@@ -130,6 +136,8 @@ impl<K> Clone for FieldBuilder<K> {
             included: self.included,
             options_query: self.options_query.clone(),
             options_load: self.options_load.clone(),
+            options_rows: self.options_rows.clone(),
+            option_keys: self.option_keys.clone(),
             create_handler: self.create_handler.clone(),
             create_fields: self.create_fields.clone(),
             disabled_ranges_fn: self.disabled_ranges_fn.clone(),
@@ -186,6 +194,8 @@ impl<K> FieldBuilder<K> {
             included: true,
             options_query: None,
             options_load: None,
+            options_rows: None,
+            option_keys: OptionKeys::default(),
             create_handler: None,
             create_fields: Vec::new(),
             disabled_ranges_fn: None,
@@ -206,6 +216,8 @@ impl<K> FieldBuilder<K> {
             included: self.included,
             options_query: self.options_query,
             options_load: self.options_load,
+            options_rows: self.options_rows,
+            option_keys: self.option_keys,
             create_handler: self.create_handler,
             create_fields: self.create_fields,
             disabled_ranges_fn: self.disabled_ranges_fn,

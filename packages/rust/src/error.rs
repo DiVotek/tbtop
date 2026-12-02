@@ -186,7 +186,7 @@ impl From<ValidationErrors> for AdminError {
     }
 }
 
-/// `?` on a `serde_json` error deserializes **client input** (`data_as`, `row_as`, …):
+/// `?` on a `serde_json` error deserializes **client input** (typed callback data, …):
 /// a malformed or mistyped payload is the client's fault (`400`). An I/O failure while
 /// reading is ours (`500`). Serializing our own values must not go through this impl —
 /// map those failures with [`AdminError::internal`].

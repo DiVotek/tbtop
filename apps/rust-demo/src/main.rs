@@ -80,8 +80,8 @@ fn build_admin() -> TabletopAdmin {
         })
         .page(PostDetailPage { store })
         .page(
-            ProfilePage::new(|_| Effects::new().notify("Profile updated."))
-                .on_update_password(|_| Effects::new().notify("Password updated.")),
+            ProfilePage::new(|_| async { Ok(Effects::new().notify("Profile updated.")) })
+                .on_update_password(|_| async { Ok(Effects::new().notify("Password updated.")) }),
         )
 }
 

@@ -15,7 +15,7 @@ mod column;
 mod summary;
 mod tab;
 
-pub use column::{Column, InlineSaveFn, RowFn};
+pub use column::{Column, InlineSaveCtx, InlineSaveFn, RowFn};
 pub use summary::{Summary, SummaryCustomFn, SummaryKind};
 pub use tab::Tab;
 

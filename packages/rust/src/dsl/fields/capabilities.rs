@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::error::AdminError;
 
-use crate::dsl::callback::{from_async, from_sync};
+use crate::dsl::callback::{CallbackData, decode_fields, decoding, from_async};
 use crate::dsl::enums::InputMode;
 use crate::dsl::node::serialize_detached;
 use crate::dsl::rules::Rule;
@@ -87,19 +87,11 @@ impl<K: HasAsyncOptions> FieldBuilder<K> {
         put_depends_on(self, fields)
     }
 
-    /// Synchronous option search: `(search, deps)` -> options.
-    pub fn query(
-        mut self,
-        f: impl Fn(&str, &Map<String, Value>) -> Vec<FieldOption> + Send + Sync + 'static,
-    ) -> Self {
-        self.options_query = Some(from_sync(move |(search, deps): (String, _)| {
-            f(&search, &deps)
-        }));
-        self
-    }
-
-    /// Async option search: `(search, deps)` -> options.
-    pub fn query_async<Fut>(
+    /// Options from a closure: `(search, deps)` -> options, for a source that is not a
+    /// database query (an API, a config list, an enum). Applying `search` and capping the
+    /// result count are the closure's job. Stored values resolve through
+    /// [`on_load`](Self::on_load), else through this closure's unfiltered list.
+    pub fn options_using<Fut>(
         mut self,
         f: impl Fn(String, Map<String, Value>) -> Fut + Send + Sync + 'static,
     ) -> Self
@@ -107,22 +99,13 @@ impl<K: HasAsyncOptions> FieldBuilder<K> {
         Fut: Future<Output = Result<Vec<FieldOption>, AdminError>> + Send + 'static,
     {
         self.options_query = Some(from_async(move |(search, deps)| f(search, deps)));
+        self.options_rows = None;
         self
     }
 
-    /// Hydrates the label(s) of stored value(s) (`{ value }` / `{ values }` requests).
-    pub fn on_load(
-        mut self,
-        f: impl Fn(&[Value], &Map<String, Value>) -> Vec<FieldOption> + Send + Sync + 'static,
-    ) -> Self {
-        self.options_load = Some(from_sync(move |(vals, deps): (Vec<Value>, _)| {
-            f(&vals, &deps)
-        }));
-        self
-    }
-
-    /// Async variant of [`FieldBuilder::on_load`].
-    pub fn on_load_async<Fut>(
+    /// Resolves stored value(s) to options (`{ value }` / `{ values }` requests) for
+    /// [`options_using`](Self::options_using): `(values, deps)` -> options.
+    pub fn on_load<Fut>(
         mut self,
         f: impl Fn(Vec<Value>, Map<String, Value>) -> Fut + Send + Sync + 'static,
     ) -> Self
@@ -133,28 +116,19 @@ impl<K: HasAsyncOptions> FieldBuilder<K> {
         self
     }
 
-    /// Adds a "create" mini-form whose synchronous handler returns the new option.
-    pub fn creatable(
+    /// Adds a "create" mini-form. Its fields' rules validate the submission, which
+    /// deserializes into `T` (a mismatch is a `422` on the field); the handler returns the
+    /// new option (`{value, label}`).
+    pub fn creatable<T, Fut>(
         self,
         fields: impl IntoIterator<Item = impl Into<FieldBuilder>>,
-        handler: impl Fn(&Map<String, Value>) -> Value + Send + Sync + 'static,
-    ) -> Self {
-        self.creatable_with(
-            fields,
-            from_sync(move |data: Map<String, Value>| handler(&data)),
-        )
-    }
-
-    /// Async variant of [`FieldBuilder::creatable`].
-    pub fn creatable_async<Fut>(
-        self,
-        fields: impl IntoIterator<Item = impl Into<FieldBuilder>>,
-        handler: impl Fn(Map<String, Value>) -> Fut + Send + Sync + 'static,
+        handler: impl Fn(T) -> Fut + Send + Sync + 'static,
     ) -> Self
     where
+        T: CallbackData,
         Fut: Future<Output = Result<Value, AdminError>> + Send + 'static,
     {
-        self.creatable_with(fields, from_async(handler))
+        self.creatable_with(fields, decoding(decode_fields::<T>, handler))
     }
 
     fn creatable_with(
