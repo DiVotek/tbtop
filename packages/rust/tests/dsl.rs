@@ -198,3 +198,18 @@ fn a_select_with_server_options_is_marked_async_on_the_wire() {
         "a custom kind fetches on its own terms"
     );
 }
+
+#[tokio::test]
+async fn a_custom_field_resolves_its_stored_values_on_load() {
+    let field = FieldBuilder::custom("link", "target").on_load(|values, _| async move {
+        Ok(values
+            .iter()
+            .map(|v| FieldOption::new(v.to_string(), "Home"))
+            .collect())
+    });
+    let load = field.options_load.as_ref().expect("load closure");
+    let found = load((vec![json!(1)], serde_json::Map::new()))
+        .await
+        .unwrap();
+    assert_eq!(found[0].label, "Home");
+}
