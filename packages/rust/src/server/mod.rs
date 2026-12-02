@@ -35,6 +35,8 @@ pub use driver::{
     aggregate_in_memory, compute_aggregate,
 };
 pub use forms::EFFECTS_FLASH_KEY;
+#[cfg(any(feature = "database", test))]
+pub use media::SqlMediaLibrary;
 pub use media::{
     InMemoryMediaLibrary, MediaFolder, MediaItem, MediaLibrary, MediaListQuery, MediaListResult,
 };

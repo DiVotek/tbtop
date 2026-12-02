@@ -145,6 +145,8 @@ pub(crate) async fn upload(
         .create_item(name, content_type, size, url, form.folder_id)
         .await;
     media.store_bytes(item.id, bytes).await;
+    // Storing may add what the bytes tell (an image's size).
+    let item = media.get(item.id).await.unwrap_or(item);
     respond::json_of(StatusCode::CREATED, &item)
 }
 

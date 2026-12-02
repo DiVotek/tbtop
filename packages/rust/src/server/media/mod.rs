@@ -1,6 +1,13 @@
 //! Media library trait and default in-memory implementation matching PHP's `/api/media/*` wire contract.
 
 pub(crate) mod api;
+#[cfg(any(feature = "database", test))]
+mod dimensions;
+#[cfg(any(feature = "database", test))]
+mod sql;
+
+#[cfg(any(feature = "database", test))]
+pub use sql::SqlMediaLibrary;
 
 use std::collections::HashMap;
 use std::sync::RwLock;
