@@ -30,8 +30,12 @@ export function validationToastMessage({ schema, data, fields, t }: ToastInput):
 		() => `${listed.join("; ")}${more}`,
 	);
 	return hasVisibleErrors(fields, hidden)
-		? `${named} ${t("form.submit.validationError")}`
+		? `${endSentence(named)} ${t("form.submit.validationError")}`
 		: named;
+}
+
+function endSentence(text: string): string {
+	return /[.!?…]$/.test(text) ? text : `${text}.`;
 }
 
 /** An error key no hidden field accounts for — itself, or a root lifted from one. */

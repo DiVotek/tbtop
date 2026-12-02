@@ -309,7 +309,7 @@ describe("Form error toast — hidden and visible errors together", () => {
 		});
 		await waitFor(() => expect(toastErrorSpy.mock.calls.length).toBe(1));
 		expect(toastErrorSpy.mock.calls[0]?.[0]).toBe(
-			"Hidden fields have errors: Solution: Too long Please fix the highlighted fields.",
+			"Hidden fields have errors: Solution: Too long. Please fix the highlighted fields.",
 		);
 	});
 });
