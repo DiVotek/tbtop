@@ -12,7 +12,12 @@ func postsPage() *admin.Page {
 	return &admin.Page{
 		Path:  "posts",
 		Title: "Posts",
-		Nav:   &admin.NavEntry{Label: "Posts", Icon: "file-text", Group: "Content", Order: 2},
+		Nav: &admin.NavEntry{Label: "Posts", Icon: "file-text", Group: "Content", Order: 1,
+			BadgeFn: func(ctx *admin.Ctx) (string, error) {
+				count, err := db.Table("posts").WhereNull("deleted_at").Count(ctx)
+
+				return admin.PHPString(count), err
+			}},
 		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
 			return s.SoftDeletes(postsTable(s), softDeletes), nil
 		},
@@ -43,7 +48,7 @@ func postsTable(s *admin.S) *admin.TableBuilder {
 		Selects("id").
 		RecordURL(func(row admin.Row) string { return "/admin/posts/" + admin.PHPString(row["id"]) + "/edit" }).
 		HeaderActions(
-			s.Action("createPost").Label("New post").Icon("plus").URL("/admin/posts/create"),
+			s.Action("createPost").Label("New post").Icon("plus").URL("/admin/posts/new"),
 			s.ExportAction(admin.ExportOpts{Filename: "posts"}),
 		).
 		RowActions(s.DeleteAction(deletePost)).

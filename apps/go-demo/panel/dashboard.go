@@ -9,7 +9,7 @@ func dashboardPage() *admin.Page {
 	return &admin.Page{
 		Path:  "",
 		Title: "Dashboard",
-		Nav:   &admin.NavEntry{Label: "Dashboard", Icon: "layout-dashboard", Order: 1},
+		Nav:   &admin.NavEntry{Group: "Overview", Label: "Dashboard", Icon: "home"},
 		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
 			return s.Stack(
 				s.Grid(admin.Breakpoints{SM: 1, MD: 3},

@@ -27,15 +27,45 @@ func Admin() *admin.Panel {
 			return models.CurrentUser(r.Context())
 		},
 		Logout:         auth.Logout,
+		Locales:        []string{"en", "uk"},
+		Locale:         "en",
 		ContentLocales: []string{"en", "uk"},
-		Driver:         admin.SQLDriver{},
-		HostRules:      admin.DatabaseHostRules(),
-		Notifications:  &admin.Notifications{Store: Notifications},
+		Environment:    "local",
+		Navigation:     "topbar",
+		NavigationGroups: []admin.NavGroup{
+			{Key: "Overview", Icon: "home"},
+			{Key: "Content", Icon: "file-text", Collapsible: true},
+			{Key: "System", Icon: "settings", Collapsible: true, Collapsed: true,
+				Sections: [][2]string{{"settings", "Settings"}, {"demos", "Demos"}}},
+		},
+		NavigationItems: []admin.NavLink{
+			{Label: "Documentation", URL: "https://github.com/DiVotek/tbtop", Icon: "globe", Group: "Resources", NewTab: true},
+		},
+		UserMenuItems: []admin.NavLink{{Label: "API Tokens", URL: "/admin/api-tokens", Icon: "key"}},
+		CommandPalette: admin.Palette{Commands: []admin.PaletteCommand{
+			{Label: "Create post", Icon: "file-text", URL: "/admin/posts/new", Group: "Actions"},
+			{Label: "tbtop on GitHub", Icon: "globe", URL: "https://github.com/DiVotek/tbtop", NewTab: true, Group: "Links"},
+		}},
+		Appearance: admin.Appearance{MaxContentWidth: "7xl"},
+		Chrome: &admin.Chrome{
+			HeaderItems: func(s *admin.S, defaults []any) []any {
+				return append([]any{s.Notifications()}, defaults...)
+			},
+			Footer: func(s *admin.S) any {
+				return s.Row(s.DisplayText("Tabletop Go demo — shell authored by Panel.Chrome").Variant("muted"))
+			},
+		},
+		Driver:        admin.SQLDriver{},
+		HostRules:     admin.DatabaseHostRules(),
+		Notifications: &admin.Notifications{Store: Notifications},
 		// Agents reach the panel over MCP at POST /api/admin/mcp with a token
 		// from `go run . admin:mcp-token admin@admin.com`.
 		MCP: &admin.MCP{
 			Authenticate: func(r *web.Request) any {
 				return models.UserByToken(r.Context(), r.BearerToken())
+			},
+			WithUser: func(ctx context.Context, user any) context.Context {
+				return auth.WithUser(ctx, user.(*models.User))
 			},
 			FetchRemote: func(ctx context.Context, url string) (*http.Response, error) { return FetchRemote(ctx, url) },
 		},
@@ -46,7 +76,10 @@ func Admin() *admin.Panel {
 			postEditPage(),
 			usersPage(),
 			brandsPage(),
+			dependentFieldsDemoPage(),
+			liveRegionDemoPage(),
 			uploadDemoPage(),
+			apiTokensPage(),
 		},
 	}
 }

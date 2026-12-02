@@ -22,6 +22,9 @@ type MCP struct {
 	// Authenticate is the user the agent acts as, from its token; nil answers 401.
 	// Repeat the panel's role checks here; a page's own rule stays in Authorize.
 	Authenticate func(r *web.Request) any
+	// WithUser puts the authenticated user where the host's own code reads it, e.g.
+	// auth.WithUser(ctx, user.(*models.User)): the MCP route has no session.
+	WithUser func(ctx context.Context, user any) context.Context
 	// Path is under the panel prefix; default "mcp".
 	Path string
 	// AllowedOrigins are browser origins that may call the endpoint; a request
@@ -72,7 +75,11 @@ func (p *Panel) serveMCP(r *web.Request) *web.Response {
 	if isNil(user) {
 		return rpcError(nil, -32001, "Unauthenticated.", http.StatusUnauthorized)
 	}
-	r = r.WithContext(context.WithValue(r.Context(), mcpUserKey{}, user))
+	ctx := context.WithValue(r.Context(), mcpUserKey{}, user)
+	if p.MCP.WithUser != nil {
+		ctx = p.MCP.WithUser(ctx, user)
+	}
+	r = r.WithContext(ctx)
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
 	if err != nil {
 		return rpcError(nil, -32700, "Invalid JSON-RPC request.", http.StatusOK)

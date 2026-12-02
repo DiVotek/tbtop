@@ -14,7 +14,7 @@ import (
 
 func postCreatePage() *admin.Page {
 	return &admin.Page{
-		Path:  "posts/create",
+		Path:  "posts/new",
 		Title: "New post",
 		Breadcrumbs: func(*admin.PageCtx) []admin.Crumb {
 			return []admin.Crumb{{Label: "Posts", URL: "/admin/posts"}, {Label: "New"}}

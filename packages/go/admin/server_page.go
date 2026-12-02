@@ -401,7 +401,7 @@ func (p *Panel) pageItem(ctx *Ctx, page *Page) (navItem, error) {
 	if label == "" {
 		label = page.Title
 	}
-	item := navItem{"label": label, "href": p.prefix() + "/" + page.Path, "order": nav.Order}
+	item := navItem{"label": label, "href": p.pageURL(page.Path), "order": nav.Order}
 	if nav.Icon != "" {
 		item["icon"] = iconWire(nav.Icon, nil)
 	}
@@ -647,7 +647,7 @@ func (p *Panel) breadcrumbs(res *resolved) []Crumb {
 			continue
 		}
 		if other.Authorize == nil || other.Authorize(&PageCtx{Ctx: ctx.Ctx, Params: map[string]string{}, Request: ctx.Request}) {
-			group.URL = p.prefix() + "/" + other.Path
+			group.URL = p.pageURL(other.Path)
 
 			break
 		}

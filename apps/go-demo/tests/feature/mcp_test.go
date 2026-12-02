@@ -127,7 +127,7 @@ func TestMCPExecutesARowAction(t *testing.T) {
 func TestMCPSubmitsAFormWithValidation(t *testing.T) {
 	client := agent(t)
 
-	out, isError := call(t, client, "execute", map[string]any{"id": "posts/create:post", "form": map[string]any{"slug": ""}})
+	out, isError := call(t, client, "execute", map[string]any{"id": "posts/new:post", "form": map[string]any{"slug": ""}})
 	if !isError {
 		t.Fatalf("expected validation errors, got %v", out)
 	}
@@ -140,7 +140,7 @@ func TestMCPSubmitsAFormWithValidation(t *testing.T) {
 func TestMCPCreatesAPostThroughItsForm(t *testing.T) {
 	client := agent(t)
 
-	out, isError := call(t, client, "execute", map[string]any{"id": "posts/create:post", "form": map[string]any{
+	out, isError := call(t, client, "execute", map[string]any{"id": "posts/new:post", "form": map[string]any{
 		"slug": "from-an-agent", "title": map[string]any{"en": "From an agent"}, "views": 3,
 	}})
 	if isError {

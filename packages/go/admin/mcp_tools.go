@@ -78,7 +78,7 @@ func (p *Panel) mcpOpen(r *web.Request, id string, params any) (*endpointCtx, er
 		return nil, err
 	}
 	at := r.WithContext(r.Context())
-	at.URL = &url.URL{Path: p.prefix() + "/" + fillPath(page.Path, values)}
+	at.URL = &url.URL{Path: p.pageURL(fillPath(page.Path, values))}
 	res, err := p.resolve(at, page, values)
 	if err != nil {
 		return nil, err

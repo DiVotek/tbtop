@@ -10,7 +10,7 @@ func uploadDemoPage() *admin.Page {
 	return &admin.Page{
 		Path:  "upload-demo",
 		Title: "Upload demo",
-		Nav:   &admin.NavEntry{Group: "System", Label: "Upload field demo", Order: 97, Icon: "archive"},
+		Nav:   &admin.NavEntry{Group: "System", Section: "demos", Label: "Upload field demo", Order: 97, Icon: "archive"},
 		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
 			back := func(*admin.ActionCtx) (admin.Outcome, error) { return admin.Redirect("/admin/upload-demo"), nil }
 

@@ -334,3 +334,12 @@ func (p *Panel) checkNav() error {
 
 	return nil
 }
+
+// pageURL is the URL of a page path under the panel prefix; the home page ("") is the prefix itself.
+func (p *Panel) pageURL(pagePath string) string {
+	if pagePath = strings.Trim(pagePath, "/"); pagePath == "" {
+		return fallbackTo(p.prefix(), "/")
+	}
+
+	return p.prefix() + "/" + pagePath
+}

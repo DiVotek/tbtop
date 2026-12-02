@@ -32,7 +32,7 @@ func TestThePostFormValidatesThroughTheTester(t *testing.T) {
 func TestCreatingAPostRedirectsToItsEditPage(t *testing.T) {
 	panel, _ := panelFor(t)
 
-	result := panel.Page("posts/create").AssertOK().Form("post").
+	result := panel.Page("posts/new").AssertOK().Form("post").
 		Fill(admintest.Bag{"title": admintest.Bag{"en": "Fresh"}, "slug": "fresh-post"}).Submit()
 
 	result.AssertHasNoErrors().AssertRedirect()
