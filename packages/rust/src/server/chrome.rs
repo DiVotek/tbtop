@@ -1,6 +1,9 @@
 //! The props every panel page shares: navigation, chrome trees, panel and user.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+
+use futures::future::join_all;
 
 use serde_json::{Map, Value, json};
 
@@ -8,25 +11,35 @@ use crate::dsl::{AuthUser, RenderContext, S};
 use crate::error::AdminError;
 
 use super::admin::TabletopAdmin;
-use super::panel::NavItem;
+use super::panel::{NavBadge, NavItem, Page};
 
 impl TabletopAdmin {
-    /// The navigation items the user may see: visible pages by `nav_sort`, then `extra_nav`.
-    pub(crate) fn navigation(&self, ctx: &RenderContext) -> Vec<NavItem> {
+    /// The pages in the user's navigation, by `nav_sort`.
+    fn nav_pages(&self, ctx: &RenderContext) -> Vec<&Arc<dyn Page>> {
         let mut pages: Vec<_> = self
             .pages
             .iter()
             .filter(|p| p.in_nav() && p.can_view(ctx))
             .collect();
         pages.sort_by_key(|p| p.nav_sort());
+        pages
+    }
+
+    /// The navigation items the user may see: visible pages by `nav_sort` with their badges
+    /// (awaited concurrently), then `extra_nav`.
+    pub(crate) async fn navigation(&self, ctx: &RenderContext) -> Vec<NavItem> {
+        let pages = self.nav_pages(ctx);
+        let badges = join_all(pages.iter().map(|p| badge(p.as_ref(), ctx))).await;
         let mut items: Vec<NavItem> = pages
             .into_iter()
-            .map(|p| NavItem {
+            .zip(badges)
+            .map(|(p, badge)| NavItem {
                 label: p.title().to_string(),
                 href: self.url(p.path()),
                 icon: p.icon().map(String::from),
                 group: p.nav_group().map(String::from),
-                badge: p.nav_badge(),
+                badge: badge.as_ref().map(|b| b.text.clone()),
+                badge_color: badge.and_then(|b| b.color),
             })
             .collect();
         items.extend(self.config.extra_nav.clone());
@@ -35,17 +48,17 @@ impl TabletopAdmin {
 
     /// The panel root's target: the first navigation item.
     pub(crate) fn home_href(&self, ctx: &RenderContext) -> Option<String> {
-        self.navigation(ctx)
-            .into_iter()
-            .next()
-            .map(|item| item.href)
+        match self.nav_pages(ctx).first() {
+            Some(page) => Some(self.url(page.path())),
+            None => self.config.extra_nav.first().map(|item| item.href.clone()),
+        }
     }
 
     /// `tbtop.nav`: ungrouped items first, then groups in first-seen order.
-    fn navigation_groups(&self, ctx: &RenderContext) -> Vec<Value> {
+    fn navigation_groups(items: &[NavItem]) -> Vec<Value> {
         let mut order: Vec<String> = Vec::new();
         let mut grouped: HashMap<String, Vec<Value>> = HashMap::new();
-        for (idx, item) in self.navigation(ctx).into_iter().enumerate() {
+        for (idx, item) in items.iter().cloned().enumerate() {
             let key = item.group.clone().unwrap_or_default();
             if !grouped.contains_key(&key) {
                 order.push(key.clone());
@@ -89,11 +102,12 @@ impl TabletopAdmin {
     }
 
     /// Props every panel page shares: chrome (`tbtop`), panel, navigation, auth, locale.
-    pub(crate) fn shared_props(
+    pub(crate) async fn shared_props(
         &self,
         ctx: &RenderContext,
     ) -> Result<Map<String, Value>, AdminError> {
         let config = &self.config;
+        let navigation = self.navigation(ctx).await;
         let user = ctx.user.as_ref().map(AuthUser::to_value);
         let environment = config.environment.as_ref().map_or(
             Value::Null,
@@ -102,7 +116,7 @@ impl TabletopAdmin {
         let tbtop = json!({
             "panel": config.id,
             "user": user,
-            "nav": self.navigation_groups(ctx),
+            "nav": Self::navigation_groups(&navigation),
             "userMenuItems": config.user_menu_items,
             "chrome": self.serialize_chrome()?,
             "brand": config.brand.name,
@@ -124,7 +138,7 @@ impl TabletopAdmin {
         let mut props = Map::new();
         props.insert("tbtop".into(), tbtop);
         props.insert("panel".into(), config.to_prop_value());
-        props.insert("navigation".into(), json!(self.navigation(ctx)));
+        props.insert("navigation".into(), json!(navigation));
         props.insert("auth".into(), json!({ "user": user }));
         props.insert("locale".into(), json!(ctx.locale));
         Ok(props)
@@ -141,8 +155,22 @@ fn nav_wire(item: NavItem, order: usize) -> Value {
     }
     if let Some(badge) = item.badge {
         wire.insert("badge".into(), Value::String(badge));
+        if let Some(color) = item.badge_color {
+            wire.insert("badgeColor".into(), Value::String(color));
+        }
     }
     Value::Object(wire)
+}
+
+/// A page's badge; an error is logged and leaves the badge out.
+async fn badge(page: &dyn Page, ctx: &RenderContext) -> Option<NavBadge> {
+    match page.nav_badge(ctx).await {
+        Ok(badge) => badge,
+        Err(err) => {
+            tracing::warn!(%err, page = page.path(), "navigation badge failed");
+            None
+        }
+    }
 }
 
 /// Chrome trees are page-independent: a server action there could never resolve.

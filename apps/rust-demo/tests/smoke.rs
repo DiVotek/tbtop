@@ -53,6 +53,21 @@ async fn the_seeded_admin_opens_every_page(app: Application) {
         page.assert_inertia()
             .equals("tbtop.user.email", "admin@admin.com");
     }
+    // The posts nav item counts the seeded drafts in the database.
+    let dashboard = app.get("/admin").with_cookies_from(&session).await;
+    let page = dashboard.assert_inertia();
+    let posts = page
+        .prop("navigation")
+        .and_then(|items| items.as_array())
+        .and_then(|items| items.iter().find(|item| item["label"] == "Posts"))
+        .cloned()
+        .expect("posts nav item");
+    assert!(
+        posts["badge"]
+            .as_str()
+            .is_some_and(|n| n.parse::<u64>().is_ok_and(|n| n > 0))
+    );
+    assert_eq!(posts["badgeColor"], "warning");
     app.get("/admin/posts/999/edit")
         .with_cookies_from(&session)
         .await

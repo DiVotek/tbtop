@@ -54,6 +54,16 @@ impl Page for PostsIndexPage {
         1
     }
 
+    /// Drafts waiting to be published, counted in the database on every navigation render.
+    async fn nav_badge(&self, _ctx: &RenderContext) -> Result<Option<NavBadge>, AdminError> {
+        let drafts = Post::query()
+            .filter(Post::not_trashed())
+            .filter(Post::status.eq(PostStatus::Draft))
+            .count()
+            .await?;
+        Ok((drafts > 0).then(|| NavBadge::new(drafts).color(Color::Warning)))
+    }
+
     async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         Ok(s.stack((
             s.actions_row([s

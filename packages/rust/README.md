@@ -49,6 +49,26 @@ s.action("purge").on_selection(|ctx: SelectionCtx<i64>| async move { Ok(Effects:
 Column::new("published").toggle().on_save(|ctx: InlineSaveCtx<bool>| async move { Ok(None) });
 ```
 
+`Page::nav_badge` is async too and gets the request's `RenderContext`, so a page can count
+rows for its navigation badge; badges are awaited concurrently, and a failing one is logged
+and left out:
+
+```rust
+async fn nav_badge(&self, _ctx: &RenderContext) -> Result<Option<NavBadge>, AdminError> {
+    let drafts = Post::query().filter(Post::status.eq(PostStatus::Draft)).count().await?;
+    Ok((drafts > 0).then(|| NavBadge::new(drafts).color(Color::Warning)))
+}
+```
+
+### Table cells
+
+Rows reach the browser projected, as in PHP: only the visible columns, the key (also `_key`),
+the group column, `_recordUrl`, `_tooltips` and `_descriptions`. `link(..)` replaces the cell's
+value; `format_using(|value, row| ..)` or the kind formats it on the server: `date("d.m.Y")`,
+`datetime(..)`, `time(..)` take PHP date formats, `decimals(2)` and `money("USD")` follow
+`number_format`. `hidden()` / `visible(bool)` keep a column off the wire, the rows, search,
+export and inline edits. Export writes the cells the table shows.
+
 `select` / `relation` options come from a database query (feature `database`), as in PHP: the
 closure returns an unexecuted model or table query; the endpoint adds the `contains` search on
 `label_key` (default `name`), orders by it, caps it at `search_limit` (default 50), and resolves

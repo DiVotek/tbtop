@@ -121,6 +121,64 @@ pub struct NavItem {
     pub group: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub badge: Option<String>,
+    /// The badge's color token (`danger`, `info`, …); ignored without a badge.
+    #[serde(rename = "badgeColor", skip_serializing_if = "Option::is_none")]
+    pub badge_color: Option<String>,
+}
+
+/// The badge beside a page's navigation item ([`Page::nav_badge`](super::Page::nav_badge)):
+/// its text (a count, usually) and an optional color token, as PHP's `badge` / `badgeColor`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use]
+pub struct NavBadge {
+    pub text: String,
+    pub color: Option<String>,
+}
+
+impl NavBadge {
+    /// A badge showing `text` (`NavBadge::new(12)`).
+    pub fn new(text: impl std::fmt::Display) -> Self {
+        Self {
+            text: text.to_string(),
+            color: None,
+        }
+    }
+
+    /// Colors the badge with a theme token (`Color::Danger`, `"info"`).
+    pub fn color(mut self, color: impl Into<String>) -> Self {
+        self.color = Some(color.into());
+        self
+    }
+}
+
+impl From<&str> for NavBadge {
+    fn from(text: &str) -> Self {
+        Self::new(text)
+    }
+}
+
+impl From<String> for NavBadge {
+    fn from(text: String) -> Self {
+        Self::new(text)
+    }
+}
+
+impl From<u64> for NavBadge {
+    fn from(count: u64) -> Self {
+        Self::new(count)
+    }
+}
+
+impl From<usize> for NavBadge {
+    fn from(count: usize) -> Self {
+        Self::new(count)
+    }
+}
+
+impl From<i64> for NavBadge {
+    fn from(count: i64) -> Self {
+        Self::new(count)
+    }
 }
 
 /// Custom profile-dropdown entry rendered alongside built-in theme/locale/logout controls.

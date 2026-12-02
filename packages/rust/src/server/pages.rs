@@ -35,7 +35,7 @@ pub(crate) async fn show(page: ResolvedPage, inertia: Inertia) -> Result<Respons
     props.insert("data".into(), Value::Object(form_data));
     props.insert("params".into(), Value::Object(params));
     props.insert("page".into(), json!({ "title": title, "path": page.slug }));
-    props.extend(page.admin().shared_props(page.ctx())?);
+    props.extend(page.admin().shared_props(page.ctx()).await?);
 
     let component = page.admin().config.inertia_component.clone();
     Ok(inertia.render(component, props).into_response())
@@ -93,7 +93,7 @@ pub(crate) async fn home(
 ) -> Result<Response, AdminError> {
     match req.admin.home_href(&req.ctx) {
         Some(home) => Ok(Redirect::to(home).into_response()),
-        None => not_found_page(&req, &inertia),
+        None => not_found_page(&req, &inertia).await,
     }
 }
 
@@ -102,11 +102,11 @@ pub(crate) async fn fallback(
     PanelUser(req): PanelUser,
     inertia: Inertia,
 ) -> Result<Response, AdminError> {
-    not_found_page(&req, &inertia)
+    not_found_page(&req, &inertia).await
 }
 
 /// Inertia page `admin/error` (404), or JSON `{message}` for JSON clients.
-fn not_found_page(req: &PanelRequest, inertia: &Inertia) -> Result<Response, AdminError> {
+async fn not_found_page(req: &PanelRequest, inertia: &Inertia) -> Result<Response, AdminError> {
     if req.meta.wants_json {
         return Ok(Json(json!({ "message": "Not Found" }))
             .into_response()
@@ -119,7 +119,7 @@ fn not_found_page(req: &PanelRequest, inertia: &Inertia) -> Result<Response, Adm
         "message".into(),
         json!("The page you are looking for could not be found."),
     );
-    props.extend(req.admin.shared_props(&req.ctx)?);
+    props.extend(req.admin.shared_props(&req.ctx).await?);
     Ok(inertia
         .render("admin/error", props)
         .with_status(StatusCode::NOT_FOUND)
