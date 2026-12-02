@@ -69,7 +69,9 @@ impl Page for PostsIndexPage {
 }
 
 fn posts_table(s: &S) -> TableBuilder {
-    s.table("posts")
+    // Soft-deleted posts stay out of the listing, counts, summaries, edits and export.
+    s.table_for::<Post>()
+        .scope(Post::deleted_at.is_null())
         .header_actions([quick_create(s), s.export_action("posts")])
         .columns(columns())
         .searchable(["title", "intro", "slug"])
@@ -303,8 +305,9 @@ fn row_actions(s: &S) -> Vec<ActionBuilder> {
     ]
 }
 
+/// `User` has a password hash: the table selects only the columns it shows.
 fn users_table(s: &S) -> TableBuilder {
-    s.table("users")
+    s.table_for::<User>()
         .columns([
             Column::new("name").label("Name").sortable(),
             Column::new("email").label("Email"),

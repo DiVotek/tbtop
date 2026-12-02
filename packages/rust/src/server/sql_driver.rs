@@ -16,14 +16,15 @@ use std::collections::HashMap;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use async_trait::async_trait;
+use indexmap::IndexMap;
 use laravel::db::{self, AnyConnection, Builder, Condition, Value as DbValue, Values, col};
-use laravel::model::Model;
 use serde_json::{Map, Value};
 
 use self::bind::{coerce, coerce_write, date_only};
 use self::row::{JsonRow, float, normalize};
 use self::schema::{ColumnKind, TableSchema, is_identifier, is_table_name};
 use super::driver::{Aggregate, Clause, QueryDriver, QueryResult, TableQuery};
+use super::source::TableSource;
 use crate::dsl::SortDir;
 use crate::error::DriverError;
 
@@ -47,101 +48,28 @@ impl ConnectionRef {
     }
 }
 
-/// How a table source maps onto the database: its table, key column, the columns queries may
-/// name, and its connection.
-#[derive(Debug, Clone)]
-#[must_use]
-pub struct SqlSource {
-    table: String,
-    key: Option<String>,
-    columns: Option<Vec<String>>,
-    connection: Option<ConnectionRef>,
-    scope: Option<Condition>,
-}
-
-impl SqlSource {
-    /// The table `name` (optionally schema-qualified, `analytics.events`).
-    pub fn table(name: impl Into<String>) -> Self {
-        Self {
-            table: name.into(),
-            key: None,
-            columns: None,
-            connection: None,
-            scope: None,
-        }
-    }
-
-    /// The table, key, columns and connection of a `#[model]`.
-    pub fn model<M: Model>() -> Self {
-        let meta = &M::META;
-        let source = Self::table(meta.table)
-            .key(meta.key.name())
-            .columns(meta.columns.iter().map(|field| field.name));
-        match meta.connection {
-            Some(name) => source.connection(name),
-            None => source,
-        }
-    }
-
-    /// The key column `update_row` and `reorder` address rows by (the driver's
-    /// [`key_name`](SqlDriver::key_name) by default).
-    pub fn key(mut self, column: impl Into<String>) -> Self {
-        self.key = Some(column.into());
-        self
-    }
-
-    /// Restricts the columns queries may name to these (the key stays addressable). Without
-    /// it, every column of the table is allowed.
-    pub fn columns<I, S>(mut self, columns: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.columns = Some(columns.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Runs this source's queries on the named connection.
-    pub fn connection(mut self, name: impl Into<String>) -> Self {
-        self.connection = Some(ConnectionRef::Named(name.into()));
-        self
-    }
-
-    /// Limits the source to the rows matching `condition`, as a PHP table's
-    /// `query(fn () => Post::query())` carries the model's scopes: listing, counts, summaries,
-    /// inline edits and reorder see only those rows (e.g. `Post::deleted_at.is_null()` for a
-    /// soft-deleting model). Calling it again adds to the condition.
-    pub fn scope(mut self, condition: Condition) -> Self {
-        self.scope = Some(match self.scope.take() {
-            Some(existing) => existing & condition,
-            None => condition,
-        });
-        self
-    }
-}
-
-type SchemaCache = Arc<RwLock<HashMap<String, Arc<TableSchema>>>>;
+/// A table's real columns and their kinds, per connection and table, in table order.
+type SchemaCache = Arc<RwLock<HashMap<String, Arc<IndexMap<String, ColumnKind>>>>>;
 
 /// A [`QueryDriver`] on Laravel for Rust's query builder (`db::table`).
 ///
-/// A table source is a table name unless registered otherwise with [`source`](Self::source) or
-/// [`model`](Self::model). On first use the driver reads the table's columns from the database
-/// and caches them: every column name a query carries (sort, filter, search, aggregate, update)
-/// must be one of them, a plain identifier, and declared by the source when it declares
-/// columns — anything else is rejected with [`DriverError::Unsupported`] before SQL is built.
+/// Each call carries the table's [`TableSource`]: its name is the table, and
+/// `s.table_for::<Post>()` adds `Post`'s key, connection and columns. On first use the driver
+/// reads the table's columns from the database and caches them: every column name a query
+/// carries (sort, filter, search, aggregate, update) must be one of them, a plain identifier,
+/// and declared by the source when it declares columns — anything else is rejected with
+/// [`DriverError::Unsupported`] before SQL is built.
 ///
 /// ```no_run
-/// use tbtop_admin::server::{SqlDriver, SqlSource};
+/// use tbtop_admin::server::SqlDriver;
 ///
-/// let driver = SqlDriver::new()
-///     .source("drafts", SqlSource::table("posts").columns(["id", "title", "status"]));
+/// let driver = SqlDriver::new(); // the app's default connection, one driver for every table
 /// ```
 #[derive(Debug, Clone)]
 #[must_use]
 pub struct SqlDriver {
     connection: ConnectionRef,
     key_name: String,
-    sources: HashMap<String, SqlSource>,
     schemas: SchemaCache,
 }
 
@@ -157,7 +85,6 @@ impl SqlDriver {
         Self {
             connection: ConnectionRef::Default,
             key_name: "id".into(),
-            sources: HashMap::new(),
             schemas: SchemaCache::default(),
         }
     }
@@ -181,25 +108,7 @@ impl SqlDriver {
     /// The key column of every source that doesn't set its own (`id` by default).
     pub fn key_name(mut self, column: impl Into<String>) -> Self {
         self.key_name = column.into();
-        self.schemas = SchemaCache::default();
         self
-    }
-
-    /// Serves the table source `alias` as `source` describes.
-    pub fn source(mut self, alias: impl Into<String>, source: SqlSource) -> Self {
-        self.sources.insert(alias.into(), source);
-        self.schemas = SchemaCache::default();
-        self
-    }
-
-    /// Serves `#[model]` `M` under its table name (`S::table("posts")` for `Post`).
-    pub fn model<M: Model>(self) -> Self {
-        self.source(M::META.table, SqlSource::model::<M>())
-    }
-
-    /// Serves `#[model]` `M` under the source name `alias`.
-    pub fn model_as<M: Model>(self, alias: impl Into<String>) -> Self {
-        self.source(alias, SqlSource::model::<M>())
     }
 
     /// Forgets the cached table columns, after a migration changed them at run time.
@@ -213,78 +122,73 @@ impl SqlDriver {
     /// The connection and table schema behind `source`.
     async fn resolve(
         &self,
-        source: &str,
-    ) -> Result<(AnyConnection, Arc<TableSchema>), DriverError> {
-        let fallback;
-        let spec = match self.sources.get(source) {
-            Some(spec) => spec,
-            None => {
-                fallback = SqlSource::table(source);
-                &fallback
-            }
-        };
-        if !is_table_name(&spec.table) {
-            return Err(DriverError::UnknownSource(source.to_string()));
+        source: &TableSource,
+    ) -> Result<(AnyConnection, TableSchema), DriverError> {
+        let table = source.name();
+        if !is_table_name(table) {
+            return Err(DriverError::UnknownSource(table.to_string()));
         }
-        let connection = spec
-            .connection
-            .as_ref()
-            .unwrap_or(&self.connection)
-            .resolve()?;
-        let cache_key = format!("{}\u{0}{source}", connection.name());
+        let connection = match source.connection_name() {
+            Some(name) => ConnectionRef::Named(name.to_string()).resolve()?,
+            None => self.connection.resolve()?,
+        };
+        let columns = self.columns(&connection, table).await?;
+        let key = self.key_for(source).to_string();
+        let declared = |name: &str| {
+            source
+                .declared_columns()
+                .is_none_or(|columns| name == key || columns.iter().any(|c| c == name))
+        };
+        let columns = columns
+            .iter()
+            .filter(|(name, _)| declared(name))
+            .map(|(name, kind)| (name.clone(), *kind))
+            .collect();
+        let schema = TableSchema {
+            source: table.to_string(),
+            table: table.to_string(),
+            key,
+            driver: connection.driver(),
+            columns,
+            scope: source.scope_condition().cloned(),
+        };
+        Ok((connection, schema))
+    }
+
+    /// The real columns of `table` on `connection`, read once and cached.
+    async fn columns(
+        &self,
+        connection: &AnyConnection,
+        table: &str,
+    ) -> Result<Arc<IndexMap<String, ColumnKind>>, DriverError> {
+        let cache_key = format!("{}\u{0}{table}", connection.name());
         let cached = self
             .schemas
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .get(&cache_key)
             .cloned();
-        if let Some(schema) = cached {
-            return Ok((connection, schema));
+        if let Some(columns) = cached {
+            return Ok(columns);
         }
-        let schema = Arc::new(self.introspect(&connection, source, spec).await?);
-        self.schemas
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(cache_key, Arc::clone(&schema));
-        Ok((connection, schema))
-    }
-
-    async fn introspect(
-        &self,
-        connection: &AnyConnection,
-        source: &str,
-        spec: &SqlSource,
-    ) -> Result<TableSchema, DriverError> {
-        let key = spec.key.clone().unwrap_or_else(|| self.key_name.clone());
-        let found = connection
-            .schema()
-            .columns(spec.table.as_str())
-            .await
-            .map_err(backend)?;
+        let found = connection.schema().columns(table).await.map_err(backend)?;
         if found.is_empty() {
-            return Err(DriverError::UnknownSource(source.to_string()));
+            return Err(DriverError::UnknownSource(table.to_string()));
         }
-        let declared = |name: &str| {
-            spec.columns
-                .as_ref()
-                .is_none_or(|columns| name == key || columns.iter().any(|c| c == name))
-        };
-        let columns = found
+        let columns: IndexMap<String, ColumnKind> = found
             .into_iter()
-            .filter(|column| is_identifier(&column.name) && declared(&column.name))
+            .filter(|column| is_identifier(&column.name))
             .map(|column| {
                 let kind = ColumnKind::from_type_name(&column.type_name);
                 (column.name, kind)
             })
             .collect();
-        Ok(TableSchema {
-            source: source.to_string(),
-            table: spec.table.clone(),
-            key,
-            driver: connection.driver(),
-            columns,
-            scope: spec.scope.clone(),
-        })
+        let columns = Arc::new(columns);
+        self.schemas
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(cache_key, Arc::clone(&columns));
+        Ok(columns)
     }
 
     /// `query`'s clauses and search on the source's table; no order, no window.
@@ -344,7 +248,11 @@ impl SqlDriver {
 
 #[async_trait]
 impl QueryDriver for SqlDriver {
-    async fn query(&self, source: &str, query: &TableQuery) -> Result<QueryResult, DriverError> {
+    async fn query(
+        &self,
+        source: &TableSource,
+        query: &TableQuery,
+    ) -> Result<QueryResult, DriverError> {
         let (connection, schema) = self.resolve(source).await?;
         let base = Self::filtered(&connection, &schema, query)?;
         let mut rows = base.clone();
@@ -398,7 +306,7 @@ impl QueryDriver for SqlDriver {
         })
     }
 
-    async fn count(&self, source: &str, query: &TableQuery) -> Result<usize, DriverError> {
+    async fn count(&self, source: &TableSource, query: &TableQuery) -> Result<usize, DriverError> {
         let (connection, schema) = self.resolve(source).await?;
         let total = Self::filtered(&connection, &schema, query)?
             .count()
@@ -409,7 +317,7 @@ impl QueryDriver for SqlDriver {
 
     async fn update_row(
         &self,
-        source: &str,
+        source: &TableSource,
         id: &Value,
         patch: &Map<String, Value>,
     ) -> Result<(), DriverError> {
@@ -423,7 +331,7 @@ impl QueryDriver for SqlDriver {
         if patch.is_empty() {
             return match target.exists().await.map_err(backend)? {
                 true => Ok(()),
-                false => Err(DriverError::record_not_found(source, id)),
+                false => Err(DriverError::record_not_found(source.name(), id)),
             };
         }
         Self::write(&target, values, &schema, id).await
@@ -432,7 +340,7 @@ impl QueryDriver for SqlDriver {
     /// Writes positions `1..=n` in one transaction: a missing id rolls every write back.
     async fn reorder(
         &self,
-        source: &str,
+        source: &TableSource,
         column: &str,
         ordered_ids: &[Value],
     ) -> Result<(), DriverError> {
@@ -468,7 +376,7 @@ impl QueryDriver for SqlDriver {
     /// own representation. Over no rows they are `null`.
     async fn aggregate(
         &self,
-        source: &str,
+        source: &TableSource,
         query: &TableQuery,
         func: Aggregate,
         field: &str,
@@ -506,14 +414,6 @@ impl QueryDriver for SqlDriver {
 
     fn key_name(&self) -> &str {
         &self.key_name
-    }
-
-    /// The source's own [`SqlSource::key`], else the driver's [`key_name`](SqlDriver::key_name).
-    fn key_name_for(&self, source: &str) -> &str {
-        self.sources
-            .get(source)
-            .and_then(|spec| spec.key.as_deref())
-            .unwrap_or(&self.key_name)
     }
 }
 

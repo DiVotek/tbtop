@@ -106,7 +106,7 @@ fn latest_posts(s: &S) -> Node {
         s.display_text("Refreshes every 10 seconds: a post created in another tab shows up here.")
             .variant(TextVariant::Muted),
         s.table("latestPosts")
-            .source("posts")
+            .source(TableSource::model::<Post>().scope(Post::deleted_at.is_null()))
             .columns([
                 Column::new("title").label("Title"),
                 Column::new("status").label("Status").badge([

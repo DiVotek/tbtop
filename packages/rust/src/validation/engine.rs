@@ -10,7 +10,7 @@ use super::host::{HostRuleInput, RuleOutcome};
 use super::messages::{self, SizeKind};
 use super::{RuleEntries, ValidationEngineError, ValidationErrors, ValidationFailure, Validator};
 use crate::dsl::rules::Rule;
-use crate::server::{Clause, TableQuery};
+use crate::server::{Clause, TableQuery, TableSource};
 
 type EngineResult<T> = Result<T, ValidationEngineError>;
 
@@ -211,7 +211,7 @@ async fn lookup(
     });
     query.per_page = per_page;
     driver
-        .query(table, &query)
+        .query(&TableSource::named(table), &query)
         .await
         .map(|result| result.rows)
         .map_err(|source| ValidationEngineError::Driver {
@@ -231,10 +231,9 @@ async fn unique(
     ignore: Option<&str>,
 ) -> EngineResult<RuleOutcome> {
     let rows = lookup(validator, rule, input, table, column, 10).await?;
-    // `lookup` fails without a driver, so one is set here.
-    let key = validator
-        .driver
-        .map_or("id", |driver| driver.key_name_for(table));
+    // `lookup` fails without a driver, so one is set here. A rule names a bare table, so
+    // its key is the driver's own.
+    let key = validator.driver.map_or("id", |driver| driver.key_name());
     let taken = rows.iter().any(|row| match ignore {
         None => true,
         Some(ignored) => row.get(key).map(id_text).as_deref() != Some(ignored),

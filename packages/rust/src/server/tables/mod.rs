@@ -17,6 +17,7 @@ use crate::error::AdminError;
 use super::context::ResolvedPage;
 use super::driver::{Aggregate, Clause, QueryDriver, TableQuery};
 use super::query::QueryParams;
+use super::source::TableSource;
 use params::TableParams;
 use projection::Projection;
 
@@ -33,9 +34,20 @@ pub(crate) fn find_table(page: &ResolvedPage, name: &str) -> Result<TableBuilder
         .ok_or_else(|| AdminError::not_found("Table not found."))
 }
 
-/// The table's data source: `table_source`, else its name.
-pub(crate) fn source(table: &TableBuilder) -> &str {
-    table.table_source.as_deref().unwrap_or(&table.name)
+/// The table's data source.
+pub(crate) fn source(table: &TableBuilder) -> &TableSource {
+    table.table_source()
+}
+
+/// The driver serving `table`: its own [`TableBuilder::driver`], else the panel's.
+pub(crate) fn driver<'a>(
+    page: &'a ResolvedPage,
+    table: &'a TableBuilder,
+) -> Result<&'a dyn QueryDriver, AdminError> {
+    match table.own_driver() {
+        Some(driver) => Ok(driver.as_ref()),
+        None => page.admin().query_driver(),
+    }
 }
 
 /// The content locale translatable cells show: the panel's default locale when it is a
@@ -57,9 +69,9 @@ pub(crate) async fn index(
 ) -> Result<Response, AdminError> {
     let table = find_table(&page, &route.table)?;
     let mut tq = params.to_query(&table)?;
-    let driver = page.admin().query_driver()?;
+    let driver = driver(&page, &table)?;
     let source = source(&table);
-    let key = driver.key_name_for(source);
+    let key = driver.key_for(source);
     tq.select = Some(table.selected_fields(key));
     let res = driver.query(source, &tq).await?;
 
@@ -133,7 +145,7 @@ async fn tab_counts(
 /// A summary cell: the driver's aggregate, or `null` (logged) when it cannot compute one.
 async fn summary_value(
     driver: &dyn QueryDriver,
-    source: &str,
+    source: &TableSource,
     query: &TableQuery,
     kind: &str,
     field: &str,
@@ -145,7 +157,7 @@ async fn summary_value(
     match driver.aggregate(source, query, func, field).await {
         Ok(v) => v,
         Err(err) => {
-            tracing::warn!(%err, source, field, "summary aggregate failed");
+            tracing::warn!(%err, source = source.name(), field, "summary aggregate failed");
             Value::Null
         }
     }

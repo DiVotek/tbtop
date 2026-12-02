@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use super::*;
 use crate::dsl::rules::{IntoRules, Rule};
 use crate::error::DriverError;
-use crate::server::{InMemoryDriver, QueryResult, TableQuery};
+use crate::server::{InMemoryDriver, QueryResult, TableQuery, TableSource};
 
 fn obj(value: Value) -> Map<String, Value> {
     match value {
@@ -700,13 +700,17 @@ struct FailingDriver;
 
 #[async_trait]
 impl QueryDriver for FailingDriver {
-    async fn query(&self, _source: &str, _query: &TableQuery) -> Result<QueryResult, DriverError> {
+    async fn query(
+        &self,
+        _source: &TableSource,
+        _query: &TableQuery,
+    ) -> Result<QueryResult, DriverError> {
         Err(DriverError::Unsupported("connection refused".into()))
     }
 
     async fn update_row(
         &self,
-        _: &str,
+        _: &TableSource,
         _: &Value,
         _: &Map<String, Value>,
     ) -> Result<(), DriverError> {

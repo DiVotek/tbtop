@@ -10,6 +10,7 @@ use super::enums::{FiltersLayout, SortDir};
 use super::fields::FieldBuilder;
 use super::node::{Embedded, IntoNode, Node, serialize_detached};
 use super::walk::Interactive;
+use crate::server::{QueryDriver, TableSource};
 
 mod column;
 mod summary;
@@ -35,7 +36,8 @@ pub struct TableBuilder {
     pub bulk_actions: Vec<ActionBuilder>,
     pub record_url_fn: Option<RowFn>,
     pub reorder_column: Option<String>,
-    pub table_source: Option<String>,
+    pub(crate) source: TableSource,
+    pub(crate) driver: Option<Arc<dyn QueryDriver>>,
     pub(crate) groups_column: Option<String>,
     pub(crate) uses: Vec<String>,
     opts: Map<String, Value>,
@@ -52,6 +54,7 @@ impl std::fmt::Debug for TableBuilder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TableBuilder")
             .field("name", &self.name)
+            .field("source", &self.source)
             .field("columns", &self.columns)
             .field("filters", &self.filters)
             .field("tabs", &self.tabs)
@@ -63,8 +66,11 @@ impl std::fmt::Debug for TableBuilder {
 
 impl TableBuilder {
     pub fn new(name: impl Into<String>) -> Self {
+        let name = name.into();
         Self {
-            name: name.into(),
+            source: TableSource::named(name.clone()),
+            driver: None,
+            name,
             columns: Vec::new(),
             searchable_fields: Vec::new(),
             filters: Vec::new(),
@@ -74,7 +80,6 @@ impl TableBuilder {
             bulk_actions: Vec::new(),
             record_url_fn: None,
             reorder_column: None,
-            table_source: None,
             groups_column: None,
             uses: Vec::new(),
             opts: Map::new(),
@@ -87,10 +92,38 @@ impl TableBuilder {
         }
     }
 
-    /// Names the backing table/collection passed to `QueryDriver` (defaults to the table's name).
-    pub fn source(mut self, source: impl Into<String>) -> Self {
-        self.table_source = Some(source.into());
+    /// The source the table's driver reads: a name (`"posts"`) or a [`TableSource`]
+    /// (defaults to the table's name).
+    pub fn source(mut self, source: impl Into<TableSource>) -> Self {
+        self.source = source.into();
         self
+    }
+
+    /// Limits the table's source to the rows matching `condition` (soft deletes:
+    /// `Post::deleted_at.is_null()`); see [`TableSource::scope`].
+    #[cfg(any(feature = "database", test))]
+    pub fn scope(mut self, condition: laravel::db::Condition) -> Self {
+        self.source = self.source.scope(condition);
+        self
+    }
+
+    /// Serves this table from `driver` instead of the panel's (`TabletopAdmin::driver`):
+    /// listing, counts, summaries, inline edits, reorder and export all go through it.
+    pub fn driver(mut self, driver: Arc<dyn QueryDriver>) -> Self {
+        self.driver = Some(driver);
+        self
+    }
+
+    /// The source the table's driver reads.
+    #[must_use]
+    pub fn table_source(&self) -> &TableSource {
+        &self.source
+    }
+
+    /// The table's own driver, when [`driver`](Self::driver) set one.
+    #[must_use]
+    pub fn own_driver(&self) -> Option<&Arc<dyn QueryDriver>> {
+        self.driver.as_ref()
     }
 
     pub fn columns(mut self, cols: impl IntoIterator<Item = Column>) -> Self {

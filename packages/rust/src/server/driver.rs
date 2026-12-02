@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::source::TableSource;
 use crate::dsl::SortDir;
 use crate::error::DriverError;
 
@@ -116,13 +117,17 @@ pub struct QueryResult {
 /// for prototyping and contract tests.
 #[async_trait]
 pub trait QueryDriver: Send + Sync {
-    async fn query(&self, source: &str, query: &TableQuery) -> Result<QueryResult, DriverError>;
+    async fn query(
+        &self,
+        source: &TableSource,
+        query: &TableQuery,
+    ) -> Result<QueryResult, DriverError>;
 
     /// Number of rows matching `query` (pagination ignored).
     ///
     /// The default runs [`QueryDriver::query`] for a single row and reads its `total`;
     /// override it with a `SELECT COUNT(*)` when your backend computes `total` lazily.
-    async fn count(&self, source: &str, query: &TableQuery) -> Result<usize, DriverError> {
+    async fn count(&self, source: &TableSource, query: &TableQuery) -> Result<usize, DriverError> {
         let mut q = query.clone();
         q.page = 1;
         q.per_page = 1;
@@ -131,14 +136,14 @@ pub trait QueryDriver: Send + Sync {
 
     async fn update_row(
         &self,
-        source: &str,
+        source: &TableSource,
         id: &Value,
         patch: &Map<String, Value>,
     ) -> Result<(), DriverError>;
 
     async fn reorder(
         &self,
-        source: &str,
+        source: &TableSource,
         column: &str,
         ordered_ids: &[Value],
     ) -> Result<(), DriverError> {
@@ -158,7 +163,7 @@ pub trait QueryDriver: Send + Sync {
     /// in-memory fallback with [`aggregate_in_memory`] for small sources.
     async fn aggregate(
         &self,
-        source: &str,
+        source: &TableSource,
         query: &TableQuery,
         func: Aggregate,
         field: &str,
@@ -166,20 +171,22 @@ pub trait QueryDriver: Send + Sync {
         match func {
             Aggregate::Count => Ok(Value::from(self.count(source, query).await?)),
             other => Err(DriverError::Unsupported(format!(
-                "aggregate `{}` on `{source}.{field}`: implement QueryDriver::aggregate",
-                other.as_str()
+                "aggregate `{}` on `{}.{field}`: implement QueryDriver::aggregate",
+                other.as_str(),
+                source.name()
             ))),
         }
     }
 
+    /// The key column of every source that doesn't set its own.
     fn key_name(&self) -> &str {
         "id"
     }
 
-    /// The record key of `source` (row ids, selections, exports by id); defaults to
-    /// [`key_name`](Self::key_name). Override it for a backend whose sources use different keys.
-    fn key_name_for(&self, _source: &str) -> &str {
-        self.key_name()
+    /// The record key of `source` (row ids, selections, exports by id): its
+    /// [`key_column`](TableSource::key_column), else [`key_name`](Self::key_name).
+    fn key_for<'a>(&'a self, source: &'a TableSource) -> &'a str {
+        source.key_column().unwrap_or_else(|| self.key_name())
     }
 }
 
@@ -187,7 +194,7 @@ pub trait QueryDriver: Send + Sync {
 /// (in-memory drivers, prototypes): it reads the whole result set.
 pub async fn aggregate_in_memory(
     driver: &(impl QueryDriver + ?Sized),
-    source: &str,
+    source: &TableSource,
     query: &TableQuery,
     func: Aggregate,
     field: &str,
@@ -377,8 +384,12 @@ fn compare_values(a: Option<&Value>, b: Option<&Value>) -> std::cmp::Ordering {
 
 #[async_trait]
 impl QueryDriver for InMemoryDriver {
-    async fn query(&self, source: &str, query: &TableQuery) -> Result<QueryResult, DriverError> {
-        let mut rows = self.all_rows(source);
+    async fn query(
+        &self,
+        source: &TableSource,
+        query: &TableQuery,
+    ) -> Result<QueryResult, DriverError> {
+        let mut rows = self.all_rows(source.name());
 
         // Apply clauses
         rows.retain(|r| query.clauses.iter().all(|c| row_matches_clause(r, c)));
@@ -421,22 +432,19 @@ impl QueryDriver for InMemoryDriver {
 
     async fn update_row(
         &self,
-        source: &str,
+        source: &TableSource,
         id: &Value,
         patch: &Map<String, Value>,
     ) -> Result<(), DriverError> {
+        let key = self.key_for(source);
         let mut guard = self.tables.write().expect("tables lock");
         let rows = guard
-            .get_mut(source)
-            .ok_or_else(|| DriverError::UnknownSource(source.to_string()))?;
+            .get_mut(source.name())
+            .ok_or_else(|| DriverError::UnknownSource(source.name().to_string()))?;
         let row = rows
             .iter_mut()
-            .find(|r| {
-                r.get(&self.key_name)
-                    .map(|k| values_match(k, id))
-                    .unwrap_or(false)
-            })
-            .ok_or_else(|| DriverError::record_not_found(source, id))?;
+            .find(|r| r.get(key).map(|k| values_match(k, id)).unwrap_or(false))
+            .ok_or_else(|| DriverError::record_not_found(source.name(), id))?;
         for (k, v) in patch {
             row.insert(k.clone(), v.clone());
         }
@@ -445,7 +453,7 @@ impl QueryDriver for InMemoryDriver {
 
     async fn aggregate(
         &self,
-        source: &str,
+        source: &TableSource,
         query: &TableQuery,
         func: Aggregate,
         field: &str,

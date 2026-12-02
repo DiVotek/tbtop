@@ -56,7 +56,7 @@ pub mod prelude {
         InMemoryDriver, InMemoryMediaLibrary, InMemoryNotificationStore, MediaFolder, MediaItem,
         MediaLibrary, MediaListQuery, MediaListResult, NavItem, Notification, NotificationStore,
         Page, PageUrlError, PanelConfig, QueryDriver, QueryResult, StorageDisk, StoredFile,
-        TableQuery, TabletopAdmin, UserMenuItem, json_map,
+        TableQuery, TableSource, TabletopAdmin, UserMenuItem, json_map,
     };
     pub use crate::validation::{
         HostRule, HostRuleInput, HostRules, RuleOutcome, ValidationEngineError, ValidationErrors,

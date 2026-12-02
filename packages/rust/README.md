@@ -90,24 +90,34 @@ tbtop-admin = { version = "0.9", features = ["database-sqlite"] } # or database-
 ```
 
 ```rust
-use tbtop_admin::server::{SqlDriver, SqlSource};
+use tbtop_admin::server::SqlDriver;
 
-let driver = SqlDriver::new()                 // the app's default connection, resolved per query
-    .model::<Post>()                          // source "posts": Post's table, key and columns
-    .source("drafts", SqlSource::table("posts").columns(["id", "title", "status"]));
-let admin = TabletopAdmin::new(panel).driver(Arc::new(driver));
+// One driver for the panel: the app's default connection, resolved per query.
+let admin = TabletopAdmin::new(panel).driver(Arc::new(SqlDriver::new()));
+
+// In a page: the table names its model, checked by the compiler.
+s.table_for::<Post>()                         // table "posts": Post's table, key, connection, columns
+    .scope(Post::deleted_at.is_null())        // soft deletes
+    .columns([/* … */]);
+s.table("drafts")                             // any name, any source
+    .source(TableSource::named("posts").columns(["id", "title", "status"]));
 ```
 
-- A source is its table name unless registered with `.source(..)` / `.model::<M>()` /
-  `.model_as::<M>(alias)`. `SqlDriver::connection("reporting")` or `SqlDriver::on(handle)` pick
-  another connection; `.key_name("uuid")` changes the default key; `SqlSource::key(..)` one source's.
+- Every driver call carries the table's `TableSource`: `s.table("leads")` reads the source
+  `leads` (its table name), `s.table_for::<M>()` / `TableSource::model::<M>()` read `M::META`'s
+  table, key, connection and columns. `TableSource::key(..)`, `.connection(..)`, `.columns(..)`
+  override them. `SqlDriver::connection("reporting")` or `SqlDriver::on(handle)` pick the default
+  connection; `.key_name("uuid")` changes the default key.
+- A table can bring its own driver: `.driver(Arc::new(cms_driver))` serves that table (listing,
+  counts, summaries, inline edits and their `unique`/`exists` rules, reorder, export) while the
+  others use the panel's.
 - Filters (`=`, `in` with `null`, `contains`, `>=`, `<=`), search (OR of `LIKE` over the search
   fields), sorting, `limit`/`offset` pagination, `COUNT(*)` and `SUM`/`AVG`/`MIN`/`MAX` summaries run
   in SQL. Reorder writes all positions in one transaction. `unique`/`exists` rules query it through
   `Validator::driver(&driver)`.
-- `SqlSource::scope(condition)` limits a source to matching rows for every query and write, the
-  way a PHP table's `query(fn () => Post::query())` carries model scopes (soft deletes:
-  `SqlSource::model::<Post>().scope(Post::deleted_at.is_null())`).
+- `TableSource::scope(condition)` (or `TableBuilder::scope`) limits a source to matching rows for
+  every query and write, the way a PHP table's `query(fn () => Post::query())` carries model
+  scopes. `InMemoryDriver` ignores scopes.
 - Column names are checked before any SQL is built: each must be a plain identifier and one of the
   table's real columns (read once from the schema and cached; `forget_schemas()` after a runtime
   migration), and one of the source's declared columns when it declares them. Anything else fails

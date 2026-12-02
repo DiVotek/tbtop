@@ -12,7 +12,7 @@ use crate::error::AdminError;
 use crate::server::context::ResolvedPage;
 use crate::server::respond;
 
-use super::{TableRoute, find_table, source};
+use super::{TableRoute, driver, find_table, source};
 
 #[derive(Deserialize)]
 pub(crate) struct CellRoute {
@@ -58,7 +58,9 @@ pub(crate) async fn update(
     if !col.editable_rules.is_empty() {
         let data: Map<String, Value> = [(col.name.clone(), value)].into_iter().collect();
         let rules = [(col.name.clone(), col.editable_rules.clone())];
-        let validated = page.admin().validator().validate(&data, &rules).await?;
+        // `unique` / `exists` on an inline edit ask the table's own driver.
+        let validator = page.admin().validator().driver(driver(&page, &table)?);
+        let validated = validator.validate(&data, &rules).await?;
         value = validated.get(&col.name).cloned().unwrap_or(Value::Null);
     }
 
@@ -66,7 +68,7 @@ pub(crate) async fn update(
         check(&col.name, &value)?;
     }
     let patch: Map<String, Value> = [(col.name.clone(), value.clone())].into_iter().collect();
-    let driver = page.admin().query_driver()?;
+    let driver = driver(&page, &table)?;
     driver.update_row(source(&table), &id, &patch).await?;
 
     // Like PHP's RespondsWithEffects: a save that returns no effects refreshes the table,
@@ -108,7 +110,7 @@ pub(crate) async fn reorder(
         ));
     };
     let ReorderBody { ids } = serde_json::from_value(Value::Object(body))?;
-    let driver = page.admin().query_driver()?;
+    let driver = driver(&page, &table)?;
     driver.reorder(source(&table), &column, &ids).await?;
     let effects = Effects::new().refresh_table(&table.name).to_value();
     Ok(Json(json!({ "effects": effects })).into_response())

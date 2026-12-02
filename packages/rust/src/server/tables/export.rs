@@ -15,7 +15,7 @@ use crate::server::respond;
 
 use super::params::TableParams;
 use super::projection::{Projection, field};
-use super::{content_locale, find_table, source};
+use super::{content_locale, driver, find_table, source};
 
 #[derive(Deserialize)]
 pub(crate) struct ExportRoute {
@@ -70,11 +70,11 @@ pub(crate) async fn download(
         ));
     };
 
-    let driver = page.admin().query_driver()?;
+    let driver = driver(&page, &table)?;
     let mut tq = query.table.to_query(&table)?;
     if !query.ids.is_empty() {
         tq.clauses.push(crate::server::driver::Clause::In {
-            field: driver.key_name_for(source(&table)).to_string(),
+            field: driver.key_for(source(&table)).to_string(),
             values: query.ids.iter().cloned().map(Value::String).collect(),
         });
     }
@@ -90,7 +90,7 @@ pub(crate) async fn download(
     }
     tq.page = 1;
     tq.per_page = total.max(1);
-    tq.select = Some(table.selected_fields(driver.key_name_for(source(&table))));
+    tq.select = Some(table.selected_fields(driver.key_for(source(&table))));
     let res = driver.query(source(&table), &tq).await?;
     let Some(columns) = export_columns(&table, &query.columns) else {
         return Ok(respond::message(
@@ -101,7 +101,7 @@ pub(crate) async fn download(
     let locale = content_locale(&page);
     let projection = Projection {
         table: &table,
-        key: driver.key_name_for(source(&table)),
+        key: driver.key_for(source(&table)),
         locale: &locale,
     };
     let bytes = encode(format, &columns, &projection, &res.rows)?;

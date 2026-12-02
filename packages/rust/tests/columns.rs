@@ -303,6 +303,15 @@ mod sql {
 
     use super::*;
 
+    /// The model names the table, key and columns; `password` is one of them.
+    #[laravel::model::model(table = "users")]
+    pub struct UserRow {
+        pub id: i64,
+        pub name: String,
+        pub email: String,
+        pub password: String,
+    }
+
     struct UsersPage;
 
     #[async_trait]
@@ -316,7 +325,7 @@ mod sql {
         }
 
         async fn structure(&self, s: &S) -> Result<Node, AdminError> {
-            Ok(s.table("users")
+            Ok(s.table_for::<UserRow>()
                 .columns([
                     Column::new("name").label("Name"),
                     Column::new("email").label("Email").searchable(),
@@ -366,4 +375,60 @@ mod sql {
         );
         assert!(!res.text().contains("$2y$hash"));
     }
+}
+
+struct SplitPage;
+
+#[async_trait]
+impl Page for SplitPage {
+    fn path(&self) -> &str {
+        "split"
+    }
+
+    fn title(&self) -> &str {
+        "Split"
+    }
+
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
+        let own = InMemoryDriver::new().with_table(
+            "pages",
+            vec![
+                json!({ "id": 9, "title": "From the table's driver" })
+                    .as_object()
+                    .cloned()
+                    .expect("row"),
+            ],
+        );
+        Ok(s.stack((
+            s.table("pages")
+                .driver(Arc::new(own))
+                .columns([Column::new("title").text_input()]),
+            s.table("leads").columns([Column::new("name")]),
+        ))
+        .into_node())
+    }
+}
+
+#[tokio::test]
+async fn a_table_can_bring_its_own_driver() {
+    let panel = Arc::new(InMemoryDriver::new().with_table("leads", lead_rows()));
+    let admin = TabletopAdmin::in_memory(PanelConfig::new("admin", "/admin"))
+        .driver(panel)
+        .page(SplitPage);
+    let app = support::app([admin]);
+    let user = User::new(1, "Admin", "admin@example.com");
+    let own = app.get("/admin/split/tables/pages").acting_as(&user).await;
+    assert_eq!(
+        own.json()["data"]["data"][0]["title"],
+        json!("From the table's driver")
+    );
+    let panel = app.get("/admin/split/tables/leads").acting_as(&user).await;
+    assert_eq!(panel.json()["data"]["total"], json!(2));
+    // The page's structure rebuilds per request, so its own in-memory driver is fresh: the
+    // edit only has to reach it, not the panel's driver (which has no `pages`).
+    app.post("/admin/split/cells/pages/title")
+        .acting_as(&user)
+        .json(json!({ "id": 9, "value": "Edited" }))
+        .await
+        .assert_ok();
 }
