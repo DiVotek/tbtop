@@ -64,19 +64,23 @@ it('converts a modal or in-form action submit the same way, repeater rows includ
 });
 
 it('leaves a naive app-local value, an empty one and garbage alone', function (): void {
-    $children = [new Datetime('a'), new Datetime('b'), new Datetime('c'), new Datetime('d')];
+    $children = [new Datetime('a'), new Datetime('b'), new Datetime('c'), new Datetime('d'), new Datetime('e'), new Datetime('f')];
 
     expect(DatetimeInput::normalize([
         'a' => '2026-12-01 10:00:00',
         'b' => null,
         'c' => 'tomorrow',
         'd' => '2026-12-01T10:00:00+02:00',
+        'e' => "2026-12-01T08:00:00Z\n",
+        'f' => ' 2026-12-01T08:00:00Z',
         'other' => '2026-12-01T08:00:00.000Z',
     ], $children))->toBe([
         'a' => '2026-12-01 10:00:00',
         'b' => null,
         'c' => 'tomorrow',
         'd' => '2026-12-01 10:00:00',
+        'e' => "2026-12-01T08:00:00Z\n",
+        'f' => ' 2026-12-01T08:00:00Z',
         'other' => '2026-12-01T08:00:00.000Z',
     ]);
 });

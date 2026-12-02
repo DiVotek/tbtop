@@ -99,7 +99,7 @@ describe("Datetime input on a non-UTC app", () => {
 	});
 
 	test("a naive app-local value, an empty one and garbage pass through", () => {
-		const children = ["a", "b", "c", "d"].map((name) => new Datetime(name));
+		const children = ["a", "b", "c", "d", "e", "f"].map((name) => new Datetime(name));
 		const out = runWithContext({ timezone }, () =>
 			normalizeDatetimeInput(
 				{
@@ -107,6 +107,8 @@ describe("Datetime input on a non-UTC app", () => {
 					b: null,
 					c: "tomorrow",
 					d: "2026-12-01T10:00:00+02:00",
+					e: "2026-12-01T08:00:00Z\n",
+					f: " 2026-12-01T08:00:00Z",
 					other: "2026-12-01T08:00:00.000Z",
 				},
 				children,
@@ -117,6 +119,8 @@ describe("Datetime input on a non-UTC app", () => {
 			b: null,
 			c: "tomorrow",
 			d: "2026-12-01 10:00:00",
+			e: "2026-12-01T08:00:00Z\n",
+			f: " 2026-12-01T08:00:00Z",
 			other: "2026-12-01T08:00:00.000Z",
 		});
 	});

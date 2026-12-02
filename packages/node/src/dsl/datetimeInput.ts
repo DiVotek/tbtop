@@ -42,10 +42,10 @@ function mapAt(data: unknown, segments: string[]): unknown {
 }
 
 function toAppTime(value: unknown): unknown {
-	if (typeof value !== "string" || !INSTANT.test(value.trim())) {
+	if (typeof value !== "string" || !INSTANT.test(value)) {
 		return value;
 	}
-	const instant = new Date(value.trim().replace(" ", "T"));
+	const instant = new Date(value.replace(" ", "T"));
 	if (Number.isNaN(instant.getTime())) {
 		return value;
 	}
