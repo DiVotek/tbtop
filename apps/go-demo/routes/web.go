@@ -8,7 +8,7 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
-	"app/admin"
+	"app/panel"
 	"app/handlers/sessions"
 )
 
@@ -21,7 +21,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 	})
 
 	// The panel owns every other /admin path: pages, its JSON endpoints and logout.
-	admin.Panel().Routes(route)
+	panel.Admin().Routes(route)
 
 	route.Fallback(func(*web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)

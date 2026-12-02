@@ -10,10 +10,10 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	admin "github.com/DiVotek/tbtop/packages/go"
+	"github.com/DiVotek/tbtop/packages/go/admin"
 )
 
-const contracts = "../contracts"
+const contracts = "../../contracts"
 
 // kitchenSink is a line-for-line port of packages/php/tests/Fixtures/KitchenSinkPage.php.
 func kitchenSink(s *admin.S) any {

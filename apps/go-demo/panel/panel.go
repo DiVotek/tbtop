@@ -1,18 +1,18 @@
-// Package admin is the demo's tbtop admin panel: the same pages as apps/demo,
+// Package panel is the demo's tbtop admin panel: the same pages as apps/demo,
 // written against the Go port.
-package admin
+package panel
 
 import (
-	tbtop "github.com/DiVotek/tbtop/packages/go"
+	"github.com/DiVotek/tbtop/packages/go/admin"
 	"go.laravel.com/auth"
 	"go.laravel.com/web"
 
 	"app/models"
 )
 
-// Panel is the demo panel served under /admin.
-func Panel() *tbtop.Panel {
-	return &tbtop.Panel{
+// Admin is the demo panel served under /admin.
+func Admin() *admin.Panel {
+	return &admin.Panel{
 		ID:        "admin",
 		Prefix:    "/admin",
 		Brand:     "Tabletop Go",
@@ -22,9 +22,9 @@ func Panel() *tbtop.Panel {
 		},
 		Logout:         auth.Logout,
 		ContentLocales: []string{"en", "uk"},
-		Driver:         tbtop.SQLDriver{},
-		HostRules:      tbtop.DatabaseHostRules(),
-		Pages: []*tbtop.Page{
+		Driver:         admin.SQLDriver{},
+		HostRules:      admin.DatabaseHostRules(),
+		Pages: []*admin.Page{
 			dashboardPage(),
 			postsPage(),
 			postCreatePage(),

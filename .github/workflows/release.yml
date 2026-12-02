@@ -6,7 +6,9 @@
 #   2. fails if that tag already exists
 #   3. npm publish (Trusted Publishing / OIDC, no token) -> @tbtop/inertia-admin,
 #      then packages/node -> @tbtop/admin (same version, checked)
-#   4. creates and pushes the tag  -> Packagist publishes tbtop/admin via webhook
+#   4. creates and pushes the tag  -> Packagist publishes tbtop/admin via webhook;
+#      with packages/go present, also packages/go/vX.Y.Z (the Go module's tag,
+#      which the Go proxy serves; same version, pushed atomically with vX.Y.Z)
 #   5. creates a GitHub Release with notes rendered by git-cliff (cliff.toml)
 #
 # Before anything is published it also refuses a version without a
@@ -234,7 +236,16 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" -m "Release $TAG"
-          git push origin "$TAG"
+          tags=("$TAG")
+          # The Go module lives in a subdirectory, so Go resolves its versions
+          # from tags prefixed with that directory. git-cliff ignores them
+          # (cliff.toml tag_pattern matches plain vX.Y.Z only).
+          # Steps run in packages/client, so the Go module is ../go.
+          if [ -f ../go/go.mod ]; then
+            git tag -a "packages/go/$TAG" -m "Release $TAG (Go module)"
+            tags+=("packages/go/$TAG")
+          fi
+          git push --atomic origin "${tags[@]}"
 
       - name: Create GitHub Release
         env:

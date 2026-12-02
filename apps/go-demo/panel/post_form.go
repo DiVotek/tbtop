@@ -1,10 +1,10 @@
-package admin
+package panel
 
 import (
 	"encoding/json"
 	"time"
 
-	tbtop "github.com/DiVotek/tbtop/packages/go"
+	"github.com/DiVotek/tbtop/packages/go/admin"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -12,15 +12,15 @@ import (
 	"app/models"
 )
 
-func postCreatePage() *tbtop.Page {
-	return &tbtop.Page{
+func postCreatePage() *admin.Page {
+	return &admin.Page{
 		Path:  "posts/create",
 		Title: "New post",
-		Breadcrumbs: func(*tbtop.PageCtx) []tbtop.Crumb {
-			return []tbtop.Crumb{{Label: "Posts", URL: "/admin/posts"}, {Label: "New"}}
+		Breadcrumbs: func(*admin.PageCtx) []admin.Crumb {
+			return []admin.Crumb{{Label: "Posts", URL: "/admin/posts"}, {Label: "New"}}
 		},
-		View: func(s *tbtop.S, _ *tbtop.PageCtx) (any, error) {
-			return postForm(s, nil).OnSubmit(func(ctx *tbtop.ActionCtx) (tbtop.Outcome, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+			return postForm(s, nil).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
 				values := postValues(ctx)
 				values["created_at"], values["updated_at"] = date.Now(ctx), date.Now(ctx)
 				id, err := db.Table("posts").InsertGetID(ctx, values)
@@ -28,17 +28,17 @@ func postCreatePage() *tbtop.Page {
 					return nil, err
 				}
 
-				return tbtop.NewEffects().Notify("Post created.").Redirect(editURL(id)), nil
+				return admin.NewEffects().Notify("Post created.").Redirect(editURL(id)), nil
 			}), nil
 		},
 	}
 }
 
-func postEditPage() *tbtop.Page {
-	return &tbtop.Page{
+func postEditPage() *admin.Page {
+	return &admin.Page{
 		Path:  "posts/{post}/edit",
 		Title: "Edit post",
-		View: func(s *tbtop.S, page *tbtop.PageCtx) (any, error) {
+		View: func(s *admin.S, page *admin.PageCtx) (any, error) {
 			post, err := model.Find[models.Post](page, page.Params["post"])
 			if err != nil {
 				return nil, err
@@ -48,21 +48,21 @@ func postEditPage() *tbtop.Page {
 				return nil, err
 			}
 
-			return postForm(s, post.ID).Record(record).OnSubmit(func(ctx *tbtop.ActionCtx) (tbtop.Outcome, error) {
+			return postForm(s, post.ID).Record(record).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
 				values := postValues(ctx)
 				values["updated_at"] = date.Now(ctx)
 				if _, err := db.Table("posts").WhereEq("id", post.ID).Update(ctx, values); err != nil {
 					return nil, err
 				}
 
-				return tbtop.NewEffects().Notify("Post saved."), nil
+				return admin.NewEffects().Notify("Post saved."), nil
 			}), nil
 		},
 	}
 }
 
 // postForm is the shared post form; id ignores the record's own slug in unique.
-func postForm(s *tbtop.S, id any) *tbtop.FormBuilder {
+func postForm(s *admin.S, id any) *admin.FormBuilder {
 	slug := s.Text("slug").Label("Slug").Required().Rules("max:200", "regex:/^[a-z0-9-]+$/").Unique("posts", "slug")
 	if id != nil {
 		slug = slug.Ignore(id)
@@ -76,12 +76,12 @@ func postForm(s *tbtop.S, id any) *tbtop.FormBuilder {
 		).Title("Content"),
 		s.Section(
 			s.Boolean("published").Label("Published"),
-			s.Datetime("published_at").Label("Published at").HiddenIf(tbtop.If("published", "=", false)),
+			s.Datetime("published_at").Label("Published at").HiddenIf(admin.If("published", "=", false)),
 			s.Number("views").Label("Views").Rules("integer", "min:0"),
 			s.Relation("author_id").Label("Author").LabelKey("name").Searchable().
-				Query(func(*tbtop.Ctx, map[string]string) (any, error) { return db.Table("users"), nil }),
+				Query(func(*admin.Ctx, map[string]string) (any, error) { return db.Table("users"), nil }),
 			s.Colorpicker("color").Label("Color"),
-		).Title("Publishing").Columns(tbtop.Cols(2)),
+		).Title("Publishing").Columns(admin.Cols(2)),
 		s.Repeater("sections").Label("Sections").Collapsible().Summary("heading").
 			Set("fields", []any{s.Text("heading").Label("Heading").Required(), s.Textarea("body").Label("Body")}),
 		s.ActionsRow(
@@ -92,7 +92,7 @@ func postForm(s *tbtop.S, id any) *tbtop.FormBuilder {
 }
 
 // postValues maps the validated form to columns; JSON columns are encoded.
-func postValues(ctx *tbtop.ActionCtx) db.Values {
+func postValues(ctx *admin.ActionCtx) db.Values {
 	f := ctx.Form
 
 	return db.Values{
@@ -137,7 +137,7 @@ func orZero(v any) any {
 	return v
 }
 
-func editURL(id any) string { return "/admin/posts/" + tbtop.PHPString(id) + "/edit" }
+func editURL(id any) string { return "/admin/posts/" + admin.PHPString(id) + "/edit" }
 
 // asRecord is a model as the form's record: its JSON shape.
 func asRecord(v any) (map[string]any, error) {

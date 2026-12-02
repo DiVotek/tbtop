@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	admin "github.com/DiVotek/tbtop/packages/go"
+	"github.com/DiVotek/tbtop/packages/go/admin"
 )
 
 func errorsOf(t *testing.T, data map[string]any, rules map[string][]string) admin.ValidationErrors {
