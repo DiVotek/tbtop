@@ -10,6 +10,7 @@ use crate::dsl::{ActionBuilder, ActionCtx};
 use crate::error::AdminError;
 
 use super::context::ResolvedPage;
+use super::tables::bulk::{self, Bulk};
 
 #[derive(Deserialize)]
 pub(crate) struct ActionRoute {
@@ -27,6 +28,8 @@ struct ActionPayload {
     row: Option<Map<String, Value>>,
     #[serde(default)]
     selection: Vec<Value>,
+    #[serde(default)]
+    bulk: Option<Bulk>,
     #[serde(default)]
     form_name: Option<String>,
 }
@@ -73,10 +76,17 @@ pub(crate) async fn run(
     let Some(handler) = action.handler else {
         return Ok(Json(json!({ "effects": [] })).into_response());
     };
+    let selection = bulk::selection(
+        &page,
+        &action.name,
+        payload.bulk.as_ref(),
+        payload.selection,
+    )
+    .await?;
     let effects = handler(ActionCtx {
         form,
         row: payload.row,
-        selection: payload.selection,
+        selection,
         user: page.ctx().user.clone(),
     })
     .await?;

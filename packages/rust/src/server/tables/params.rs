@@ -61,7 +61,7 @@ impl TableParams {
             tq.sort_field = Some(field);
             tq.sort_dir = dir;
         }
-        tq.clauses.extend(self.tab_clause(table));
+        tq.clauses.extend(self.tab_clause(table)?);
         for (col, text) in &self.col_search {
             if !columns(table).any(|c| c.column_searchable && &c.name == col) {
                 return Err(unknown("searchable column", col, table));
@@ -98,11 +98,21 @@ impl TableParams {
         }
     }
 
-    fn tab_clause(&self, table: &TableBuilder) -> Option<Clause> {
-        let active = self.tab.as_deref()?;
-        let tab = table.tabs.iter().find(|t| t.name == active)?;
-        let (field, value) = tab.filter_field.clone()?;
-        Some(Clause::Eq { field, value })
+    /// PHP `TableQuery::resolveTab`: no `tab` (or an empty one) applies the first declared
+    /// tab, as the client shows it selected; a name the table doesn't declare is a `422`.
+    fn tab_clause(&self, table: &TableBuilder) -> Result<Option<Clause>, AdminError> {
+        let tab = match self.tab.as_deref().filter(|name| !name.is_empty()) {
+            None => table.tabs.first(),
+            Some(name) => Some(table.tabs.iter().find(|t| t.name == name).ok_or_else(|| {
+                AdminError::unprocessable(format!(
+                    "Unknown tab \"{name}\" for table \"{}\".",
+                    table.name
+                ))
+            })?),
+        };
+        Ok(tab
+            .and_then(|tab| tab.filter_field.clone())
+            .map(|(field, value)| Clause::Eq { field, value }))
     }
 }
 

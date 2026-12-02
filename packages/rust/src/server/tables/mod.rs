@@ -1,6 +1,7 @@
 //! Table endpoints: `GET …/tables/{tbtopTable}` (`{data: TablePage}`), inline cells,
 //! reorder and export.
 
+pub(crate) mod bulk;
 pub(crate) mod cells;
 pub(crate) mod export;
 pub(crate) mod params;

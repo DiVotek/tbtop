@@ -70,6 +70,8 @@ pub enum StorageError {
 /// - [`AdminError::Forbidden`] → `403 Forbidden`
 /// - [`AdminError::Unauthenticated`] → `401 Unauthorized`
 /// - [`AdminError::BadRequest`] → `400 Bad Request`
+/// - [`AdminError::Unprocessable`] → `422 Unprocessable Entity` (a well-formed request
+///   naming something that doesn't exist, such as an unknown table tab)
 /// - [`AdminError::Driver`] → `404` for a missing record, otherwise `500`
 /// - [`AdminError::Internal`] → `500 Internal Server Error`
 ///
@@ -92,6 +94,9 @@ pub enum AdminError {
 
     #[error("{0}")]
     BadRequest(String),
+
+    #[error("{0}")]
+    Unprocessable(String),
 
     #[error(transparent)]
     Driver(#[from] DriverError),
@@ -127,6 +132,11 @@ impl AdminError {
         Self::BadRequest(msg.into())
     }
 
+    /// A well-formed request the server cannot act on (`422` with `{message}`).
+    pub fn unprocessable(msg: impl Into<String>) -> Self {
+        Self::Unprocessable(msg.into())
+    }
+
     /// Our own bug or an infrastructure failure: answers `500`, message logged only.
     pub fn internal(err: impl std::error::Error + Send + Sync + 'static) -> Self {
         Self::Internal(Box::new(err))
@@ -149,6 +159,7 @@ impl AdminError {
             Self::Forbidden(_) => 403,
             Self::Unauthenticated(_) => 401,
             Self::BadRequest(_) => 400,
+            Self::Unprocessable(_) => 422,
             Self::Framework(err) => err.status().as_u16(),
             Self::Driver(_) | Self::Storage(_) | Self::Internal(_) => 500,
         }
@@ -168,7 +179,8 @@ impl AdminError {
             Self::NotFound(msg)
             | Self::Forbidden(msg)
             | Self::Unauthenticated(msg)
-            | Self::BadRequest(msg) => json!({ "message": msg }),
+            | Self::BadRequest(msg)
+            | Self::Unprocessable(msg) => json!({ "message": msg }),
             Self::Framework(err) if err.status().as_u16() < 500 => {
                 json!({ "message": err.to_string() })
             }
