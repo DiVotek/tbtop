@@ -4,13 +4,19 @@ version = "0.9.1"
 edition = "2024"
 rust-version = "1.99"
 publish = false
-description = "Reference Laravel for Rust consumer app for tbtop-admin."
+description = "Reference Laravel for Rust application for tbtop-admin (mirrors apps/demo)."
+
+# Laravel for Rust finds the application's code by this library name (`app::models::User`).
+[lib]
+name = "app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tbtop-rust-demo"
+path = "src/main.rs"
 
 [dependencies]
-tbtop-admin = { path = "../../packages/rust" }
-laravel = { package = "laravel-rust", version = "0.1", default-features = false, features = ["inertia"] }
-async-trait = "0.1"
-rusqlite = { version = "0.32", features = ["bundled"] }
+tbtop-admin = { path = "../../packages/rust", features = ["database-sqlite"] }
+laravel = { package = "laravel-rust", version = "0.1", default-features = false, features = ["inertia", "database-sqlite"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
