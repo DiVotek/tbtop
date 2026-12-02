@@ -15,6 +15,11 @@ path = "src/lib.rs"
 [features]
 default = ["inertia"]
 inertia = ["laravel/inertia"]
+# `SqlDriver`: tables served from Laravel for Rust's database layer. Pick a backend feature.
+database = ["laravel/database"]
+database-sqlite = ["database", "laravel/database-sqlite"]
+database-postgres = ["database", "laravel/database-postgres"]
+database-mysql = ["database", "laravel/database-mysql"]
 
 [dependencies]
 laravel = { package = "laravel-rust", version = "0.1", default-features = false, features = ["inertia"] }

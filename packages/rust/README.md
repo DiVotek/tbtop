@@ -8,7 +8,7 @@ Contract-first Rust DSL and Laravel for Rust (`laravel-rust`) server runtime for
 - **All 26 wire field kinds** (`text`, `textarea`, `password`, `otp`, `number`, `date`, `datetime`, `time`, `daterange`, `boolean`, `checkbox`, `checkboxlist`, `radio`, `togglebuttons`, `slider`, `select`, `tags`, `colorpicker`, `keyvalue`, `slug`, `upload`, `media`, `relation`, `repeater`, `richtext`, `in`).
 - **Rust-idiomatic per-field validation** via typed `Rule::*` variants (plus raw Laravel rule strings) that emit client `constraints` and enforce server-side `422` validation (including `repeater.*` wildcards).
 - **Explicit Laravel for Rust registration** via `TabletopServiceProvider` and `.with_providers(...)`, keeping auth guards owned by the host application.
-- **Dynamic `QueryDriver` abstraction** for tables (filtering, search, per-column search, tabs, summaries, sorting, pagination, inline edits, drag-reorder, and CSV export), with `InMemoryDriver` built in.
+- **Dynamic `QueryDriver` abstraction** for tables (filtering, search, per-column search, tabs, summaries, sorting, pagination, inline edits, drag-reorder, and CSV export), with `SqlDriver` (Laravel for Rust database layer, `database-*` features) and `InMemoryDriver` built in.
 
 ## Usage
 
@@ -42,6 +42,40 @@ fn main() -> ExitCode {
   (`PreventRequestForgery`; the client sends `X-XSRF-TOKEN`). Flash (effects + errors) lives
   in the session. Private upload previews are temporary signed URLs (HMAC-SHA256 with
   `APP_KEY`, 5 minutes, bound to panel/page/field/path).
+
+### Database tables: `SqlDriver`
+
+`SqlDriver` serves tables from Laravel for Rust's database layer (`db::table`), the way the PHP
+package uses Eloquent: no host-written driver. Enable a backend feature (it forwards to
+`laravel-rust`'s and reuses its `sqlx`):
+
+```toml
+tbtop-admin = { version = "0.9", features = ["database-sqlite"] } # or database-postgres / database-mysql
+```
+
+```rust
+use tbtop_admin::server::{SqlDriver, SqlSource};
+
+let driver = SqlDriver::new()                 // the app's default connection, resolved per query
+    .model::<Post>()                          // source "posts": Post's table, key and columns
+    .source("drafts", SqlSource::table("posts").columns(["id", "title", "status"]));
+let admin = TabletopAdmin::new(panel).driver(Arc::new(driver));
+```
+
+- A source is its table name unless registered with `.source(..)` / `.model::<M>()` /
+  `.model_as::<M>(alias)`. `SqlDriver::connection("reporting")` or `SqlDriver::on(handle)` pick
+  another connection; `.key_name("uuid")` changes the default key; `SqlSource::key(..)` one source's.
+- Filters (`=`, `in` with `null`, `contains`, `>=`, `<=`), search (OR of `LIKE` over the search
+  fields), sorting, `limit`/`offset` pagination, `COUNT(*)` and `SUM`/`AVG`/`MIN`/`MAX` summaries run
+  in SQL. Reorder writes all positions in one transaction. `unique`/`exists` rules query it through
+  `Validator::driver(&driver)`.
+- Column names are checked before any SQL is built: each must be a plain identifier and one of the
+  table's real columns (read once from the schema and cached; `forget_schemas()` after a runtime
+  migration), and one of the source's declared columns when it declares them. Anything else fails
+  with `DriverError::Unsupported`. Values bind as their column's type (`"20"` against an integer
+  column binds `20`), so PostgreSQL's strict comparisons work with query-string input.
+- A `<=` day bound (`2024-01-31`) on a date-time column compares by date, like `whereDate`, so the
+  whole end day is kept. Rows order by the key after the requested sort, so pages are stable.
 
 See `apps/rust-demo` for a complete runnable Laravel for Rust application with Dashboard and Posts CRUD pages.
 
