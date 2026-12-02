@@ -1,0 +1,75 @@
+package feature_test
+
+import (
+	"testing"
+
+	"go.laravel.com/db"
+
+	"github.com/DiVotek/tbtop/packages/go/admin/admintest"
+)
+
+func panelFor(t *testing.T) (*admintest.Panel, func(published bool) int64) {
+	t.Helper()
+	client := signedIn(t)
+
+	return admintest.New(t, client.Client, "/admin"), func(published bool) int64 { return firstPostID(t, client, published) }
+}
+
+func TestThePostFormValidatesThroughTheTester(t *testing.T) {
+	panel, postID := panelFor(t)
+	id := postID(true)
+
+	page := panel.Page("posts/{post}/edit", admintest.Params{"post": id}).AssertOK().AssertTitle("Edit post")
+	page.AssertFieldVisible("slug").AssertFieldValue("title.en", "Hello Tabletop")
+
+	page.Form("post").Fill(admintest.Bag{"slug": "server-driven-forms"}).Submit().
+		AssertHasErrors("slug").AssertError("slug", "The Slug has already been taken.")
+	page.Form().Fill(admintest.Bag{"title.en": ""}).Submit().AssertError("title.en", "required")
+	page.Form().Fill(admintest.Bag{"slug": "hello-again"}).Submit().
+		AssertHasNoErrors().AssertNotified("Post saved.")
+}
+
+func TestCreatingAPostRedirectsToItsEditPage(t *testing.T) {
+	panel, _ := panelFor(t)
+
+	result := panel.Page("posts/create").AssertOK().Form("post").
+		Fill(admintest.Bag{"title": admintest.Bag{"en": "Fresh"}, "slug": "fresh-post"}).Submit()
+
+	result.AssertHasNoErrors().AssertRedirect()
+}
+
+func TestThePostsTableThroughTheTester(t *testing.T) {
+	panel, postID := panelFor(t)
+	published, draft := postID(true), postID(false)
+	table := panel.Page("posts").AssertOK().Table("posts")
+
+	table.AssertColumnVisible("author").AssertColumnHidden("slug")
+	table.Fetch().AssertCanSeeRecords(published, draft).AssertCell(published, "author", "Admin")
+	table.Tab("published").Fetch().AssertCanSeeRecords(published).AssertCanNotSeeRecords(draft)
+	table.Search("Hello").Fetch().AssertCountRecords(1)
+	table.Sort("views", "desc").Search("").Tab("active").Fetch().AssertTabCount("published", 5)
+}
+
+func TestRowAndBulkDeletesAreSoftAndRestorable(t *testing.T) {
+	panel, postID := panelFor(t)
+	id := postID(true)
+	table := panel.Page("posts").Table("posts")
+
+	table.CallRowAction("delete", id).AssertHasNoErrors().AssertTableRefreshed()
+	table.Fetch().AssertCanNotSeeRecords(id)
+	table.Tab("trashed").Fetch().AssertCanSeeRecords(id)
+	table.CallRowAction("restore", id).AssertHasNoErrors()
+	table.Tab("active").Fetch().AssertCanSeeRecords(id)
+
+	table.CallBulkAction("delete-selected", []any{id}).AssertHasNoErrors()
+	table.Fetch().AssertCanNotSeeRecords(id)
+}
+
+func TestAnInlineCellSavesThroughTheTester(t *testing.T) {
+	client := signedIn(t)
+	panel := admintest.New(t, client.Client, "/admin")
+	id := firstPostID(t, client, false)
+
+	panel.Page("posts").Table().SetCell(id, "published", true).AssertTableRefreshed("posts")
+	client.AssertDatabaseHas("posts", db.Values{"id": id, "published": true})
+}

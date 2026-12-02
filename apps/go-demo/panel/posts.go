@@ -47,7 +47,7 @@ func postsTable(s *admin.S) *admin.TableBuilder {
 			s.ExportAction(admin.ExportOpts{Filename: "posts"}),
 		).
 		RowActions(s.DeleteAction(deletePost)).
-		BulkActions(s.BulkDeleteAction(bulkDeletePosts)).
+		BulkActions(s.BulkDeleteAction(bulkDeletePosts, "delete-selected")).
 		Query(func(*admin.Ctx) (any, error) { return db.Table("posts"), nil })
 }
 

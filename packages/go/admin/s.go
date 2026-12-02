@@ -2,6 +2,7 @@ package admin
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 )
 
@@ -207,4 +208,22 @@ func (s *S) FindLiveRegion(name string) (*LiveRegion, bool) {
 	}
 
 	return nil, false
+}
+
+var builtInKinds = []string{
+	"boolean", "checkbox", "checkboxlist", "colorpicker", "date", "daterange", "datetime", "in", "keyvalue",
+	"media", "number", "otp", "password", "radio", "relation", "repeater", "richtext", "select", "slider",
+	"slug", "tags", "text", "textarea", "time", "togglebuttons", "upload",
+}
+
+// IsFieldKind is true for a wire kind that is a form field: built in or registered.
+func IsFieldKind(kind string) bool {
+	if slices.Contains(builtInKinds, kind) {
+		return true
+	}
+	customMu.RLock()
+	defer customMu.RUnlock()
+	_, ok := customKinds[kind]
+
+	return ok
 }
