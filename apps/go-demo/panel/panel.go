@@ -49,10 +49,10 @@ func Admin() *admin.Panel {
 		}},
 		Appearance: admin.Appearance{MaxContentWidth: "7xl"},
 		Chrome: &admin.Chrome{
-			HeaderItems: func(s *admin.S, defaults []any) []any {
-				return append(append([]any{s.Notifications()}, switchers(s)...), defaults...)
+			HeaderItems: func(s *admin.S, defaults []admin.Node) []admin.Node {
+				return append(append([]admin.Node{s.Notifications()}, switchers(s)...), defaults...)
 			},
-			Footer: func(s *admin.S) any {
+			Footer: func(s *admin.S) admin.Node {
 				return s.Row(s.DisplayText("Tabletop Go demo — shell authored by Panel.Chrome").Variant("muted"))
 			},
 		},

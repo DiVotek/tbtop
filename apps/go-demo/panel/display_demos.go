@@ -13,7 +13,7 @@ func recordDetailPage() *admin.Page {
 		Path:  "record-detail",
 		Title: "Record detail",
 		Nav:   &admin.NavEntry{Group: "Content", Label: "Record detail", Order: 9, Icon: "file-text"},
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			return s.Stack(
 				s.DisplayText("Order #1042").Variant("heading"),
 				s.DisplayText("A read-only detail view composed from display primitives.").Variant("muted"),
@@ -54,7 +54,7 @@ func postDocumentsPage() *admin.Page {
 	return &admin.Page{
 		Path:  "posts/{post}/documents",
 		Title: "Post documents",
-		View: func(s *admin.S, page *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, page *admin.PageCtx) (admin.Node, error) {
 			post, err := model.Find[models.Post](page, page.Params["post"])
 			if err != nil {
 				return nil, err
@@ -83,7 +83,7 @@ func centerLayoutPage() *admin.Page {
 		Title:  "Center layout preview",
 		Layout: "center",
 		Nav:    &admin.NavEntry{Group: "System", Section: "demos", Label: "Center layout preview", Order: 99, Icon: "eye"},
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			return s.Stack(
 				s.DisplayText("Center Layout").Variant("heading"),
 				s.DisplayText("This page uses layout: center — no sidebar, header, or footer. "+

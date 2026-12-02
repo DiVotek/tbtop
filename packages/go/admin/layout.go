@@ -20,14 +20,14 @@ func newContainer(kind string, children []any) *Container {
 }
 
 // Stack is a vertical flex container.
-func (s *S) Stack(children ...any) *Container { return newContainer("stack", children) }
+func (s *S) Stack(children ...Node) *Container { return newContainer("stack", toAnyList(children)) }
 
 // Row is a horizontal flex container.
-func (s *S) Row(children ...any) *Container { return newContainer("row", children) }
+func (s *S) Row(children ...Node) *Container { return newContainer("row", toAnyList(children)) }
 
 // Grid lays its children out in Cols columns.
-func (s *S) Grid(cols Columns, children ...any) *Container {
-	c := newContainer("grid", children)
+func (s *S) Grid(cols Columns, children ...Node) *Container {
+	c := newContainer("grid", toAnyList(children))
 	if cols != nil {
 		c.opts["cols"] = validateColumns(cols, "grid cols")
 	}
@@ -36,11 +36,11 @@ func (s *S) Grid(cols Columns, children ...any) *Container {
 }
 
 // Aside is a fixed-width side column, a sibling of the main content in a row.
-func (s *S) Aside(children ...any) *Container { return newContainer("aside", children) }
+func (s *S) Aside(children ...Node) *Container { return newContainer("aside", toAnyList(children)) }
 
 // Collapsible is a section with a chevron toggle.
-func (s *S) Collapsible(label string, children ...any) *Container {
-	c := newContainer("collapsible", children)
+func (s *S) Collapsible(label string, children ...Node) *Container {
+	c := newContainer("collapsible", toAnyList(children))
 	c.opts["label"] = label
 	c.opts["collapsed"] = false
 
@@ -93,7 +93,7 @@ func (c *Container) only(method string, kinds ...string) {
 	panic(fmt.Sprintf("admin: %s() is not available on %s", method, c.kind))
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (c *Container) Wire(ctx *Ctx) (any, error) {
 	options := copyMap(c.opts)
 	options["children"] = c.children
@@ -113,8 +113,8 @@ type Flex struct {
 }
 
 // Flex lays children out in a row (default) or a column.
-func (s *S) Flex(children ...any) *Flex {
-	f := &Flex{children: children, opts: map[string]any{"direction": "row"}}
+func (s *S) Flex(children ...Node) *Flex {
+	f := &Flex{children: toAnyList(children), opts: map[string]any{"direction": "row"}}
 	f.Meta.bind(f)
 	f.Gate.bind(f)
 
@@ -172,7 +172,7 @@ func (f *Flex) Class(class string) *Flex {
 
 func (f *Flex) childList() []any { return f.children }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (f *Flex) Wire(ctx *Ctx) (any, error) {
 	options := copyMap(f.opts)
 	options["children"] = f.children
@@ -191,8 +191,8 @@ type Section struct {
 }
 
 // Section is a card around its children; give it a Title.
-func (s *S) Section(children ...any) *Section {
-	sec := &Section{children: children, opts: map[string]any{}}
+func (s *S) Section(children ...Node) *Section {
+	sec := &Section{children: toAnyList(children), opts: map[string]any{}}
 	sec.Meta.bind(sec)
 	sec.Gate.bind(sec)
 
@@ -278,7 +278,7 @@ func (s *Section) ColStart(start Columns) *Section {
 
 func (s *Section) childList() []any { return s.children }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (s *Section) Wire(ctx *Ctx) (any, error) {
 	options := copyMap(s.opts)
 	if _, ok := options["url"]; ok && s.newTab {
@@ -322,8 +322,8 @@ func (t *TabSpec) Body(body any) *TabSpec {
 }
 
 // Children are the tab's content, stacked or in Columns.
-func (t *TabSpec) Children(children ...any) *TabSpec {
-	t.children = children
+func (t *TabSpec) Children(children ...Node) *TabSpec {
+	t.children = toAnyList(children)
 	t.hasChildren = true
 
 	return t
@@ -402,7 +402,7 @@ func (t *Tabs) childList() []any {
 	return out
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (t *Tabs) Wire(ctx *Ctx) (any, error) {
 	seen := map[string]bool{}
 	items := []any{}
@@ -476,41 +476,41 @@ func (t *Tabs) tabBody(tab *TabSpec) any {
 }
 
 // ActionGroup is a button group (default) or dropdown of actions.
-func (s *S) ActionGroup(label string, actions ...*ActionBuilder) *Node {
+func (s *S) ActionGroup(label string, actions ...*ActionBuilder) *RawNode {
 	return newNode("actionGroup", map[string]any{"label": label, "children": actions}, "", nil)
 }
 
 // Dropdown is an action group always rendered as a menu.
-func (s *S) Dropdown(label string, actions ...*ActionBuilder) *Node {
+func (s *S) Dropdown(label string, actions ...*ActionBuilder) *RawNode {
 	return newNode("actionGroup", map[string]any{"label": label, "children": actions, "as": "dropdown"}, "", nil)
 }
 
 // ActionsRow is a row of standalone action buttons.
-func (s *S) ActionsRow(actions ...*ActionBuilder) *Node {
+func (s *S) ActionsRow(actions ...*ActionBuilder) *RawNode {
 	return newNode("row", map[string]any{"children": actions}, "", nil)
 }
 
 // ActionsGrid lays the actions out as cards.
-func (s *S) ActionsGrid(actions ...*ActionBuilder) *Node {
+func (s *S) ActionsGrid(actions ...*ActionBuilder) *RawNode {
 	return newNode("row", map[string]any{"children": actions, "variant": "grid"}, "", nil)
 }
 
 // NavMenu is the sidebar navigation from the panel pages.
-func (s *S) NavMenu() *Node { return newNode("navMenu", nil, "", nil) }
+func (s *S) NavMenu() *RawNode { return newNode("navMenu", nil, "", nil) }
 
 // UserMenu is the profile dropdown.
-func (s *S) UserMenu() *Node { return newNode("userMenu", nil, "", nil) }
+func (s *S) UserMenu() *RawNode { return newNode("userMenu", nil, "", nil) }
 
 // UserMenuWithoutLocales is the profile dropdown without its language section.
-func (s *S) UserMenuWithoutLocales() *Node {
+func (s *S) UserMenuWithoutLocales() *RawNode {
 	return newNode("userMenu", map[string]any{"locales": false}, "", nil)
 }
 
 // Logo is the panel brand.
-func (s *S) Logo() *Node { return newNode("logo", nil, "", nil) }
+func (s *S) Logo() *RawNode { return newNode("logo", nil, "", nil) }
 
 // LocaleSwitcher switches the UI locale: "buttons" (default) or "dropdown".
-func (s *S) LocaleSwitcher(variant ...string) *Node {
+func (s *S) LocaleSwitcher(variant ...string) *RawNode {
 	options := map[string]any{}
 	if len(variant) > 0 {
 		options["variant"] = oneOf(variant[0], []string{"buttons", "dropdown"}, "locale switcher variant")
@@ -520,10 +520,10 @@ func (s *S) LocaleSwitcher(variant ...string) *Node {
 }
 
 // Spacer pushes the following siblings to the far edge.
-func (s *S) Spacer() *Node { return newNode("spacer", nil, "", nil) }
+func (s *S) Spacer() *RawNode { return newNode("spacer", nil, "", nil) }
 
 // UnsavedIndicator marks the enclosing form's unsaved changes.
-func (s *S) UnsavedIndicator(label ...string) *Node {
+func (s *S) UnsavedIndicator(label ...string) *RawNode {
 	options := map[string]any{}
 	if len(label) > 0 {
 		options["label"] = label[0]
@@ -533,13 +533,13 @@ func (s *S) UnsavedIndicator(label ...string) *Node {
 }
 
 // Notifications is the header notifications bell.
-func (s *S) Notifications() *Node { return newNode("notifications", nil, "", nil) }
+func (s *S) Notifications() *RawNode { return newNode("notifications", nil, "", nil) }
 
 // ThemeToggle cycles light, dark and system.
-func (s *S) ThemeToggle() *Node { return newNode("themeToggle", nil, "", nil) }
+func (s *S) ThemeToggle() *RawNode { return newNode("themeToggle", nil, "", nil) }
 
 // DisplayDivider is a horizontal rule.
-func (s *S) DisplayDivider() *Node { return newNode("displayDivider", nil, "", nil) }
+func (s *S) DisplayDivider() *RawNode { return newNode("displayDivider", nil, "", nil) }
 
 func copyMap(in map[string]any) map[string]any {
 	out := make(map[string]any, len(in))

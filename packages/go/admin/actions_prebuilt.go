@@ -108,7 +108,7 @@ func (s *S) EditAction(opts EditOpts) *ActionBuilder {
 // ViewOpts configures ViewAction.
 type ViewOpts struct {
 	Load        ModalQuery
-	Body        any
+	Body        Node
 	Name, Title string
 }
 
@@ -151,7 +151,7 @@ func (s *S) SaveAction(label ...string) *ActionBuilder {
 }
 
 // SaveCancel is a Save/…/Cancel footer row.
-func (s *S) SaveCancel(cancelURL string, extra ...*ActionBuilder) *Node {
+func (s *S) SaveCancel(cancelURL string, extra ...*ActionBuilder) *RawNode {
 	actions := append([]*ActionBuilder{s.SaveAction()}, extra...)
 
 	return s.ActionsRow(append(actions, s.Action("cancel").Label("Cancel").URL(cancelURL))...)
@@ -272,8 +272,8 @@ func (s *S) SoftDeletes(table *TableBuilder, driver SoftDeleteDriver) *TableBuil
 		NewTab("withTrashed").Label(s.trans("table.tabs.all")).Query(driver.WithTrashed),
 	}
 	table.Tabs(append(tabs, table.tabs...)...)
-	rowActions := append(asList(table.opts["rowActions"]), s.RestoreAction(driver), s.ForceDeleteAction(driver))
-	bulkActions := append(asList(table.opts["bulkActions"]), s.BulkRestoreAction(driver), s.BulkForceDeleteAction(driver))
+	rowActions := append(nodeList(table.opts["rowActions"]), s.RestoreAction(driver), s.ForceDeleteAction(driver))
+	bulkActions := append(nodeList(table.opts["bulkActions"]), s.BulkRestoreAction(driver), s.BulkForceDeleteAction(driver))
 
 	return table.RowActions(rowActions...).BulkActions(bulkActions...)
 }

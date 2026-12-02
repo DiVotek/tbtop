@@ -784,7 +784,7 @@ func (s *Summary) Type() string { return s.kind }
 // Closure is the custom function, nil for a built-in.
 func (s *Summary) Closure() SummaryUsing { return s.using }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (s *Summary) Wire(*Ctx) (any, error) {
 	out := map[string]any{"type": s.kind}
 	setIf(out, "label", s.label)

@@ -6,8 +6,9 @@ import (
 	"reflect"
 )
 
-// Wirer is anything that serializes itself into the wire tree.
-type Wirer interface {
+// Node is anything that sits in a page tree: every field, layout, block,
+// widget, table, form and action builder, and a RawNode of a custom kind.
+type Node interface {
 	Wire(ctx *Ctx) (any, error)
 }
 
@@ -16,9 +17,9 @@ type includer interface {
 	included(ctx *Ctx) bool
 }
 
-// Node is an immutable wire node: kind, options, meta and an optional name.
+// RawNode is an immutable wire node: kind, options, meta and an optional name.
 // Options may still hold builders; they serialize parent first.
-type Node struct {
+type RawNode struct {
 	Kind    string
 	Options map[string]any
 	Name    string
@@ -27,11 +28,11 @@ type Node struct {
 }
 
 // NewNode builds a node of a custom kind, for blocks the host registers on the client.
-func NewNode(kind string, options map[string]any) *Node {
+func NewNode(kind string, options map[string]any) *RawNode {
 	return newNode(kind, options, "", nil)
 }
 
-func newNode(kind string, options map[string]any, name string, meta map[string]any) *Node {
+func newNode(kind string, options map[string]any, name string, meta map[string]any) *RawNode {
 	if options == nil {
 		options = map[string]any{}
 	}
@@ -39,21 +40,21 @@ func newNode(kind string, options map[string]any, name string, meta map[string]a
 		meta = map[string]any{}
 	}
 
-	return &Node{Kind: kind, Options: options, Name: name, Meta: meta}
+	return &RawNode{Kind: kind, Options: options, Name: name, Meta: meta}
 }
 
 // When is the server-side existence gate: false drops the node from the wire.
-func (n *Node) When(condition bool) *Node {
+func (n *RawNode) When(condition bool) *RawNode {
 	clone := *n
 	clone.gate.set(condition)
 
 	return &clone
 }
 
-func (n *Node) included(ctx *Ctx) bool { return n.gate.open() }
+func (n *RawNode) included(ctx *Ctx) bool { return n.gate.open() }
 
-// Wire implements Wirer.
-func (n *Node) Wire(ctx *Ctx) (any, error) {
+// Wire implements Node.
+func (n *RawNode) Wire(ctx *Ctx) (any, error) {
 	options, err := materializeMap(ctx, filterChildLists(ctx, n.Options))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", n.Kind, err)
@@ -149,7 +150,7 @@ func materialize(ctx *Ctx, value any) (any, error) {
 	switch v := value.(type) {
 	case nil:
 		return nil, nil
-	case Wirer:
+	case Node:
 		wired, err := v.Wire(ctx)
 		if err != nil {
 			return nil, err
@@ -243,3 +244,15 @@ type gate struct {
 func (g *gate) set(condition bool) { g.closed = !condition }
 
 func (g gate) open() bool { return !g.closed }
+
+// nodeList is a stored child list back as nodes; anything else is dropped.
+func nodeList(list any) []Node {
+	out := []Node{}
+	for _, item := range asList(list) {
+		if node, ok := item.(Node); ok {
+			out = append(out, node)
+		}
+	}
+
+	return out
+}

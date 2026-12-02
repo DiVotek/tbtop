@@ -24,7 +24,7 @@ func children(value any) []any {
 		return includedList(nil, v.core().childFields())
 	case parent:
 		return includedList(nil, v.childList())
-	case *Node:
+	case *RawNode:
 		return nodeChildren(v.Options, false)
 	}
 
@@ -37,7 +37,7 @@ func actionSearchChildren(value any) []any {
 	switch v := value.(type) {
 	case actionParent:
 		out = append(out, includedList(nil, v.actionChildren())...)
-	case *Node:
+	case *RawNode:
 		out = nodeChildren(v.Options, true)
 	}
 

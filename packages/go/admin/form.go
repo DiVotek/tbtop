@@ -18,8 +18,8 @@ type FormBuilder struct {
 }
 
 // Form is a form, registered by name.
-func (s *S) Form(name string, children ...any) *FormBuilder {
-	f := &FormBuilder{name: name, children: children, record: map[string]any{}}
+func (s *S) Form(name string, children ...Node) *FormBuilder {
+	f := &FormBuilder{name: name, children: toAnyList(children), record: map[string]any{}}
 	f.Gate.bind(f)
 	s.order = append(s.order, f)
 
@@ -75,7 +75,7 @@ func (f *FormBuilder) ApplySecretInput(input map[string]any) map[string]any {
 // SeedSecrets lets each secret password learn what the raw record holds for it.
 func (f *FormBuilder) SeedSecrets() error { return seedSecrets(f.record, f.IncludedChildren()) }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (f *FormBuilder) Wire(ctx *Ctx) (any, error) {
 	children := f.IncludedChildren()
 	if err := assertNoEmbedCollisions(children); err != nil {

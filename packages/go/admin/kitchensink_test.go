@@ -177,13 +177,13 @@ func postForm(s *admin.S) *admin.FormBuilder {
 			Multiple().Rules("array"),
 		s.Slider("score").Min(0).Max(10).Step(1).Rules("min:0|max:10"),
 		s.LiveRegion("titlePreview").DependsOn("title").
-			Render(func(_ *admin.Ctx, deps map[string]string, r *admin.S) ([]any, error) {
+			Render(func(_ *admin.Ctx, deps map[string]string, r *admin.S) ([]admin.Node, error) {
 				title := deps["title"]
 				if title == "" {
 					title = "No title yet"
 				}
 
-				return []any{r.DisplayText(title).Variant("muted")}, nil
+				return []admin.Node{r.DisplayText(title).Variant("muted")}, nil
 			}),
 		s.ActionsRow(
 			s.Action("save").Label("Save").Color("primary").Keybinding("mod+s").Submit(),

@@ -194,7 +194,7 @@ func (s *S) Repeater(name string) *RepeaterField {
 }
 
 // Fields are the sub-fields making up one row.
-func (f *RepeaterField) Fields(fields ...any) *RepeaterField { return f.Set("fields", fields) }
+func (f *RepeaterField) Fields(fields ...Node) *RepeaterField { return f.Set("fields", toAnyList(fields)) }
 
 // MaxItems caps the row count on the client.
 func (f *RepeaterField) MaxItems(max int) *RepeaterField { return f.Set("maxItems", max) }
@@ -355,7 +355,8 @@ func (e *Embed) Summary(field string) *Embed {
 }
 
 // Fields is the modal form; Translatable on them is ignored and embeds do not nest.
-func (e *Embed) Fields(fields ...any) *Embed {
+func (e *Embed) Fields(nodes ...Node) *Embed {
+	fields := toAnyList(nodes)
 	for _, found := range collectAll(fields, isField) {
 		field := found.(Field)
 		if rt, ok := field.(*RichtextField); ok && len(rt.embeds) > 0 {
@@ -384,7 +385,7 @@ func (e *Embed) LabelText() string {
 // FieldList is the modal form's declared fields.
 func (e *Embed) FieldList() []any { return e.fields }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (e *Embed) Wire(ctx *Ctx) (any, error) {
 	fields, err := materializeList(ctx, includedList(ctx, e.fields))
 	if err != nil {

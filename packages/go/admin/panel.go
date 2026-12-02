@@ -37,8 +37,8 @@ type Page struct {
 	Public bool
 	// HideFromMCP keeps the page off the panel's MCP server; public pages always are.
 	HideFromMCP   bool
-	View          func(s *S, ctx *PageCtx) (any, error)
-	HeaderActions func(s *S, ctx *PageCtx) []any
+	View          func(s *S, ctx *PageCtx) (Node, error)
+	HeaderActions func(s *S, ctx *PageCtx) []Node
 }
 
 // PageCtx is what a page's closures read: the request context, the route params
@@ -139,11 +139,11 @@ type EnvironmentBadge struct {
 
 // Chrome is the shell in the DSL; nil areas keep the stock shell.
 type Chrome struct {
-	Header       func(s *S) any
-	Sidebar      func(s *S) any
-	Footer       func(s *S) any
-	HeaderItems  func(s *S, defaults []any) []any
-	SidebarItems func(s *S, defaults []any) []any
+	Header       func(s *S) Node
+	Sidebar      func(s *S) Node
+	Footer       func(s *S) Node
+	HeaderItems  func(s *S, defaults []Node) []Node
+	SidebarItems func(s *S, defaults []Node) []Node
 }
 
 // Abilities are named authorize() checks: the user (nil for a guest) and the

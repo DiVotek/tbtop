@@ -40,8 +40,8 @@ func (m shellSwitch) Handle(r *web.Request, next web.Next) *web.Response {
 }
 
 // switchers are the header dropdowns that visit the page with ?nav= or ?style=.
-func switchers(s *admin.S) []any {
-	menu := func(label, param string, values []string) any {
+func switchers(s *admin.S) []admin.Node {
+	menu := func(label, param string, values []string) admin.Node {
 		actions := make([]*admin.ActionBuilder, len(values))
 		for i, value := range values {
 			actions[i] = s.Action(param + "-" + value).Label(value).URL("?" + param + "=" + value)
@@ -50,5 +50,5 @@ func switchers(s *admin.S) []any {
 		return s.Dropdown(label, actions...)
 	}
 
-	return []any{menu("Layout", "nav", admin.Navigations()), menu("Style", "style", admin.StylePresets())}
+	return []admin.Node{menu("Layout", "nav", admin.Navigations()), menu("Style", "style", admin.StylePresets())}
 }

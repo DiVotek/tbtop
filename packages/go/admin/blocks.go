@@ -34,7 +34,7 @@ func (t *TextBlock) Variant(variant string) *TextBlock {
 	return t
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (t *TextBlock) Wire(ctx *Ctx) (any, error) {
 	return newNode("displayText", map[string]any{"content": t.content, "variant": t.variant}, "", nil).Wire(ctx)
 }
@@ -62,7 +62,7 @@ func (h *HtmlBlock) Trusted() *HtmlBlock {
 	return h
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (h *HtmlBlock) Wire(ctx *Ctx) (any, error) {
 	out := h.html
 	if !h.trusted {
@@ -119,7 +119,7 @@ func (m *MarkdownBlock) AllowHTML() *MarkdownBlock {
 	return m
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (m *MarkdownBlock) Wire(ctx *Ctx) (any, error) {
 	var options []goldmark.Option
 	if m.allowHTML {
@@ -163,7 +163,7 @@ func (a *AlertBlock) Color(color string) *AlertBlock {
 	return a
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (a *AlertBlock) Wire(ctx *Ctx) (any, error) {
 	options := map[string]any{"message": a.message, "color": a.color}
 	if a.title != "" {
@@ -223,7 +223,7 @@ func (d *DisplayImageBlock) Circular() *DisplayImageBlock {
 	return d
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (d *DisplayImageBlock) Wire(ctx *Ctx) (any, error) {
 	options := map[string]any{"src": d.src}
 	setIf(options, "alt", d.alt)
@@ -237,13 +237,13 @@ func (d *DisplayImageBlock) Wire(ctx *Ctx) (any, error) {
 }
 
 // DisplayRichtext renders a stored Lexical editor state read-only.
-func (s *S) DisplayRichtext(state map[string]any) *Node {
+func (s *S) DisplayRichtext(state map[string]any) *RawNode {
 	return newNode("displayRichtext", map[string]any{"state": state}, "", nil)
 }
 
 // DisplayKeyValue is a read-only list of key/value pairs, shown in the order given:
 // s.DisplayKeyValue(admin.KV("SKU", sku), admin.KV("Weight", weight)).
-func (s *S) DisplayKeyValue(entries ...Entry) *Node {
+func (s *S) DisplayKeyValue(entries ...Entry) *RawNode {
 	return newNode("displayKeyValue", map[string]any{"entries": Entries(entries)}, "", nil)
 }
 
@@ -393,7 +393,7 @@ func (d *DisplayValueBlock) Copyable(message ...string) *DisplayValueBlock {
 	return d
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (d *DisplayValueBlock) Wire(ctx *Ctx) (any, error) {
 	options := map[string]any{"value": applyKindFormat(ctx, d.kind, d.kindMeta, d.value)}
 	setIf(options, "kind", d.kind)

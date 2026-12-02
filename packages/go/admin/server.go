@@ -194,7 +194,7 @@ func (p *Panel) resolve(r *web.Request, page *Page, params map[string]string) (*
 	}
 	var header []any
 	if page.HeaderActions != nil {
-		header = page.HeaderActions(s, ctx)
+		header = toAnyList(page.HeaderActions(s, ctx))
 	}
 	s.checkNames(ctx.Ctx)
 

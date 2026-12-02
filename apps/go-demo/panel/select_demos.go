@@ -21,7 +21,7 @@ func relationDemoPage() *admin.Page {
 		Path:  "relation-demo",
 		Title: "Relation field demo",
 		Nav:   &admin.NavEntry{Group: "System", Section: "demos", Label: "Relation field demo", Order: 98, Icon: "globe"},
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			return s.Stack(
 				s.DisplayText("Async relation field").Variant("heading"),
 				s.Form("relationDemo",
@@ -96,7 +96,7 @@ func reorderablePostsPage() *admin.Page {
 		Path:  "reorderable-posts",
 		Title: "Reorderable posts",
 		Nav:   &admin.NavEntry{Group: "Content", Label: "Reorderable posts", Order: 2, Icon: "list"},
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			return s.Stack(
 				s.Table("posts").Source(admin.TableSource{Table: "posts"}).Columns(
 					// A formatted key column: rows stay identified by `_key`.

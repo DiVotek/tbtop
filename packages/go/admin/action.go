@@ -189,7 +189,7 @@ func (a *ActionBuilder) Confirm(title string, description ...string) *ActionBuil
 }
 
 // Modal is the modal spec: a body (a form collects input), nil for none.
-func (a *ActionBuilder) Modal(title string, body any, description ...string) *ActionBuilder {
+func (a *ActionBuilder) Modal(title string, body Node, description ...string) *ActionBuilder {
 	spec := map[string]any{"type": "modal", "title": title}
 	if len(description) > 0 && description[0] != "" {
 		spec["description"] = description[0]
@@ -336,7 +336,7 @@ func (a *ActionBuilder) actionChildren() []any {
 	return nil
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (a *ActionBuilder) Wire(ctx *Ctx) (any, error) {
 	if a.spec == nil {
 		return nil, fmt.Errorf("action %q needs one of URL/Submit/Handle/Modal/Custom", a.name)
@@ -477,7 +477,7 @@ func (e *Effects) CopyToClipboard(text string) *Effects {
 // List is the effects in call order.
 func (e *Effects) List() []map[string]any { return e.list }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (e *Effects) Wire(ctx *Ctx) (any, error) { return materialize(ctx, e.list) }
 
 // CloseButton is a server round-trip that only closes the modal.

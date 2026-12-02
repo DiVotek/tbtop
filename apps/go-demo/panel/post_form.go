@@ -18,7 +18,7 @@ func postCreatePage() *admin.Page {
 		Breadcrumbs: func(*admin.PageCtx) []admin.Crumb {
 			return []admin.Crumb{{Label: "Posts", URL: "/admin/posts"}, {Label: "New"}}
 		},
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			return postForm(s, nil).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
 				values := postValues(ctx)
 				values["created_at"], values["updated_at"] = date.Now(ctx), date.Now(ctx)
@@ -37,7 +37,7 @@ func postEditPage() *admin.Page {
 	return &admin.Page{
 		Path:  "posts/{post}/edit",
 		Title: "Edit post",
-		View: func(s *admin.S, page *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, page *admin.PageCtx) (admin.Node, error) {
 			post, err := model.Find[models.Post](page, page.Params["post"])
 			if err != nil {
 				return nil, err

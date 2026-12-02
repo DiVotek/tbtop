@@ -10,7 +10,7 @@ func dashboardPage() *admin.Page {
 		Path:  "",
 		Title: "Dashboard",
 		Nav:   &admin.NavEntry{Group: "Overview", Label: "Dashboard", Icon: "home"},
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			return s.Stack(statsRow(s), latestPosts(s), notifyDemo(s), chartsGrid(s), displayShowcase(s)), nil
 		},
 	}
@@ -18,7 +18,7 @@ func dashboardPage() *admin.Page {
 
 func posts() *db.Query { return db.Table("posts").WhereNull("deleted_at") }
 
-func statsRow(s *admin.S) any {
+func statsRow(s *admin.S) admin.Node {
 	return s.Grid(admin.Cols(4),
 		s.Stat("Total Posts").Value(count(posts())).Description("All time").Icon("file-text").Color("primary"),
 		s.Stat("Published").Value(count(posts().WhereEq("published", true))).Description("Live posts").Icon("globe").Color("success"),
@@ -33,7 +33,7 @@ func statsRow(s *admin.S) any {
 	)
 }
 
-func latestPosts(s *admin.S) any {
+func latestPosts(s *admin.S) admin.Node {
 	return s.Stack(
 		s.DisplayText("Latest posts").Variant("heading"),
 		s.DisplayText("Refreshes every 10 seconds: a post created in another tab shows up here on its own.").Variant("muted"),
@@ -71,7 +71,7 @@ func truthy(v any) bool {
 	return false
 }
 
-func notifyDemo(s *admin.S) any {
+func notifyDemo(s *admin.S) admin.Node {
 	return s.Stack(
 		s.DisplayText("Notifications").Variant("heading"),
 		s.DisplayText("Send yourself a database notification, then watch the header bell pick it up on its next poll.").Variant("muted"),
@@ -90,7 +90,7 @@ func notifyDemo(s *admin.S) any {
 	)
 }
 
-func chartsGrid(s *admin.S) any {
+func chartsGrid(s *admin.S) admin.Node {
 	return s.Grid(admin.Cols(2),
 		s.Chart("byInterval", "bar").Set("title", "Posts over time").XKey("period").
 			Series(map[string]any{"dataKey": "count", "label": "Posts"}).
@@ -132,7 +132,7 @@ func chartsGrid(s *admin.S) any {
 	)
 }
 
-func displayShowcase(s *admin.S) any {
+func displayShowcase(s *admin.S) admin.Node {
 	return s.Stack(
 		s.DisplayDivider(),
 		s.DisplayText("Display Blocks").Variant("heading"),

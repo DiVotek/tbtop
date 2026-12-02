@@ -20,7 +20,7 @@ func validationRulesPage() *admin.Page {
 	return &admin.Page{
 		Path:  "validation-rules",
 		Title: "Fluent validation helpers",
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			return s.Stack(
 				s.DisplayText("Fluent validation — try invalid input and Save to see server rejection").Variant("subheading"),
 				s.Form("validated",
@@ -51,7 +51,7 @@ func softDeletesPage() *admin.Page {
 		Path:  "soft-deletes",
 		Title: "Soft deletes",
 		Nav:   &admin.NavEntry{Group: "Content", Label: "Soft deletes", Order: 5, Icon: "trash", Badge: "New", BadgeColor: "danger"},
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			table := s.Table("posts").Source(admin.TableSource{Table: "posts"}).Columns(
 				admin.Col("title").Label("Title").Kind("text").Translatable().Searchable(),
 				admin.Col("published").Label("Published").Boolean(),
@@ -84,7 +84,7 @@ func settingsPage() *admin.Page {
 		Path:  "settings",
 		Title: "Site settings",
 		Nav:   &admin.NavEntry{Group: "System", Section: "settings", Label: "Site settings", Order: 1, Icon: "settings"},
-		View: func(s *admin.S, page *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, page *admin.PageCtx) (admin.Node, error) {
 			settings, _, err := model.FirstOrCreate[models.Setting](page, db.Values{}, db.Values{})
 			if err != nil {
 				return nil, err
@@ -133,7 +133,7 @@ func generalSettingsPage() *admin.Page {
 		Path:  "settings/general",
 		Title: "General settings",
 		Nav:   &admin.NavEntry{Group: "System", Label: "General", Order: 1, Parent: "settings"},
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			return s.Stack(
 				s.DisplayText("General settings").Variant("heading"),
 				s.DisplayText("Nested under Site settings — see NavEntry.Parent.").Variant("muted"),
@@ -152,7 +152,7 @@ func mailSettingsPage() *admin.Page {
 		Path:  "settings/mail",
 		Title: "Mail settings",
 		Nav:   &admin.NavEntry{Group: "System", Label: "Mail", Order: 2, Parent: "settings"},
-		View: func(s *admin.S, page *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, page *admin.PageCtx) (admin.Node, error) {
 			stored, err := storedMail(page)
 			if err != nil {
 				return nil, err

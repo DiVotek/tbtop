@@ -8,7 +8,7 @@ type Cond struct {
 	data map[string]any
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (c Cond) Wire(*Ctx) (any, error) { return c.data, nil }
 
 func CondEq(field string, value any) Cond {

@@ -18,7 +18,7 @@ func postsPage() *admin.Page {
 
 				return admin.ToString(count), err
 			}},
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			return s.SoftDeletes(postsTable(s), softDeletes), nil
 		},
 	}

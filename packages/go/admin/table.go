@@ -81,7 +81,7 @@ func (t *Tab) HasCount() bool { return t.count }
 // QueryClosure is the scope, nil for none.
 func (t *Tab) QueryClosure() TabQuery { return t.queryFn }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (t *Tab) Wire(*Ctx) (any, error) {
 	label := t.label
 	if label == "" {
@@ -304,7 +304,9 @@ func (t *TableBuilder) ColumnToggle(state ...bool) *TableBuilder {
 }
 
 // RowActions are per-row actions; wrap them in S.Dropdown to collapse into a menu.
-func (t *TableBuilder) RowActions(actions ...any) *TableBuilder { return t.Set("rowActions", actions) }
+func (t *TableBuilder) RowActions(actions ...Node) *TableBuilder {
+	return t.Set("rowActions", toAnyList(actions))
+}
 
 // RowClick triggers the named row action on a row click.
 func (t *TableBuilder) RowClick(action string) *TableBuilder { return t.Set("rowClick", action) }
@@ -328,13 +330,13 @@ func (t *TableBuilder) EmptyState(heading string, rest ...string) *TableBuilder 
 }
 
 // HeaderActions are actions above the table, e.g. Create.
-func (t *TableBuilder) HeaderActions(actions ...any) *TableBuilder {
-	return t.Set("headerActions", actions)
+func (t *TableBuilder) HeaderActions(actions ...Node) *TableBuilder {
+	return t.Set("headerActions", toAnyList(actions))
 }
 
 // BulkActions are actions for checked rows.
-func (t *TableBuilder) BulkActions(actions ...any) *TableBuilder {
-	return t.Set("bulkActions", actions)
+func (t *TableBuilder) BulkActions(actions ...Node) *TableBuilder {
+	return t.Set("bulkActions", toAnyList(actions))
 }
 
 // RecordURL links each row to a URL.
@@ -383,7 +385,7 @@ func (t *TableBuilder) Driver(driver any) *TableBuilder {
 // DriverOverride is the per-table driver, nil for the panel's.
 func (t *TableBuilder) DriverOverride() any { return t.driver }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (t *TableBuilder) Wire(ctx *Ctx) (any, error) {
 	options := copyMap(t.opts)
 	for _, key := range []string{"rowActions", "headerActions", "bulkActions"} {

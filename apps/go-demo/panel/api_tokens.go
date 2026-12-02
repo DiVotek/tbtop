@@ -13,7 +13,7 @@ func apiTokensPage() *admin.Page {
 	return &admin.Page{
 		Path:  "api-tokens",
 		Title: "API Tokens",
-		View: func(s *admin.S, page *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, page *admin.PageCtx) (admin.Node, error) {
 			user, ok := page.User.(*models.User)
 			if !ok || user == nil {
 				return nil, &admin.HTTPError{Status: 403, Message: "Forbidden"}

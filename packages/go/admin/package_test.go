@@ -38,8 +38,8 @@ func startErr(panels ...*admin.Panel) error {
 	return err
 }
 
-func view(text string) func(*admin.S, *admin.PageCtx) (any, error) {
-	return func(s *admin.S, _ *admin.PageCtx) (any, error) { return s.DisplayText(text), nil }
+func view(text string) func(*admin.S, *admin.PageCtx) (admin.Node, error) {
+	return func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) { return s.DisplayText(text), nil }
 }
 
 func postsPanel(middleware ...web.Middleware) *admin.Panel {
@@ -47,12 +47,12 @@ func postsPanel(middleware ...web.Middleware) *admin.Panel {
 		Prefix:      "/admin",
 		AllowGuests: true,
 		Pages: []*admin.Page{
-			{Path: "posts", Title: "Posts", View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+			{Path: "posts", Title: "Posts", View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 				return s.Chart("posts", "bar").Query(func(*admin.Ctx, map[string]any) ([]map[string]any, error) {
 					return []map[string]any{{"day": "mon", "posts": 1}}, nil
 				}), nil
 			}, Middleware: middleware},
-			{Path: "posts/{post}/edit", Title: "Edit", View: func(s *admin.S, ctx *admin.PageCtx) (any, error) {
+			{Path: "posts/{post}/edit", Title: "Edit", View: func(s *admin.S, ctx *admin.PageCtx) (admin.Node, error) {
 				return s.DisplayText("post " + ctx.Params["post"] + " back " + ctx.URL("posts")), nil
 			}},
 			{Path: "", Title: "Home", View: view("home")},
@@ -184,7 +184,7 @@ func TestPanelURLFillsParams(t *testing.T) {
 }
 
 func TestAbilitiesAndFieldKindsBelongToThePanel(t *testing.T) {
-	page := &admin.Page{Path: "posts", View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+	page := &admin.Page{Path: "posts", View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 		return s.Stack(
 			s.Form("post", s.Field("rating", "score")),
 			s.Action("publish").URL("/p").Authorize("publish"),
@@ -217,7 +217,7 @@ func (r *recorder) Errorf(format string, args ...any) { r.errors = append(r.erro
 func TestCheckPagesReportsEveryBrokenPage(t *testing.T) {
 	panel := &admin.Panel{Prefix: "/admin", AllowGuests: true, Pages: []*admin.Page{
 		{Path: "fine", View: view("fine")},
-		{Path: "broken", View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		{Path: "broken", View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			return s.Stack(s.Action("orphan")), nil
 		}},
 		{Path: "posts/{post}", View: view("post")},

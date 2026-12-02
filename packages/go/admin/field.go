@@ -8,7 +8,7 @@ import (
 
 // Field is any form field builder.
 type Field interface {
-	Wirer
+	Node
 	FieldName() string
 	FieldKind() string
 	core() *fieldCore
@@ -106,7 +106,7 @@ func (c *fieldCore) childList() []any {
 	return out
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (c *fieldCore) Wire(ctx *Ctx) (any, error) {
 	if c.beforeWire != nil {
 		if err := c.beforeWire(ctx); err != nil {

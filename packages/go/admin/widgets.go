@@ -185,7 +185,7 @@ func (st *StatBuilder) DefaultParams() map[string]any {
 	return out
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (st *StatBuilder) Wire(ctx *Ctx) (any, error) {
 	_, hasURL := st.opts["url"]
 	if hasURL && len(st.params) > 0 {
@@ -301,7 +301,7 @@ func (c *ChartBuilder) ParamFields() []Field { return c.params }
 // QueryClosure is the data query, nil for static data.
 func (c *ChartBuilder) QueryClosure() ChartQuery { return c.queryFn }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (c *ChartBuilder) Wire(ctx *Ctx) (any, error) {
 	options := copyMap(c.opts)
 	data, hasData := options["data"]
@@ -414,7 +414,7 @@ func (l *ListBuilder) Items(fn func(ctx *Ctx) ([]*ListItem, error)) *ListBuilder
 	return l
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (l *ListBuilder) Wire(ctx *Ctx) (any, error) {
 	items := []any{}
 	if l.itemsFn != nil {
@@ -431,7 +431,7 @@ func (l *ListBuilder) Wire(ctx *Ctx) (any, error) {
 }
 
 // RegionRender is a live region's content: (deps, s) → display nodes.
-type RegionRender func(ctx *Ctx, deps map[string]string, s *S) ([]any, error)
+type RegionRender func(ctx *Ctx, deps map[string]string, s *S) ([]Node, error)
 
 // LiveRegion is a server-rendered region inside a form, re-rendered when declared fields change.
 type LiveRegion struct {
@@ -481,10 +481,11 @@ func (r *LiveRegion) RenderWith(ctx *Ctx, bag map[string]any) ([]any, error) {
 	if r.renderFn == nil {
 		return nil, fmt.Errorf("liveRegion %q needs a Render closure", r.name)
 	}
-	nodes, err := r.renderFn(ctx, DependencyValues(r.deps, bag), NewS(ctx))
+	rendered, err := r.renderFn(ctx, DependencyValues(r.deps, bag), NewS(ctx))
 	if err != nil {
 		return nil, err
 	}
+	nodes := toAnyList(rendered)
 	for _, node := range nodes {
 		if err := displayOnly(r.name, node); err != nil {
 			return nil, err
@@ -507,7 +508,7 @@ func displayOnly(region string, node any) error {
 	return nil
 }
 
-// Wire implements Wirer.
+// Wire implements Node.
 func (r *LiveRegion) Wire(ctx *Ctx) (any, error) {
 	initial, err := r.RenderWith(ctx, stringBag(r.initialDeps))
 	if err != nil {

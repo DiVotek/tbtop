@@ -272,8 +272,8 @@ func (p *Panel) serializeChrome(ctx *Ctx) (map[string]any, error) {
 	s := NewS(ctx)
 	header := c.Header
 	if header == nil {
-		header = func(s *S) any {
-			items := []any{s.UserMenu()}
+		header = func(s *S) Node {
+			items := []Node{s.UserMenu()}
 			if c.HeaderItems != nil {
 				items = c.HeaderItems(s, items)
 			}
@@ -283,8 +283,8 @@ func (p *Panel) serializeChrome(ctx *Ctx) (map[string]any, error) {
 	}
 	sidebar := c.Sidebar
 	if sidebar == nil {
-		sidebar = func(s *S) any {
-			items := []any{s.Logo(), s.NavMenu()}
+		sidebar = func(s *S) Node {
+			items := []Node{s.Logo(), s.NavMenu()}
 			if c.SidebarItems != nil {
 				items = c.SidebarItems(s, items)
 			}
@@ -293,7 +293,7 @@ func (p *Panel) serializeChrome(ctx *Ctx) (map[string]any, error) {
 		}
 	}
 	out := map[string]any{"footer": nil}
-	areas := map[string]func(*S) any{"header": header, "sidebar": sidebar}
+	areas := map[string]func(*S) Node{"header": header, "sidebar": sidebar}
 	if c.Footer != nil {
 		areas["footer"] = c.Footer
 	}

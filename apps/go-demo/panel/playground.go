@@ -31,7 +31,7 @@ func newFieldsPage() *admin.Page {
 	return &admin.Page{
 		Path:  "new-features",
 		Title: "New field kinds (M-89)",
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			return s.Stack(
 				s.DisplayText("New field kinds — interact and Save to echo the values").Variant("subheading"),
 				s.Form("newFields",
@@ -61,7 +61,7 @@ func playgroundPage() *admin.Page {
 	return &admin.Page{
 		Path:  "playground",
 		Title: "Walking Skeleton",
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			notify := func(format, key string) admin.ActionHandler {
 				return func(ctx *admin.ActionCtx) (admin.Outcome, error) {
 					return admin.NewEffects().Notify(fmt.Sprintf(format, admin.ToString(ctx.Form[key]))), nil

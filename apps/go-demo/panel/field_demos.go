@@ -23,7 +23,7 @@ func dependentFieldsDemoPage() *admin.Page {
 		Path:  "dependent-fields-demo",
 		Title: "Dependent fields demo",
 		Nav:   &admin.NavEntry{Group: "System", Section: "demos", Label: "Dependent fields demo", Order: 97, Icon: "globe"},
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			form := s.Form("dependentFieldsDemo",
 				s.Relation("country_id").Label("Country").LabelKey("name").Searchable().
 					Query(func(*admin.Ctx, map[string]string) (any, error) {
@@ -90,7 +90,7 @@ func liveRegionDemoPage() *admin.Page {
 		Path:  "live-region-demo",
 		Title: "Live region demo",
 		Nav:   &admin.NavEntry{Group: "System", Section: "demos", Label: "Live region demo", Order: 98, Icon: "refresh-cw"},
-		View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+		View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 			form := s.Form("liveRegionDemo",
 				s.Relation("user_id").Label("User").LabelKey("name").Searchable().
 					Query(func(*admin.Ctx, map[string]string) (any, error) {
@@ -115,7 +115,7 @@ func liveRegionDemoPage() *admin.Page {
 	}
 }
 
-func userCard(ctx *admin.Ctx, deps map[string]string, r *admin.S) ([]any, error) {
+func userCard(ctx *admin.Ctx, deps map[string]string, r *admin.S) ([]admin.Node, error) {
 	type card struct {
 		Name    string  `db:"name"`
 		Email   string  `db:"email"`
@@ -130,7 +130,7 @@ func userCard(ctx *admin.Ctx, deps map[string]string, r *admin.S) ([]any, error)
 		WhereEq("users.id", parentKey(deps["user_id"]))
 	user, err := users.First[card](ctx)
 	if err != nil {
-		return []any{r.DisplayAlert("Pick a user to see their card.").Color("info")}, nil
+		return []admin.Node{r.DisplayAlert("Pick a user to see their card.").Color("info")}, nil
 	}
 	orDash := func(v *string) string {
 		if v == nil || *v == "" {
@@ -140,7 +140,7 @@ func userCard(ctx *admin.Ctx, deps map[string]string, r *admin.S) ([]any, error)
 		return *v
 	}
 
-	return []any{r.Section(r.DisplayKeyValue(
+	return []admin.Node{r.Section(r.DisplayKeyValue(
 		admin.KV("Email", user.Email), admin.KV("Role", orDash(user.Role)),
 		admin.KV("City", orDash(user.City)), admin.KV("Country", orDash(user.Country)),
 	)).Title(user.Name).Variant("card")}, nil
