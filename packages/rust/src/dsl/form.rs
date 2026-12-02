@@ -13,7 +13,7 @@ use super::blocks::{
     AlertBlock, DisplayImageBlock, DisplayKeyValueBlock, DisplayRichtextBlock, DisplayValueBlock,
     HtmlBlock, MarkdownBlock, TextBlock,
 };
-use super::callback::{Callback, from_async, from_sync};
+use super::callback::{Callback, CallbackData, decode_fields, decoding};
 use super::context::AuthUser;
 use super::effects::Effects;
 use super::fields::FieldBuilder;
@@ -28,16 +28,48 @@ use super::walk::{self, Interactive};
 use super::widgets::{ChartBuilder, ListBuilder, LiveRegion, Stat};
 
 /// Payload passed to form submit handlers.
-#[derive(Debug, Clone, Default)]
-pub struct FormSubmitCtx {
-    pub data: Map<String, Value>,
+///
+/// `data` is the validated form data (declared keys only) deserialized into `T`; a value
+/// that does not fit `T` answers `422` on its field. The default keeps the raw map, so
+/// `|ctx: FormSubmitCtx|` takes the data untyped.
+///
+/// ```
+/// use serde::Deserialize;
+/// use tbtop_admin::prelude::*;
+///
+/// #[derive(Deserialize)]
+/// struct PostInput {
+///     title: String,
+/// }
+///
+/// let s = S::new();
+/// let form = s
+///     .form("post", s.text("title").required())
+///     .on_submit(|ctx: FormSubmitCtx<PostInput>| async move {
+///         Ok(Effects::new().notify(format!("Saved {}", ctx.data.title)))
+///     });
+/// ```
+#[derive(Debug, Clone)]
+pub struct FormSubmitCtx<T = Map<String, Value>> {
+    pub data: T,
     pub user: Option<AuthUser>,
 }
 
+impl Default for FormSubmitCtx {
+    fn default() -> Self {
+        Self {
+            data: Map::new(),
+            user: None,
+        }
+    }
+}
+
 impl FormSubmitCtx {
-    /// Deserializes the submitted form payload into a typed `serde` struct.
-    pub fn data_as<T: DeserializeOwned>(&self) -> Result<T, AdminError> {
-        Ok(serde_json::from_value(Value::Object(self.data.clone()))?)
+    fn decode<T: DeserializeOwned>(self) -> Result<FormSubmitCtx<T>, AdminError> {
+        Ok(FormSubmitCtx {
+            data: decode_fields(self.data)?,
+            user: self.user,
+        })
     }
 }
 
@@ -280,24 +312,16 @@ impl FormBuilder {
         self
     }
 
-    /// Synchronous submit handler.
-    pub fn on_submit(
+    /// Submit handler, run with the validated data once the form passes its rules.
+    pub fn on_submit<T, Fut>(
         mut self,
-        handler: impl Fn(FormSubmitCtx) -> Effects + Send + Sync + 'static,
-    ) -> Self {
-        self.submit_handler = Some(from_sync(handler));
-        self
-    }
-
-    /// Async submit handler.
-    pub fn on_submit_async<Fut>(
-        mut self,
-        handler: impl Fn(FormSubmitCtx) -> Fut + Send + Sync + 'static,
+        handler: impl Fn(FormSubmitCtx<T>) -> Fut + Send + Sync + 'static,
     ) -> Self
     where
+        T: CallbackData,
         Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
     {
-        self.submit_handler = Some(from_async(handler));
+        self.submit_handler = Some(decoding(FormSubmitCtx::decode::<T>, handler));
         self
     }
 

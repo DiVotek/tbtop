@@ -1,15 +1,19 @@
 //! `S`: the per-request authoring surface of the DSL.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::{Arc, OnceLock, RwLock};
 
 use serde_json::{Map, Value};
 
-use super::action::{ActionBuilder, ActionCtx, export_action};
+use crate::error::AdminError;
+
+use super::action::{ActionBuilder, ActionCtx, RowCtx, export_action};
 use super::blocks::{
     AlertBlock, DisplayImageBlock, DisplayKeyValueBlock, DisplayRichtextBlock, DisplayValueBlock,
     HtmlBlock, MarkdownBlock, TextBlock,
 };
+use super::callback::CallbackData;
 use super::context::RenderContext;
 use super::effects::Effects;
 use super::enums::{ChartType, MenuStyle, Need, TextVariant};
@@ -268,13 +272,22 @@ impl S {
     // --- CRUD Modal Helpers ---
 
     /// Prebuilt modal edit action (`EditAction`).
-    pub fn edit_action(
+    ///
+    /// `load_using` fills the form from the clicked row; `save_using` gets the row and the
+    /// validated form.
+    pub fn edit_action<Form, Row, LoadFut, SaveFut>(
         &self,
         mut form: FormBuilder,
         title: impl Into<String>,
-        load_using: impl Fn(ActionCtx) -> Value + Send + Sync + 'static,
-        save_using: impl Fn(ActionCtx) -> Effects + Send + Sync + 'static,
-    ) -> ActionBuilder {
+        load_using: impl Fn(RowCtx<Row>) -> LoadFut + Send + Sync + 'static,
+        save_using: impl Fn(ActionCtx<Form, Row>) -> SaveFut + Send + Sync + 'static,
+    ) -> ActionBuilder
+    where
+        Form: CallbackData,
+        Row: CallbackData,
+        LoadFut: Future<Output = Result<Value, AdminError>> + Send + 'static,
+        SaveFut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
         let save_btn = self
             .action("editSave")
             .label("Save")
@@ -283,7 +296,7 @@ impl S {
         let cancel_btn = self
             .action("editCancel")
             .label("Cancel")
-            .handle(|_| Effects::new().close_modal(), []);
+            .on_click(|_| async { Ok(Effects::new().close_modal()) });
         form.push_child(self.actions_row([save_btn, cancel_btn]));
         self.action("edit")
             .label("Edit")
@@ -292,11 +305,15 @@ impl S {
     }
 
     /// Prebuilt modal create action (`CreateAction`).
-    pub fn create_action(
+    pub fn create_action<Form, Fut>(
         &self,
         mut form: FormBuilder,
-        store_using: impl Fn(ActionCtx) -> Effects + Send + Sync + 'static,
-    ) -> ActionBuilder {
+        store_using: impl Fn(ActionCtx<Form>) -> Fut + Send + Sync + 'static,
+    ) -> ActionBuilder
+    where
+        Form: CallbackData,
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
         let store_btn = self
             .action("createStore")
             .label("Create")
@@ -305,7 +322,7 @@ impl S {
         let cancel_btn = self
             .action("createCancel")
             .label("Cancel")
-            .handle(|_| Effects::new().close_modal(), []);
+            .on_click(|_| async { Ok(Effects::new().close_modal()) });
         form.push_child(self.actions_row([store_btn, cancel_btn]));
         self.action("create")
             .label("Create")
@@ -313,15 +330,19 @@ impl S {
     }
 
     /// Prebuilt modal view action (`ViewAction`).
-    pub fn view_action(
+    pub fn view_action<Row, Fut>(
         &self,
         content: Node,
-        load_using: impl Fn(ActionCtx) -> Value + Send + Sync + 'static,
-    ) -> ActionBuilder {
+        load_using: impl Fn(RowCtx<Row>) -> Fut + Send + Sync + 'static,
+    ) -> ActionBuilder
+    where
+        Row: CallbackData,
+        Fut: Future<Output = Result<Value, AdminError>> + Send + 'static,
+    {
         let close_btn = self
             .action("viewClose")
             .label("Close")
-            .handle(|_| Effects::new().close_modal(), []);
+            .on_click(|_| async { Ok(Effects::new().close_modal()) });
         let body = self.stack([content, self.actions_row([close_btn])]);
         self.action("view")
             .label("View")

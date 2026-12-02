@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::error::AdminError;
 
-use super::callback::{Callback, from_async, from_sync};
+use super::callback::{Callback, CallbackData, decode_fields, decode_value, decoding};
 use super::cond::Cond;
 use super::context::{AuthUser, RenderContext};
 use super::effects::Effects;
@@ -17,38 +17,72 @@ use super::node::{Embedded, Icon, IconPosition, IntoNode, Node};
 use super::walk::Interactive;
 
 /// Payload passed to server-side action handlers and modal queries.
-#[derive(Debug, Clone, Default)]
-pub struct ActionCtx {
-    /// Submitted form values (`needs: ["form"]`).
-    pub form: Map<String, Value>,
-    /// The clicked row (`needs: ["row"]`).
-    pub row: Option<Map<String, Value>>,
-    /// Selected row ids (`needs: ["selection"]`).
-    pub selection: Vec<Value>,
+///
+/// Each part deserializes into its type parameter: `Form` from the validated form values,
+/// `Row` from the clicked row, `Key` from each selected row id. The defaults keep the raw
+/// JSON, so `|ctx: ActionCtx|` takes everything untyped; [`RowCtx`] and [`SelectionCtx`]
+/// name the common single-part shapes.
+///
+/// ```
+/// use serde::Deserialize;
+/// use tbtop_admin::prelude::*;
+///
+/// #[derive(Deserialize)]
+/// struct PostRow {
+///     id: i64,
+/// }
+///
+/// let s = S::new();
+/// let publish = s.action("publish").on_row(|ctx: RowCtx<PostRow>| async move {
+///     let id = ctx.row.map(|row| row.id);
+///     Ok(Effects::new().notify(format!("Published {id:?}")))
+/// });
+/// ```
+#[derive(Debug, Clone)]
+pub struct ActionCtx<Form = Map<String, Value>, Row = Map<String, Value>, Key = Value> {
+    /// Submitted form values (`needs: ["form"]`); a mismatch with `Form` is a `422`.
+    pub form: Form,
+    /// The clicked row (`needs: ["row"]`); a mismatch with `Row` is a `400`.
+    pub row: Option<Row>,
+    /// Selected row ids (`needs: ["selection"]`); a mismatch with `Key` is a `400`.
+    pub selection: Vec<Key>,
     /// The signed-in user.
     pub user: Option<AuthUser>,
 }
 
+impl Default for ActionCtx {
+    fn default() -> Self {
+        Self {
+            form: Map::new(),
+            row: None,
+            selection: Vec::new(),
+            user: None,
+        }
+    }
+}
+
+/// An [`ActionCtx`] with a typed row (`on_row`).
+pub type RowCtx<Row = Map<String, Value>> = ActionCtx<Map<String, Value>, Row>;
+/// An [`ActionCtx`] with typed selected ids (`on_selection`).
+pub type SelectionCtx<Key = Value> = ActionCtx<Map<String, Value>, Map<String, Value>, Key>;
+
 impl ActionCtx {
-    /// Deserializes the active table row into a typed `serde` struct.
-    pub fn row_as<T: DeserializeOwned>(&self) -> Result<T, AdminError> {
-        let row = self
-            .row
-            .as_ref()
-            .ok_or_else(|| AdminError::bad_request("Missing row context."))?;
-        Ok(serde_json::from_value(Value::Object(row.clone()))?)
-    }
-
-    /// Deserializes the submitted form map into a typed `serde` struct.
-    pub fn form_as<T: DeserializeOwned>(&self) -> Result<T, AdminError> {
-        Ok(serde_json::from_value(Value::Object(self.form.clone()))?)
-    }
-
-    /// Deserializes the selected row IDs into a typed `Vec<T>`.
-    pub fn selection_as<T: DeserializeOwned>(&self) -> Result<Vec<T>, AdminError> {
-        Ok(serde_json::from_value(Value::Array(
-            self.selection.clone(),
-        ))?)
+    /// Deserializes each part into the handler's types.
+    fn decode<Form, Row, Key>(self) -> Result<ActionCtx<Form, Row, Key>, AdminError>
+    where
+        Form: DeserializeOwned,
+        Row: DeserializeOwned,
+        Key: DeserializeOwned,
+    {
+        Ok(ActionCtx {
+            form: decode_fields(self.form)?,
+            row: self
+                .row
+                .map(|row| decode_value(Value::Object(row)))
+                .transpose()?,
+            selection: decode_value(Value::Array(self.selection))?,
+            user: self.user,
+        })
     }
 }
 
@@ -228,25 +262,20 @@ impl ActionBuilder {
         self
     }
 
-    /// Synchronous server handler.
-    pub fn handle(
+    /// Server handler receiving the context `needs` asks the client for.
+    pub fn handle<Form, Row, Key, Fut>(
         self,
-        handler: impl Fn(ActionCtx) -> Effects + Send + Sync + 'static,
-        needs: impl IntoIterator<Item = Need>,
-    ) -> Self {
-        self.with_handler(from_sync(handler), needs)
-    }
-
-    /// Async server handler.
-    pub fn handle_async<Fut>(
-        self,
-        handler: impl Fn(ActionCtx) -> Fut + Send + Sync + 'static,
+        handler: impl Fn(ActionCtx<Form, Row, Key>) -> Fut + Send + Sync + 'static,
         needs: impl IntoIterator<Item = Need>,
     ) -> Self
     where
+        Form: CallbackData,
+        Row: CallbackData,
+        Key: CallbackData,
         Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
     {
-        self.with_handler(from_async(handler), needs)
+        let handler = decoding(ActionCtx::decode::<Form, Row, Key>, handler);
+        self.with_handler(handler, needs)
     }
 
     fn with_handler(
@@ -262,70 +291,47 @@ impl ActionBuilder {
     }
 
     /// Server action with no client context (`needs: []`).
-    pub fn on_click(self, handler: impl Fn(ActionCtx) -> Effects + Send + Sync + 'static) -> Self {
+    pub fn on_click<Fut>(self, handler: impl Fn(ActionCtx) -> Fut + Send + Sync + 'static) -> Self
+    where
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
         self.handle(handler, [])
     }
 
-    /// Async server action with no client context (`needs: []`).
-    pub fn on_click_async<Fut>(
+    /// Server action for a table row (`needs: ["row"]`).
+    pub fn on_row<Row, Fut>(
         self,
-        handler: impl Fn(ActionCtx) -> Fut + Send + Sync + 'static,
+        handler: impl Fn(RowCtx<Row>) -> Fut + Send + Sync + 'static,
     ) -> Self
     where
+        Row: CallbackData,
         Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
     {
-        self.handle_async(handler, [])
-    }
-
-    /// Server action for a table row (`needs: ["row"]`).
-    pub fn on_row(self, handler: impl Fn(ActionCtx) -> Effects + Send + Sync + 'static) -> Self {
         self.handle(handler, [Need::Row])
     }
 
-    /// Async server action for a table row (`needs: ["row"]`).
-    pub fn on_row_async<Fut>(
+    /// Server action for selected table rows (`needs: ["selection"]`).
+    pub fn on_selection<Key, Fut>(
         self,
-        handler: impl Fn(ActionCtx) -> Fut + Send + Sync + 'static,
+        handler: impl Fn(SelectionCtx<Key>) -> Fut + Send + Sync + 'static,
     ) -> Self
     where
+        Key: CallbackData,
         Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
     {
-        self.handle_async(handler, [Need::Row])
-    }
-
-    /// Server action for selected table rows (`needs: ["selection"]`).
-    pub fn on_selection(
-        self,
-        handler: impl Fn(ActionCtx) -> Effects + Send + Sync + 'static,
-    ) -> Self {
         self.handle(handler, [Need::Selection])
     }
 
-    /// Async server action for selected table rows (`needs: ["selection"]`).
-    pub fn on_selection_async<Fut>(
-        self,
-        handler: impl Fn(ActionCtx) -> Fut + Send + Sync + 'static,
-    ) -> Self
-    where
-        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
-    {
-        self.handle_async(handler, [Need::Selection])
-    }
-
     /// Server action receiving the active form values (`needs: ["form"]`).
-    pub fn on_form(self, handler: impl Fn(ActionCtx) -> Effects + Send + Sync + 'static) -> Self {
-        self.handle(handler, [Need::Form])
-    }
-
-    /// Async server action receiving the active form values (`needs: ["form"]`).
-    pub fn on_form_async<Fut>(
+    pub fn on_form<Form, Fut>(
         self,
-        handler: impl Fn(ActionCtx) -> Fut + Send + Sync + 'static,
+        handler: impl Fn(ActionCtx<Form>) -> Fut + Send + Sync + 'static,
     ) -> Self
     where
+        Form: CallbackData,
         Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
     {
-        self.handle_async(handler, [Need::Form])
+        self.handle(handler, [Need::Form])
     }
 
     /// Skips validating the surrounding form before the handler runs.
@@ -373,28 +379,19 @@ impl ActionBuilder {
         self
     }
 
-    /// Synchronous modal data query.
-    pub fn query(
-        self,
-        f: impl Fn(ActionCtx) -> Value + Send + Sync + 'static,
-        needs: impl IntoIterator<Item = Need>,
-    ) -> Self {
-        self.with_query(from_sync(f), needs)
-    }
-
-    /// Async modal data query.
-    pub fn query_async<Fut>(
-        self,
-        f: impl Fn(ActionCtx) -> Fut + Send + Sync + 'static,
+    /// Modal data query, run with the context `needs` asks the client for.
+    pub fn query<Form, Row, Key, Fut>(
+        mut self,
+        f: impl Fn(ActionCtx<Form, Row, Key>) -> Fut + Send + Sync + 'static,
         needs: impl IntoIterator<Item = Need>,
     ) -> Self
     where
+        Form: CallbackData,
+        Row: CallbackData,
+        Key: CallbackData,
         Fut: Future<Output = Result<Value, AdminError>> + Send + 'static,
     {
-        self.with_query(from_async(f), needs)
-    }
-
-    fn with_query(mut self, query: ModalQueryFn, needs: impl IntoIterator<Item = Need>) -> Self {
+        let query = decoding(ActionCtx::decode::<Form, Row, Key>, f);
         self.modal_query = Some(query);
         self.modal_query_needs = needs.into_iter().collect();
         self

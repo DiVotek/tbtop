@@ -10,12 +10,16 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
-use crate::dsl::{AuthUser, Color, Effects, FormSubmitCtx, IntoNode, Node, Rule, S, TextVariant};
+use crate::dsl::callback::from_async;
+use crate::dsl::{
+    AuthUser, Callback, Color, Effects, FormSubmitCtx, IntoNode, Node, Rule, S, TextVariant,
+};
 use crate::error::AdminError;
 use crate::server::Page;
 use crate::validation::ValidationErrors;
 
-pub type AuthSubmitHandler = Arc<dyn Fn(FormSubmitCtx) -> Effects + Send + Sync>;
+/// An auth page's submit handler (the form data untyped).
+pub type AuthSubmitHandler = Callback<FormSubmitCtx, Effects>;
 
 /// The host's authentication guard, as seen by one request.
 ///
@@ -180,7 +184,7 @@ impl Page for LoginPage {
             )
             .unsaved_guard(false)
             .record(json!({ "email": "", "password": "", "remember": false }))
-            .on_submit_async(move |ctx| sign_in(ctx, redirect_to.clone()));
+            .on_submit(move |ctx: FormSubmitCtx| sign_in(ctx, redirect_to.clone()));
 
         Ok(s.stack((s.heading("Sign in"), form)))
     }
@@ -194,11 +198,14 @@ pub struct ForgotPasswordPage {
 }
 
 impl ForgotPasswordPage {
-    pub fn new(on_submit: impl Fn(FormSubmitCtx) -> Effects + Send + Sync + 'static) -> Self {
+    pub fn new<Fut>(on_submit: impl Fn(FormSubmitCtx) -> Fut + Send + Sync + 'static) -> Self
+    where
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
         Self {
             path: "forgot-password".into(),
             login_url: None,
-            on_submit: Arc::new(on_submit),
+            on_submit: from_async(on_submit),
         }
     }
 
@@ -254,7 +261,7 @@ impl Page for ForgotPasswordPage {
             )
             .unsaved_guard(false)
             .record(json!({ "email": "" }))
-            .on_submit(move |ctx| handler(ctx));
+            .on_submit(move |ctx: FormSubmitCtx| handler(ctx));
 
         Ok(s.stack((s.heading("Forgot password"), form)))
     }
@@ -267,10 +274,13 @@ pub struct ResetPasswordPage {
 }
 
 impl ResetPasswordPage {
-    pub fn new(on_submit: impl Fn(FormSubmitCtx) -> Effects + Send + Sync + 'static) -> Self {
+    pub fn new<Fut>(on_submit: impl Fn(FormSubmitCtx) -> Fut + Send + Sync + 'static) -> Self
+    where
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
         Self {
             path: "reset-password/{token}".into(),
-            on_submit: Arc::new(on_submit),
+            on_submit: from_async(on_submit),
         }
     }
 }
@@ -329,7 +339,7 @@ impl Page for ResetPasswordPage {
                 "password": "",
                 "password_confirmation": "",
             }))
-            .on_submit(move |ctx| handler(ctx));
+            .on_submit(move |ctx: FormSubmitCtx| handler(ctx));
 
         Ok(s.stack((s.heading("Reset password"), form)))
     }
@@ -342,10 +352,13 @@ pub struct EmailVerificationPage {
 }
 
 impl EmailVerificationPage {
-    pub fn new(on_resend: impl Fn(FormSubmitCtx) -> Effects + Send + Sync + 'static) -> Self {
+    pub fn new<Fut>(on_resend: impl Fn(FormSubmitCtx) -> Fut + Send + Sync + 'static) -> Self
+    where
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
         Self {
             path: "verify-email".into(),
-            on_resend: Arc::new(on_resend),
+            on_resend: from_async(on_resend),
         }
     }
 }
@@ -380,7 +393,7 @@ impl Page for EmailVerificationPage {
                     .submit()]),
             )
             .unsaved_guard(false)
-            .on_submit(move |ctx| handler(ctx));
+            .on_submit(move |ctx: FormSubmitCtx| handler(ctx));
 
         Ok(s.stack((
             s.heading("Verify your email address"),
@@ -398,10 +411,13 @@ pub struct TwoFactorChallengePage {
 }
 
 impl TwoFactorChallengePage {
-    pub fn new(on_verify: impl Fn(FormSubmitCtx) -> Effects + Send + Sync + 'static) -> Self {
+    pub fn new<Fut>(on_verify: impl Fn(FormSubmitCtx) -> Fut + Send + Sync + 'static) -> Self
+    where
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
         Self {
             path: "two-factor-challenge".into(),
-            on_verify: Arc::new(on_verify),
+            on_verify: from_async(on_verify),
         }
     }
 }
@@ -449,7 +465,7 @@ impl Page for TwoFactorChallengePage {
             )
             .unsaved_guard(false)
             .record(json!({ "code": "", "recovery_code": "" }))
-            .on_submit(move |ctx| handler(ctx));
+            .on_submit(move |ctx: FormSubmitCtx| handler(ctx));
 
         Ok(s.stack((s.heading("Two-factor authentication"), form)))
     }
@@ -463,21 +479,27 @@ pub struct ProfilePage {
 }
 
 impl ProfilePage {
-    pub fn new(
-        on_update_profile: impl Fn(FormSubmitCtx) -> Effects + Send + Sync + 'static,
-    ) -> Self {
+    pub fn new<Fut>(
+        on_update_profile: impl Fn(FormSubmitCtx) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
         Self {
             path: "profile".into(),
-            on_update_profile: Arc::new(on_update_profile),
+            on_update_profile: from_async(on_update_profile),
             on_update_password: None,
         }
     }
 
-    pub fn on_update_password(
+    pub fn on_update_password<Fut>(
         mut self,
-        f: impl Fn(FormSubmitCtx) -> Effects + Send + Sync + 'static,
-    ) -> Self {
-        self.on_update_password = Some(Arc::new(f));
+        f: impl Fn(FormSubmitCtx) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = Result<Effects, AdminError>> + Send + 'static,
+    {
+        self.on_update_password = Some(from_async(f));
         self
     }
 }
@@ -524,7 +546,7 @@ impl Page for ProfilePage {
                 ),
             )
             .record(record)
-            .on_submit(move |ctx| profile_handler(ctx));
+            .on_submit(move |ctx: FormSubmitCtx| profile_handler(ctx));
 
         let mut children: Vec<Node> = vec![
             s.heading("Profile").into_node(),
@@ -563,7 +585,7 @@ impl Page for ProfilePage {
                     "password": "",
                     "password_confirmation": "",
                 }))
-                .on_submit(move |ctx| pw_handler(ctx));
+                .on_submit(move |ctx: FormSubmitCtx| pw_handler(ctx));
             children.push(s.section().title("Password").schema(pw_form).into_node());
         }
 

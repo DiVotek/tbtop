@@ -82,18 +82,22 @@ fn the_page_walk_finds_builders_nested_in_tables_and_modals() {
 
     let edit_form = s.form(
         "editPost",
-        s.grid(2)
-            .schema([s.select("author").query(|_, _| Vec::new()).into_node()]),
+        s.grid(2).schema([s
+            .select("author")
+            .options_using(|_, _| async { Ok(Vec::new()) })
+            .into_node()]),
     );
     let page = s.stack((
         s.table("posts").row_actions([
             s.action("edit")
                 .modal("Edit", Some(edit_form.into_node()), None)
-                .on_row(|_| Effects::new()),
+                .on_row(|_: RowCtx| async { Ok(Effects::new()) }),
             s.action("purge")
                 .authorize("never")
-                .on_row(|_| Effects::new()),
-            s.action("hidden").when(false).on_row(|_| Effects::new()),
+                .on_row(|_: RowCtx| async { Ok(Effects::new()) }),
+            s.action("hidden")
+                .when(false)
+                .on_row(|_: RowCtx| async { Ok(Effects::new()) }),
         ]),
         s.stat("Posts").value(3),
     ));

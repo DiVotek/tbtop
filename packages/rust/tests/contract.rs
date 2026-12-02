@@ -88,6 +88,11 @@ fn all_26_field_kinds_validate_against_structure_schema() {
     );
 }
 
+#[derive(Deserialize)]
+struct NewCategory {
+    name: String,
+}
+
 struct TestPostsPage {
     driver: Arc<InMemoryDriver>,
 }
@@ -120,22 +125,22 @@ impl Page for TestPostsPage {
                         .required()
                         .rule(Rule::regex("/^[a-z0-9-]+$/")),
                     s.select("category")
-                        .query(|search, _| {
+                        .options_using(|search, _| async move {
                             let all = vec![
                                 FieldOption::new("rust", "Rust"),
                                 FieldOption::new("php", "PHP"),
                             ];
-                            all.into_iter()
+                            Ok(all
+                                .into_iter()
                                 .filter(|o| {
                                     search.is_empty()
                                         || o.label.to_lowercase().contains(&search.to_lowercase())
                                 })
-                                .collect()
+                                .collect())
                         })
-                        .creatable(
-                            [s.text("name").required()],
-                            |v| json!({ "value": v["name"], "label": v["name"] }),
-                        ),
+                        .creatable([s.text("name").required()], |v: NewCategory| async move {
+                            Ok(json!({ "value": v.name, "label": v.name }))
+                        }),
                     s.daterange("window").disabled_ranges(|deps| {
                         let start = if deps.get("title").and_then(Value::as_str) == Some("VIP") {
                             "2026-12-01"
@@ -155,27 +160,27 @@ impl Page for TestPostsPage {
                         }),
                 ),
             )
-            .on_submit(move |ctx| {
-                let mut row = ctx.data.clone();
+            .on_submit(move |ctx: FormSubmitCtx| {
+                let mut row = ctx.data;
                 row.insert("id".into(), json!(99));
                 driver_create.insert_row("posts", row);
-                Effects::new().notify("Saved").refresh_table("posts")
+                async { Ok(Effects::new().notify("Saved").refresh_table("posts")) }
             });
 
-        let stat = s.stat("Count").value_fn(|params| {
+        let stat = s.stat("Count").value_fn(|params| async move {
             let mult = params
                 .get("mult")
                 .and_then(Value::as_str)
                 .and_then(|s| s.parse::<i64>().ok())
                 .unwrap_or(1);
-            json!(10 * mult)
+            Ok(json!(10 * mult))
         });
 
         let mut chart_opts = Map::new();
         chart_opts.insert("xKey".into(), json!("day"));
         let chart = s
             .chart("traffic", ChartType::Bar, chart_opts)
-            .query(|_| json!([{ "day": "Mon", "hits": 5 }]));
+            .query(|_| async { Ok(json!([{ "day": "Mon", "hits": 5 }])) });
 
         let table = s
             .table("posts")
@@ -196,7 +201,9 @@ impl Page for TestPostsPage {
                         Rule::Required,
                         Rule::In(vec!["draft".into(), "published".into()]),
                     ])
-                    .on_save(|_, _| Some(Effects::new().notify("Updated"))),
+                    .on_save(|_: InlineSaveCtx| async {
+                        Ok(Some(Effects::new().notify("Updated")))
+                    }),
                 Column::new("views")
                     .label("Views")
                     .number()
@@ -223,18 +230,21 @@ impl Page for TestPostsPage {
                     .label("Delete")
                     .authorize("posts.delete")
                     .handle(
-                        move |ctx| {
+                        move |ctx: ActionCtx| {
                             if let Some(id) = ctx.row.as_ref().and_then(|r| r.get("id")).cloned() {
                                 driver_delete.delete_ids("posts", &[id]);
                             }
-                            Effects::new().refresh_table("posts")
+                            async { Ok(Effects::new().refresh_table("posts")) }
                         },
                         [Need::Row],
                     ),
                 s.action("inspect")
                     .label("Inspect")
                     .modal("Inspect", None, None)
-                    .query(|ctx| json!({ "row": ctx.row }), [Need::Row]),
+                    .query(
+                        |ctx: ActionCtx| async move { Ok(json!({ "row": ctx.row })) },
+                        [Need::Row],
+                    ),
             ]);
 
         Ok(s.stack((stat, chart, table, form)))
@@ -527,7 +537,11 @@ impl Chrome for CustomChrome {
 struct BadChrome;
 impl Chrome for BadChrome {
     fn header(&self, s: &S) -> Option<Node> {
-        Some(s.action("boom").handle(|_| Effects::new(), []).into_node())
+        Some(
+            s.action("boom")
+                .on_click(|_| async { Ok(Effects::new()) })
+                .into_node(),
+        )
     }
 }
 
@@ -613,19 +627,22 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
             .redirect_to("/admin/posts")
             .forgot_password_url("/admin/forgot-password"),
     )
-    .page(ForgotPasswordPage::new(|_| Effects::new().notify("Sent")).login_url("/admin/login"))
-    .page(ResetPasswordPage::new(|_| {
-        Effects::new().redirect("/admin/login")
+    .page(
+        ForgotPasswordPage::new(|_| async { Ok(Effects::new().notify("Sent")) })
+            .login_url("/admin/login"),
+    )
+    .page(ResetPasswordPage::new(|_| async {
+        Ok(Effects::new().redirect("/admin/login"))
     }))
-    .page(EmailVerificationPage::new(|_| {
-        Effects::new().notify("Resent")
+    .page(EmailVerificationPage::new(|_| async {
+        Ok(Effects::new().notify("Resent"))
     }))
-    .page(TwoFactorChallengePage::new(|_| {
-        Effects::new().redirect("/admin/posts")
+    .page(TwoFactorChallengePage::new(|_| async {
+        Ok(Effects::new().redirect("/admin/posts"))
     }))
     .page(
-        ProfilePage::new(|_| Effects::new().notify("Saved"))
-            .on_update_password(|_| Effects::new().notify("Password updated")),
+        ProfilePage::new(|_| async { Ok(Effects::new().notify("Saved")) })
+            .on_update_password(|_| async { Ok(Effects::new().notify("Password updated")) }),
     );
 
     let app = support::app([admin]);
@@ -759,6 +776,11 @@ struct TypedPostPayload {
     publish_date: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct RowId {
+    id: i64,
+}
+
 struct ErgonomicsAndAuditPage {
     driver: Arc<InMemoryDriver>,
 }
@@ -792,7 +814,7 @@ impl Page for ErgonomicsAndAuditPage {
                         s.select("author")
                             .label("Author")
                             .searchable()
-                            .query_async(|search, _deps| async move {
+                            .options_using(|search, _deps| async move {
                                 let all = vec![
                                     FieldOption::new("1", "Alice"),
                                     FieldOption::new("2", "Bob"),
@@ -804,15 +826,16 @@ impl Page for ErgonomicsAndAuditPage {
                                     })
                                     .collect())
                             })
-                            .on_load(|vals, _| {
-                                vals.iter()
+                            .on_load(|vals, _| async move {
+                                Ok(vals
+                                    .iter()
                                     .filter_map(|v| v.as_str())
                                     .map(|id| match id {
                                         "1" => FieldOption::new("1", "Alice"),
                                         "2" => FieldOption::new("2", "Bob"),
                                         other => FieldOption::new(other, other),
                                     })
-                                    .collect()
+                                    .collect())
                             }),
                         s.live_region("viewsPreview")
                             .depends_on(["views"])
@@ -831,15 +854,16 @@ impl Page for ErgonomicsAndAuditPage {
                         s.action("skipVal")
                             .label("Draft")
                             .without_validation()
-                            .on_form(|_| Effects::new().notify("Saved draft")),
+                            .on_form(|_: ActionCtx| async {
+                                Ok(Effects::new().notify("Saved draft"))
+                            }),
                     ]),
                 ),
             )
             .record(json!({ "title": "Init", "views": 42 }))
-            .on_submit_async(|ctx| async move {
-                let typed: TypedPostPayload = ctx.data_as()?;
+            .on_submit(|ctx: FormSubmitCtx<TypedPostPayload>| async move {
                 Ok(Effects::new()
-                    .notify(format!("Saved {}", typed.title))
+                    .notify(format!("Saved {}", ctx.data.title))
                     .redirect("/admin/audit"))
             });
 
@@ -851,30 +875,29 @@ impl Page for ErgonomicsAndAuditPage {
                     .export(Some("Title"), true)
                     .individually_searchable()
                     .text_input()
-                    .on_save(|_, _| Some(Effects::new().refresh_table("posts"))),
+                    .on_save(|_: InlineSaveCtx<String>| async {
+                        Ok(Some(Effects::new().refresh_table("posts")))
+                    }),
                 Column::new("status").label("Status"),
                 Column::new("views").label("Views").number(),
             ])
             .default_sort("views", SortDir::Desc)
-            .filters([s.select("status").query(|search, _| {
-                vec![
+            .filters([s.select("status").options_using(|search, _| async move {
+                Ok(vec![
                     FieldOption::new("published", "Published"),
                     FieldOption::new("draft", "Draft"),
                 ]
                 .into_iter()
                 .filter(|o| o.label.to_lowercase().contains(&search.to_lowercase()))
-                .collect()
+                .collect())
             })])
             .row_actions([
-                s.action("touchRow").label("Touch").on_row(|ctx| {
-                    let id = ctx
-                        .row
-                        .as_ref()
-                        .and_then(|r| r.get("id"))
-                        .and_then(Value::as_i64)
-                        .unwrap_or(0);
-                    Effects::new().notify(format!("Touched {id}"))
-                }),
+                s.action("touchRow")
+                    .label("Touch")
+                    .on_row(|ctx: RowCtx<RowId>| async move {
+                        let id = ctx.row.map_or(0, |row| row.id);
+                        Ok(Effects::new().notify(format!("Touched {id}")))
+                    }),
                 s.action("previewModal")
                     .label("Preview")
                     .modal("Preview", None, None)
@@ -882,14 +905,14 @@ impl Page for ErgonomicsAndAuditPage {
                 s.action("secretDelete")
                     .label("Secret Delete")
                     .authorize("posts.delete")
-                    .on_row(|_| Effects::new()),
+                    .on_row(|_: RowCtx| async { Ok(Effects::new()) }),
             ]);
 
         let chart = s
             .line_chart("viewsByMonth")
             .x_key("month")
             .series("views", "Views")
-            .query_async(|_| async move { Ok(json!([{ "month": "Jan", "views": 100 }])) });
+            .query(|_| async { Ok(json!([{ "month": "Jan", "views": 100 }])) });
 
         Ok(s.stack((s.heading("Audit"), form, table, chart)))
     }
@@ -928,7 +951,9 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
     .page(ErgonomicsAndAuditPage {
         driver: driver.clone(),
     })
-    .page(ResetPasswordPage::new(|_| Effects::new().notify("Reset")));
+    .page(ResetPasswordPage::new(|_| async {
+        Ok(Effects::new().notify("Reset"))
+    }));
 
     let key = Encrypter::generate_key(Cipher::Aes256Cbc);
     let signer = UrlSigner::new([Encrypter::new(&key, Cipher::Aes256Cbc)
@@ -1017,6 +1042,21 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
         .json(json!({ "payload": { "id": 1, "value": "Updated Alpha" } }))
         .await
         .assert_ok();
+
+    // Typed callback data: a row that does not fit `RowCtx<RowId>` is a 400, an inline
+    // edit that does not fit `InlineSaveCtx<String>` a 422 on the column, before the write.
+    app.post("/admin/audit/actions/touchRow")
+        .acting_as(&viewer)
+        .json(json!({ "row": { "id": "x" } }))
+        .await
+        .assert_status(400);
+    let mistyped_cell = app
+        .post("/admin/audit/cells/posts/title")
+        .acting_as(&viewer)
+        .json(json!({ "id": 2, "value": 5 }))
+        .await;
+    mistyped_cell.assert_status(422);
+    assert!(mistyped_cell.json()["errors"]["title"].is_array());
 
     // 4. P0 #2: `filters[status]=published` & `colSearch[title]=Gamma`
     let filtered = app

@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::error::AdminError;
 
-use super::callback::{Callback, from_async, from_sync};
+use super::callback::{Callback, from_async};
 use super::cond::Cond;
 use super::enums::{ChartType, DeltaDirection, ListItemColor};
 use super::fields::FieldBuilder;
@@ -73,18 +73,9 @@ impl Stat {
         self
     }
 
-    /// Synchronous value: rendered now (empty params) and re-run by the data endpoint.
-    pub fn value_fn(
-        mut self,
-        f: impl Fn(&Map<String, Value>) -> Value + Send + Sync + 'static,
-    ) -> Self {
-        self.static_value = Some(f(&Map::new()));
-        self.value_fn = Some(from_sync(move |params: Map<String, Value>| f(&params)));
-        self
-    }
-
-    /// Async value, fetched by the client from the data endpoint.
-    pub fn value_async<Fut>(
+    /// Value fetched by the client from the data endpoint, with the query params. The tile
+    /// renders [`value`](Self::value) (or nothing) until it arrives.
+    pub fn value_fn<Fut>(
         mut self,
         f: impl Fn(Map<String, Value>) -> Fut + Send + Sync + 'static,
     ) -> Self
@@ -246,17 +237,8 @@ impl ChartBuilder {
         }
     }
 
-    /// Synchronous data query for the data endpoint.
-    pub fn query(
-        mut self,
-        f: impl Fn(&Map<String, Value>) -> Value + Send + Sync + 'static,
-    ) -> Self {
-        self.query_fn = Some(from_sync(move |params: Map<String, Value>| f(&params)));
-        self
-    }
-
-    /// Async data query for the data endpoint.
-    pub fn query_async<Fut>(
+    /// Data for the data endpoint, from the query params.
+    pub fn query<Fut>(
         mut self,
         f: impl Fn(Map<String, Value>) -> Fut + Send + Sync + 'static,
     ) -> Self

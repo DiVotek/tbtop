@@ -9,8 +9,8 @@ use laravel::hash::{self, PasswordHash};
 use laravel::testing::prelude::*;
 use serde_json::json;
 use tbtop_admin::prelude::{
-    AdminError, AuthUser, Effects, LoginPage, Node, Page, PanelConfig, S, TabletopAdmin,
-    TabletopServiceProvider,
+    AdminError, AuthUser, Effects, FormSubmitCtx, LoginPage, Node, Page, PanelConfig, S,
+    TabletopAdmin, TabletopServiceProvider,
 };
 
 #[derive(Clone, Debug, Authenticatable)]
@@ -72,7 +72,7 @@ impl Page for Dashboard {
     async fn structure(&self, s: &S) -> Result<Node, AdminError> {
         let form = s
             .form("note", (s.text("title").label("Title").required(),))
-            .on_submit(|_| Effects::new().notify("Saved."));
+            .on_submit(|_: FormSubmitCtx| async { Ok(Effects::new().notify("Saved.")) });
         Ok(s.stack((s.heading("Dashboard"), form)))
     }
 }

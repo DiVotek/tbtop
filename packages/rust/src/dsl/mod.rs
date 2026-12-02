@@ -18,13 +18,13 @@ pub mod table;
 pub mod walk;
 pub mod widgets;
 
-pub use action::{ActionBuilder, ActionCtx, export_action};
+pub use action::{ActionBuilder, ActionCtx, RowCtx, SelectionCtx, export_action};
 pub use blocks::{
     AlertBlock, BadgeSpec, DisplayImageBlock, DisplayKeyValueBlock, DisplayRichtextBlock,
     DisplayValueBlock, HtmlBlock, IconMapSpec, MarkdownBlock, TextBlock, format_decimal,
     format_php_date,
 };
-pub use callback::Callback;
+pub use callback::{Callback, CallbackData};
 pub use cond::{CmpOp, Cond, UnknownCmpOp};
 pub use context::{AuthUser, RenderContext};
 pub use effects::{Effect, Effects, NotifyLevel};
@@ -50,7 +50,7 @@ pub use rules::{
     to_constraints,
 };
 pub use s::S;
-pub use table::{Column, Summary, SummaryKind, Tab, TableBuilder};
+pub use table::{Column, InlineSaveCtx, Summary, SummaryKind, Tab, TableBuilder};
 pub use walk::PageRegistry;
 pub use widgets::{ChartBuilder, ListBuilder, ListItem, LiveRegion, Stat};
 

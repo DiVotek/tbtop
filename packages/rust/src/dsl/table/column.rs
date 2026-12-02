@@ -3,12 +3,14 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::error::AdminError;
 
 use crate::dsl::blocks::{BadgeSpec, TextBlock};
-use crate::dsl::callback::{Callback, from_async, from_sync};
+use crate::dsl::callback::{Callback, CallbackData, decoding, field_error};
+use crate::dsl::context::AuthUser;
 use crate::dsl::effects::Effects;
 use crate::dsl::fields::{FieldOption, num_value};
 use crate::dsl::node::IntoNode;
@@ -19,8 +21,44 @@ use super::Summary;
 /// Per-row value computed while rows are projected (record URLs, links). Synchronous:
 /// it runs for every row of every page.
 pub type RowFn = Arc<dyn Fn(&Map<String, Value>) -> Value + Send + Sync>;
-/// Inline cell save: `(row id, new value)` -> optional effects.
-pub type InlineSaveFn = Callback<(Value, Value), Option<Effects>>;
+/// Inline cell save: the stored edit -> optional effects.
+pub type InlineSaveFn = Callback<InlineSaveCtx, Option<Effects>>;
+
+/// Payload passed to [`Column::on_save`]: the edited row's key and the validated value,
+/// deserialized into `V` (the raw JSON by default).
+#[derive(Debug, Clone)]
+pub struct InlineSaveCtx<V = Value> {
+    /// The edited row's key.
+    pub id: Value,
+    /// The edited column.
+    pub column: String,
+    /// The stored value.
+    pub value: V,
+    /// The signed-in user.
+    pub user: Option<AuthUser>,
+}
+
+/// Whether a validated edit of `column` fits the inline-save hook's value type.
+pub(crate) type InlineSaveCheck = fn(column: &str, value: &Value) -> Result<(), AdminError>;
+
+impl InlineSaveCtx {
+    fn check<V: DeserializeOwned>(column: &str, value: &Value) -> Result<(), AdminError> {
+        V::deserialize(value)
+            .map(drop)
+            .map_err(|err| field_error(column.to_string(), &err))
+    }
+
+    fn decode<V: DeserializeOwned>(self) -> Result<InlineSaveCtx<V>, AdminError> {
+        let value = serde_json::from_value(self.value)
+            .map_err(|err| field_error(self.column.clone(), &err))?;
+        Ok(InlineSaveCtx {
+            id: self.id,
+            column: self.column,
+            value,
+            user: self.user,
+        })
+    }
+}
 
 /// Fluent builder for a table column.
 #[must_use]
@@ -53,6 +91,8 @@ pub struct Column {
     pub editable_options: Option<Vec<Value>>,
     pub editable_input: Map<String, Value>,
     pub on_save_fn: Option<InlineSaveFn>,
+    /// Checks an edit fits the hook's value type before the driver stores it.
+    pub(crate) on_save_check: Option<InlineSaveCheck>,
     pub link_opts: Option<Map<String, Value>>,
     pub link_fn: Option<RowFn>,
     pub group_columns: Vec<Column>,
@@ -103,6 +143,7 @@ impl Column {
             editable_options: None,
             editable_input: Map::new(),
             on_save_fn: None,
+            on_save_check: None,
             link_opts: None,
             link_fn: None,
             group_columns: Vec::new(),
@@ -308,24 +349,19 @@ impl Column {
         self
     }
 
-    /// Synchronous inline-save hook: `(row id, new value)` -> optional effects.
-    pub fn on_save(
+    /// Inline-save hook, run after the driver stored the edit. The validated value
+    /// deserializes into `V` (a mismatch is a `422` on the column); the hook may answer
+    /// effects.
+    pub fn on_save<V, Fut>(
         mut self,
-        f: impl Fn(Value, Value) -> Option<Effects> + Send + Sync + 'static,
-    ) -> Self {
-        self.on_save_fn = Some(from_sync(move |(id, val)| f(id, val)));
-        self
-    }
-
-    /// Async inline-save hook.
-    pub fn on_save_async<Fut>(
-        mut self,
-        f: impl Fn(Value, Value) -> Fut + Send + Sync + 'static,
+        f: impl Fn(InlineSaveCtx<V>) -> Fut + Send + Sync + 'static,
     ) -> Self
     where
+        V: CallbackData,
         Fut: Future<Output = Result<Option<Effects>, AdminError>> + Send + 'static,
     {
-        self.on_save_fn = Some(from_async(move |(id, val)| f(id, val)));
+        self.on_save_fn = Some(decoding(InlineSaveCtx::decode::<V>, f));
+        self.on_save_check = Some(InlineSaveCtx::check::<V>);
         self
     }
 

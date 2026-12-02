@@ -32,16 +32,16 @@ pub mod prelude {
     pub use crate::dsl::field_kind;
     pub use crate::dsl::{
         ActionBuilder, ActionCtx, AlertBlock, Align, AuthUser, BadgeSpec, Breakpoints, ButtonSize,
-        ChartBuilder, ChartType, CmpOp, Color, Column, ColumnAlign, ColumnsSpec, Cond,
-        DeltaDirection, Density, DisabledRange, DisplayImageBlock, DisplayKeyValueBlock,
+        CallbackData, ChartBuilder, ChartType, CmpOp, Color, Column, ColumnAlign, ColumnsSpec,
+        Cond, DeltaDirection, Density, DisabledRange, DisplayImageBlock, DisplayKeyValueBlock,
         DisplayRichtextBlock, DisplayValueBlock, Dynamic, Effect, Effects, Embed, FieldBuilder,
         FieldOption, FiltersFormWidth, FiltersLayout, FlexDirection, FormBuilder, FormChild,
-        FormSubmitCtx, HtmlBlock, Icon, IconMapSpec, IconPosition, ImageFormat, InputMode,
-        IntoFormChildren, IntoNode, IntoNodes, IntoRuleStrings, IntoRules, Justify, ListBuilder,
-        ListItem, ListItemColor, LiveRegion, MarkdownBlock, MaxWidth, MenuStyle, ModalSize, Need,
-        Node, NotifyLevel, OptionDisplay, PageRegistry, RenderContext, Rule, S, SectionVariant,
-        SortDir, Stat, StylePreset, Summary, SummaryKind, Tab, TableBuilder, TextBlock,
-        TextVariant, ThemeMode, Visibility, export_action,
+        FormSubmitCtx, HtmlBlock, Icon, IconMapSpec, IconPosition, ImageFormat, InlineSaveCtx,
+        InputMode, IntoFormChildren, IntoNode, IntoNodes, IntoRuleStrings, IntoRules, Justify,
+        ListBuilder, ListItem, ListItemColor, LiveRegion, MarkdownBlock, MaxWidth, MenuStyle,
+        ModalSize, Need, Node, NotifyLevel, OptionDisplay, PageRegistry, RenderContext, RowCtx,
+        Rule, S, SectionVariant, SelectionCtx, SortDir, Stat, StylePreset, Summary, SummaryKind,
+        Tab, TableBuilder, TextBlock, TextVariant, ThemeMode, Visibility, export_action,
     };
     pub use crate::dsl::{
         CollapsibleBuilder, FlexBuilder, GridBuilder, RowBuilder, SectionBuilder, StackBuilder,
