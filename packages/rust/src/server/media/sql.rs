@@ -124,7 +124,7 @@ impl SqlMediaLibrary {
             size: int("size").unwrap_or(0).max(0) as u64,
             width: int("width").and_then(|w| u32::try_from(w).ok()),
             height: int("height").and_then(|h| u32::try_from(h).ok()),
-            url: if path.is_empty() {
+            url: if path.is_empty() || !self.owns(&row) {
                 String::new()
             } else {
                 self.disk.url(&path)
@@ -135,6 +135,17 @@ impl SqlMediaLibrary {
             tags,
             created_at: text("created_at").unwrap_or_default(),
         }
+    }
+
+    /// Whether the row's file is on this library's disk. A row another app stored on a
+    /// disk this library does not have gets no URL and no bytes rather than wrong ones.
+    fn owns(&self, row: &Map<String, Value>) -> bool {
+        let disk = row.get("disk").and_then(Value::as_str);
+        let owns = disk.is_none_or(|d| d == self.disk_name);
+        if !owns {
+            tracing::warn!(disk = ?disk, expected = %self.disk_name, "tbtop-admin: media row on another disk");
+        }
+        owns
     }
 
     async fn row(&self, id: i64) -> Option<Map<String, Value>> {
@@ -384,6 +395,9 @@ impl MediaLibrary for SqlMediaLibrary {
 
     async fn get_bytes(&self, id: i64) -> Option<Vec<u8>> {
         let row = self.row(id).await?;
+        if !self.owns(&row) {
+            return None;
+        }
         let path = row.get("path").and_then(Value::as_str)?;
         self.disk.get(path).await.ok().flatten()
     }
@@ -540,6 +554,21 @@ mod tests {
             stored.url
         );
         assert_eq!(media.get_bytes(item.id).await, Some(png(640, 480)));
+    }
+
+    #[tokio::test]
+    async fn a_row_on_another_disk_gets_no_url_and_no_bytes() {
+        let media = library().await;
+        let item = media
+            .create_item("a.png".into(), "image/png".into(), 24, String::new(), None)
+            .await;
+        media.store_bytes(item.id, png(1, 1)).await;
+        media
+            .update(MEDIA, item.id, Values::new().set("disk", "s3"))
+            .await;
+
+        assert_eq!(media.get(item.id).await.expect("row").url, "");
+        assert_eq!(media.get_bytes(item.id).await, None);
     }
 
     #[tokio::test]
