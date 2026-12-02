@@ -11,8 +11,12 @@ type Cond struct {
 // Wire implements Wirer.
 func (c Cond) Wire(*Ctx) (any, error) { return c.data, nil }
 
-func CondEq(field string, value any) Cond  { return Cond{map[string]any{"op": "eq", "field": field, "value": value}} }
-func CondNeq(field string, value any) Cond { return Cond{map[string]any{"op": "neq", "field": field, "value": value}} }
+func CondEq(field string, value any) Cond {
+	return Cond{map[string]any{"op": "eq", "field": field, "value": value}}
+}
+func CondNeq(field string, value any) Cond {
+	return Cond{map[string]any{"op": "neq", "field": field, "value": value}}
+}
 func CondIn(field string, values ...any) Cond {
 	return Cond{map[string]any{"op": "in", "field": field, "value": nonNilList(values)}}
 }
@@ -22,14 +26,22 @@ func CondNotIn(field string, values ...any) Cond {
 func CondEmpty(field string) Cond    { return Cond{map[string]any{"op": "empty", "field": field}} }
 func CondNotEmpty(field string) Cond { return Cond{map[string]any{"op": "notEmpty", "field": field}} }
 func CondTruthy(field string) Cond   { return Cond{map[string]any{"op": "truthy", "field": field}} }
-func CondGt(field string, value any) Cond  { return Cond{map[string]any{"op": "gt", "field": field, "value": value}} }
-func CondGte(field string, value any) Cond { return Cond{map[string]any{"op": "gte", "field": field, "value": value}} }
-func CondLt(field string, value any) Cond  { return Cond{map[string]any{"op": "lt", "field": field, "value": value}} }
-func CondLte(field string, value any) Cond { return Cond{map[string]any{"op": "lte", "field": field, "value": value}} }
-func CondAll(conds ...Cond) Cond     { return Cond{map[string]any{"op": "all", "conds": conds}} }
-func CondAny(conds ...Cond) Cond     { return Cond{map[string]any{"op": "any", "conds": conds}} }
-func CondNot(cond Cond) Cond         { return Cond{map[string]any{"op": "not", "cond": cond}} }
-func CondServer() Cond               { return Cond{map[string]any{"op": "server"}} }
+func CondGt(field string, value any) Cond {
+	return Cond{map[string]any{"op": "gt", "field": field, "value": value}}
+}
+func CondGte(field string, value any) Cond {
+	return Cond{map[string]any{"op": "gte", "field": field, "value": value}}
+}
+func CondLt(field string, value any) Cond {
+	return Cond{map[string]any{"op": "lt", "field": field, "value": value}}
+}
+func CondLte(field string, value any) Cond {
+	return Cond{map[string]any{"op": "lte", "field": field, "value": value}}
+}
+func CondAll(conds ...Cond) Cond { return Cond{map[string]any{"op": "all", "conds": conds}} }
+func CondAny(conds ...Cond) Cond { return Cond{map[string]any{"op": "any", "conds": conds}} }
+func CondNot(cond Cond) Cond     { return Cond{map[string]any{"op": "not", "cond": cond}} }
+func CondServer() Cond           { return Cond{map[string]any{"op": "server"}} }
 
 // If builds a Cond from the shorthand every *If() method accepts:
 // =, !=, >, >=, <, <=, in, not in, empty, not empty, truthy.

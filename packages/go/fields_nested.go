@@ -72,7 +72,9 @@ func (f *UploadField) Quality(q int) *UploadField { return f.setImage("quality",
 func (f *UploadField) MaxFiles(max int) *UploadField { return f.Set("maxFiles", max) }
 
 // Reorderable allows drag-to-reorder when multiple.
-func (f *UploadField) Reorderable(state ...bool) *UploadField { return f.Set("reorderable", flag(state)) }
+func (f *UploadField) Reorderable(state ...bool) *UploadField {
+	return f.Set("reorderable", flag(state))
+}
 
 // Crop opens a crop dialog before an image uploads, locked to one aspect ("16:9") or free.
 func (f *UploadField) Crop(aspect ...string) *UploadField {

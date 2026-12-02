@@ -377,7 +377,11 @@ func (p *Panel) buildNav(r *web.Request, ctx *Ctx) ([]any, error) {
 	}
 	for _, path := range order {
 		entry := entries[path]
-		parent := entries[entry.page.Nav.Parent]
+		// The home page's path is "", so a root page's empty Parent must not find it.
+		var parent *navEntry
+		if entry.page.Nav.Parent != "" {
+			parent = entries[entry.page.Nav.Parent]
+		}
 		if entry.allowed && (parent == nil || !parent.allowed) {
 			push(entry.page.Nav.Group, entry.page.Nav.Section, withChildren(path, entries, order))
 		}
@@ -420,7 +424,7 @@ func withChildren(path string, entries map[string]*navEntry, order []string) nav
 	children := []navItem{}
 	for _, child := range order {
 		entry := entries[child]
-		if entry.page.Nav.Parent == path && entry.allowed {
+		if entry.page.Nav.Parent != "" && entry.page.Nav.Parent == path && entry.allowed {
 			children = append(children, withChildren(child, entries, order))
 		}
 	}

@@ -42,7 +42,9 @@ func (s *S) Text(name string) *TextField {
 func (f *TextField) Mask(pattern string) *TextField { return f.Set("mask", pattern) }
 
 // Placeholder is the empty-input hint: a string, or a LocalePlaceholder on a translatable field.
-func (f *TextField) Placeholder(text any) *TextField { return f.Set("placeholder", placeholderValue(text)) }
+func (f *TextField) Placeholder(text any) *TextField {
+	return f.Set("placeholder", placeholderValue(text))
+}
 
 // TextareaField is a multi-line text input.
 type TextareaField struct {

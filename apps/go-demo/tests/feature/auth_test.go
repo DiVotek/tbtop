@@ -39,7 +39,7 @@ func TestAWrongPasswordIsRejected(t *testing.T) {
 		AssertGuest()
 }
 
-func TestTheDashboardCountsSeededPosts(t *testing.T) {
+func TestTheSignedInAdminSeesTheDashboard(t *testing.T) {
 	client := tests.New(t)
 	client.Seed("database")
 
@@ -47,9 +47,18 @@ func TestTheDashboardCountsSeededPosts(t *testing.T) {
 
 	client.ActingAs(&admin).Get("/admin").
 		AssertOK().
-		AssertInertia("Dashboard").
-		AssertProp("posts", 8).
-		AssertProp("user.email", "admin@admin.com")
+		AssertInertia("admin/page").
+		AssertProp("title", "Dashboard").
+		AssertProp("tbtop.user.email", "admin@admin.com")
+}
+
+func TestLogoutSignsOut(t *testing.T) {
+	client := tests.New(t)
+	client.Seed("database")
+
+	admin := seededAdmin(t, client)
+
+	client.ActingAs(&admin).Post("/admin/logout", nil).AssertRedirect("/admin/login").AssertGuest()
 }
 
 func seededAdmin(t *testing.T, client *laraveltest.Client) models.User {

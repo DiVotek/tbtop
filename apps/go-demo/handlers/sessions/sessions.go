@@ -35,13 +35,5 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return auth.RedirectIntendedRoute("dashboard")
-}
-
-func Destroy(r *web.Request) *web.Response {
-	if err := auth.Logout(r); err != nil {
-		return web.Fail(err)
-	}
-
-	return web.RedirectRoute("login")
+	return auth.RedirectIntended("/admin")
 }

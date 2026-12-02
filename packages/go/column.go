@@ -50,46 +50,46 @@ type RelatedColumn struct {
 // Column is one table column: kind sugar sets the kind and its format metadata;
 // values are formatted server-side when rows are projected.
 type Column struct {
-	name           string
-	label, kind    string
-	sortable       *bool
-	sortBy         string
-	sortUsing      SortUsing
-	searchable     *bool
-	colSearch      *bool
-	toggleable     *bool
-	hiddenDefault  bool
-	align          string
-	icon           map[string]any
-	width          string
-	sticky         bool
-	wrap           *bool
-	noWrap         *bool
-	lineClamp      int
-	tooltip        string
-	tooltipFn      RowFunc
-	description    string
-	descriptionFn  RowFunc
-	emphasized     bool
-	muted          bool
-	uppercase      bool
-	translatable   bool
-	formatUsing    func(value any, row Row) any
-	linkFn         func(row Row) string
-	copyable       map[string]any
-	kindMeta       map[string]any
-	group          []*Column
-	affixes        map[string]any
-	alwaysHidden   bool
-	visibleFn      func(ctx *Ctx) bool
-	editAs         string
-	editInput      map[string]any
-	editOptions    []any
-	editRules      []string
-	onSave         SaveCell
-	export         *ColumnExport
-	summaries      []*Summary
-	related        *RelatedColumn
+	name          string
+	label, kind   string
+	sortable      *bool
+	sortBy        string
+	sortUsing     SortUsing
+	searchable    *bool
+	colSearch     *bool
+	toggleable    *bool
+	hiddenDefault bool
+	align         string
+	icon          map[string]any
+	width         string
+	sticky        bool
+	wrap          *bool
+	noWrap        *bool
+	lineClamp     int
+	tooltip       string
+	tooltipFn     RowFunc
+	description   string
+	descriptionFn RowFunc
+	emphasized    bool
+	muted         bool
+	uppercase     bool
+	translatable  bool
+	formatUsing   func(value any, row Row) any
+	linkFn        func(row Row) string
+	copyable      map[string]any
+	kindMeta      map[string]any
+	group         []*Column
+	affixes       map[string]any
+	alwaysHidden  bool
+	visibleFn     func(ctx *Ctx) bool
+	editAs        string
+	editInput     map[string]any
+	editOptions   []any
+	editRules     []string
+	onSave        SaveCell
+	export        *ColumnExport
+	summaries     []*Summary
+	related       *RelatedColumn
 }
 
 // Col starts a column.

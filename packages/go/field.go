@@ -530,13 +530,17 @@ type binder[F any] interface {
 	bindTo(c *fieldCore, self F, add func(rules ...string) F)
 }
 
-func (s *StringRules[F]) bindTo(c *fieldCore, self F, add func(...string) F)    { s.m.bind(c, self, add) }
-func (n *NumericRules[F]) bindTo(c *fieldCore, self F, add func(...string) F)   { n.m.bind(c, self, add) }
-func (d *DatabaseRules[F]) bindTo(c *fieldCore, self F, add func(...string) F)  { d.m.bind(c, self, add) }
-func (d *Dependencies[F]) bindTo(c *fieldCore, self F, add func(...string) F)   { d.m.bind(c, self, add) }
-func (a *Affixes[F]) bindTo(c *fieldCore, self F, add func(...string) F)        { a.m.bind(c, self, add) }
-func (mu *MultipleValues[F]) bindTo(c *fieldCore, self F, add func(...string) F) { mu.m.bind(c, self, add) }
-func (i *Keyboard[F]) bindTo(c *fieldCore, self F, add func(...string) F)       { i.m.bind(c, self, add) }
+func (s *StringRules[F]) bindTo(c *fieldCore, self F, add func(...string) F)  { s.m.bind(c, self, add) }
+func (n *NumericRules[F]) bindTo(c *fieldCore, self F, add func(...string) F) { n.m.bind(c, self, add) }
+func (d *DatabaseRules[F]) bindTo(c *fieldCore, self F, add func(...string) F) {
+	d.m.bind(c, self, add)
+}
+func (d *Dependencies[F]) bindTo(c *fieldCore, self F, add func(...string) F) { d.m.bind(c, self, add) }
+func (a *Affixes[F]) bindTo(c *fieldCore, self F, add func(...string) F)      { a.m.bind(c, self, add) }
+func (mu *MultipleValues[F]) bindTo(c *fieldCore, self F, add func(...string) F) {
+	mu.m.bind(c, self, add)
+}
+func (i *Keyboard[F]) bindTo(c *fieldCore, self F, add func(...string) F) { i.m.bind(c, self, add) }
 
 // fluentField is a concrete field kind: it reaches its core and chains Rules.
 type fluentField[F any] interface {

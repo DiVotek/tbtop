@@ -170,7 +170,7 @@ type Panel struct {
 	OnLocaleChange       func(r *web.Request, user any, locale string) error
 	Timezone             *time.Location
 	// Can answers authorize() checks; nil falls back to DefineAbility.
-	Can                func(user any, ability string, args ...any) bool
+	Can                 func(user any, ability string, args ...any) bool
 	DisableUnsavedGuard bool
 
 	// Navigation is sidebar (default), topbar, topbar-sidebar or rail-sidebar.
