@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import type { Translate } from "../i18n/i18n";
-import { revalidateField } from "./formBlock";
 import { useFormController } from "./formController";
+import { rescopeErrors, revalidateField } from "./revalidateField";
 
 type Handle = ReturnType<typeof useFormController>;
 
@@ -79,5 +79,48 @@ describe("revalidateField", () => {
 		act(() => last(captures).setFieldError("title", "stale"));
 		act(() => revalidateField(last(captures), "title", t));
 		expect(last(captures).fieldErrors.title).toBe("stale");
+	});
+});
+
+describe("rescopeErrors", () => {
+	test("a deep scope replaces its own keys, keeps siblings and re-lifts the root from them", () => {
+		const errors = { "items.0.label": "taken", "items.1.label": "too long", items: "taken" };
+		expect(rescopeErrors(errors, { path: "items.0.label", scope: "deep" }, {})).toEqual({
+			"items.1.label": "too long",
+			items: "too long",
+		});
+	});
+
+	test("the last nested error going away takes the lifted root with it", () => {
+		const errors = { "items.0.label.en": "Required", items: "Required" };
+		expect(rescopeErrors(errors, { path: "items.0.label", scope: "deep" }, {})).toEqual({});
+	});
+
+	test("a root error of its own survives a nested scope", () => {
+		const errors = { "items.0.label": "Required", items: "Need 2 items" };
+		expect(rescopeErrors(errors, { path: "items.0.label", scope: "deep" }, {})).toEqual({
+			items: "Need 2 items",
+		});
+	});
+
+	test("an own scope replaces only the path's key, never its rows", () => {
+		const errors = { "items.0.children": "Need 2", "items.0.children.0.label": "Required" };
+		const fresh = { "items.0.children.1.label": "Required" };
+		expect(rescopeErrors(errors, { path: "items.0.children", scope: "own" }, fresh)).toEqual({
+			"items.0.children.0.label": "Required",
+			items: "Required",
+		});
+	});
+
+	test("fresh issues outside the scope are ignored", () => {
+		const fresh = {
+			"items.0.label": "Required",
+			"items.1.label": "Required",
+			items: "Required",
+		};
+		expect(rescopeErrors({}, { path: "items.0.label", scope: "deep" }, fresh)).toEqual({
+			"items.0.label": "Required",
+			items: "Required",
+		});
 	});
 });
