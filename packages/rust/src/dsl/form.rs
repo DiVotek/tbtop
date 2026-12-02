@@ -356,6 +356,22 @@ impl FormBuilder {
         out
     }
 
+    /// The record with each field's [`FieldBuilder::default_value`] filled in where the
+    /// record has no key for it: what the client starts from. PHP: `RecordDefaults::apply`.
+    #[must_use]
+    pub fn seeded_record(&self) -> Map<String, Value> {
+        let mut record = self.record.clone();
+        for field in self.all_fields() {
+            if record.contains_key(field.name()) {
+                continue;
+            }
+            if let Some(default) = field.options.get("default") {
+                record.insert(field.name().to_string(), default.clone());
+            }
+        }
+        record
+    }
+
     /// All live regions of this form, including those nested in layout containers.
     #[must_use]
     pub fn all_live_regions(&self) -> Vec<&LiveRegion> {

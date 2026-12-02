@@ -229,3 +229,20 @@ async fn a_custom_field_resolves_its_stored_values_on_load() {
         .unwrap();
     assert_eq!(found[0].label, "Home");
 }
+
+#[test]
+fn a_field_default_seeds_a_form_record_that_has_no_value_for_it() {
+    let s = S::new();
+    let form = s
+        .form(
+            "f",
+            s.stack((
+                s.select("status").options([FieldOption::new("301", "301")]).default_value("301"),
+                s.text("from").default_value("x"),
+                s.text("to"),
+            )),
+        )
+        .record(json!({ "from": "kept" }));
+
+    assert_eq!(serde_json::Value::Object(form.seeded_record()), json!({ "from": "kept", "status": "301" }));
+}

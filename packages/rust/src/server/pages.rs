@@ -15,7 +15,7 @@ pub(crate) async fn show(page: ResolvedPage, inertia: Inertia) -> Result<Respons
     let form_data: Map<String, Value> = page
         .registry
         .forms()
-        .map(|form| (form.name.clone(), Value::Object(form.record.clone())))
+        .map(|form| (form.name.clone(), Value::Object(form.seeded_record())))
         .collect();
     let params: Map<String, Value> = page
         .ctx()

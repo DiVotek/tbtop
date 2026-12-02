@@ -100,7 +100,7 @@ pub struct Dynamic;
 pub struct FieldBuilder<K = Dynamic> {
     kind: String,
     name: String,
-    options: Map<String, Value>,
+    pub(crate) options: Map<String, Value>,
     meta: Map<String, Value>,
     rules: Vec<Rule>,
     image_opts: Map<String, Value>,
