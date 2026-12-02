@@ -8,6 +8,7 @@ import {
 	materialize,
 	modalData,
 } from "../../dsl";
+import { normalizeDatetimeInput } from "../../dsl/datetimeInput";
 import { withBulkSelection } from "../bulkSelection";
 import { applyEmbed, EMBED_ACTION } from "../embeds/apply";
 import { bindEmbeds } from "../embeds/rule";
@@ -84,7 +85,11 @@ export async function submitFormOutcome(
 		throw notFound(`Form "${name}" is not submittable on this page.`);
 	}
 	const { rules, apply, ...options } = await formRules(form, ctx);
-	const outcome = await validate(form.applySecretInput(emptyToNull(body) as Bag), rules, options);
+	const input = normalizeDatetimeInput(
+		form.applySecretInput(emptyToNull(body) as Bag),
+		form.includedChildren(),
+	);
+	const outcome = await validate(input, rules, options);
 	if (!outcome.ok) {
 		return { errors: outcome.errors };
 	}
@@ -172,7 +177,10 @@ async function actionForm(
 	if (Object.keys(rules).length === 0) {
 		return null;
 	}
-	const input = form.applySecretInput(bag(emptyToNull(bag(payload.form))));
+	const input = normalizeDatetimeInput(
+		form.applySecretInput(bag(emptyToNull(bag(payload.form)))),
+		form.includedChildren(),
+	);
 	if (!gate) {
 		return declaredKeysOnly(input, rules);
 	}

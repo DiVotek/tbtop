@@ -9,6 +9,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tbtop\Admin\Actions\Effects;
+use Tbtop\Admin\Dsl\DatetimeInput;
 use Tbtop\Admin\Dsl\RuleWalker;
 use Tbtop\Admin\Validation\EmbedsRule;
 
@@ -66,6 +67,7 @@ final class ActionController
 
         $input = $request->input('payload.form', []);
         $input = is_array($input) ? $form->applySecretInput(RichtextInput::restore($request, $input, 'payload.form')) : [];
+        $input = DatetimeInput::normalize($input, $form->getFields());
 
         if (! $gate) {
             return self::declaredKeysOnly($input, $rules);
