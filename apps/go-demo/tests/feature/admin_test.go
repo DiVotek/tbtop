@@ -46,7 +46,7 @@ func TestThePostsPageRendersItsTable(t *testing.T) {
 // The dashboard's path is "", which must not make it every root page's parent.
 func TestTheSidebarListsEveryRootPage(t *testing.T) {
 	signedIn(t).Get("/admin/posts").AssertInertiaMatches(func(props *webtest.JSON) {
-		props.Count("tbtop.nav", 2)
+		props.Count("tbtop.nav", 3)
 		props.Count("tbtop.nav.0.items", 2)
 		props.Count("tbtop.nav.1.items", 2)
 		props.Etc()
