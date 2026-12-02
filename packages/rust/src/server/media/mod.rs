@@ -1,5 +1,7 @@
 //! Media library trait and default in-memory implementation matching PHP's `/api/media/*` wire contract.
 
+pub(crate) mod api;
+
 use std::collections::HashMap;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicI64, Ordering};

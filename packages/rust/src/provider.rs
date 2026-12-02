@@ -1,28 +1,23 @@
-use std::collections::HashMap;
-use std::marker::PhantomData;
 use std::path::{Component, Path};
-use std::str::FromStr;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use futures::FutureExt;
 use laravel::auth::{Auth, Authenticatable};
-use laravel::container::{Inject, Registrar};
+use laravel::container::Registrar;
 use laravel::foundation::ServiceProvider;
 use laravel::hash::Password;
 use laravel::http::header::HeaderName;
-use laravel::http::{HeaderMap, HeaderValue, Request, Response, StatusCode, UploadedFile};
-use laravel::routing::Router;
-use serde_json::Value;
+use laravel::http::{HeaderMap, HeaderValue, Request, Response, StatusCode};
 
 use crate::auth::RequestAuth;
 use crate::dsl::AuthUser;
 use crate::error::AdminError;
-use crate::server::admin::{FLASH_SESSION_KEY, LOCALE_SESSION_KEY};
-use crate::server::{
-    AdminBody, AdminRequest, AdminResponse, Flash, TabletopAdmin, UploadedPart, UrlSigner,
-};
+use crate::server::TabletopAdmin;
+use crate::server::context::GuardResolver;
 
-/// Holds one or more [`TabletopAdmin`] panels registered in a Laravel for Rust application.
+/// Holds one or more [`TabletopAdmin`] panels registered in a Laravel for Rust application
+/// (a container singleton).
 #[derive(Clone)]
 pub struct PanelRegistry {
     panels: Vec<TabletopAdmin>,
@@ -31,6 +26,11 @@ pub struct PanelRegistry {
 impl PanelRegistry {
     pub fn new(panels: Vec<TabletopAdmin>) -> Self {
         Self { panels }
+    }
+
+    /// The registered panels.
+    pub fn panels(&self) -> &[TabletopAdmin] {
+        &self.panels
     }
 
     /// Finds the panel whose prefix is the longest match for `path`.
@@ -51,18 +51,6 @@ impl PanelRegistry {
     }
 }
 
-/// Turns the host's user model into the panel's [`AuthUser`] (the shared `tbtop.user` prop).
-pub struct UserMapper<U>(Arc<dyn Fn(&U) -> AuthUser + Send + Sync>);
-
-type RouteRegistrar = fn(&mut Router, &str);
-
-/// The host's session guard, as [`TabletopServiceProvider::auth`] registered it.
-#[derive(Clone)]
-struct GuardBinding {
-    register: Arc<dyn Fn(&mut Registrar) + Send + Sync>,
-    routes: RouteRegistrar,
-}
-
 /// Explicit Laravel for Rust [`ServiceProvider`] for Tabletop Admin.
 ///
 /// ```no_run
@@ -77,14 +65,16 @@ struct GuardBinding {
 ///     });
 /// ```
 ///
-/// The provider registers the panels and their routes in the `web` group, so every panel
-/// request runs `EncryptCookies`, `StartSession` and `PreventRequestForgery` (CSRF: state
-/// changing requests need the `X-XSRF-TOKEN` the client sends from the `XSRF-TOKEN` cookie).
-/// Authentication stays the host's: register the session guard with `with_auth` and hand
-/// its user type to [`TabletopServiceProvider::auth`].
+/// The provider registers each panel's routes (one per endpoint of `docs/ai/wiring.md`) in
+/// the `web` group, so every panel request runs `EncryptCookies`, `StartSession` and
+/// `PreventRequestForgery` (CSRF: state changing requests need the `X-XSRF-TOKEN` the client
+/// sends from the `XSRF-TOKEN` cookie). Panel pages render through the panel's own Inertia
+/// middleware, added to its route group; don't add a second Inertia middleware to `web` for
+/// the panel's prefix. Authentication stays the host's: register the session guard with
+/// `with_auth` and hand its user type to [`TabletopServiceProvider::auth`].
 pub struct TabletopServiceProvider {
     panels: Vec<TabletopAdmin>,
-    guard: Option<GuardBinding>,
+    guard: Option<GuardResolver>,
 }
 
 impl TabletopServiceProvider {
@@ -120,17 +110,15 @@ impl TabletopServiceProvider {
         mut self,
         map: impl Fn(&U) -> AuthUser + Send + Sync + 'static,
     ) -> Self {
-        let map: Arc<dyn Fn(&U) -> AuthUser + Send + Sync> = Arc::new(map);
-        self.guard = Some(GuardBinding {
-            register: Arc::new(move |app: &mut Registrar| {
-                let map = Arc::clone(&map);
-                app.singleton(move |_container| {
-                    let map = Arc::clone(&map);
-                    async move { Ok(UserMapper::<U>(map)) }
-                });
-            }),
-            routes: register_routes::<Guarded<U>>,
-        });
+        let map: UserMap<U> = Arc::new(map);
+        self.guard = Some(Arc::new(move |parts| {
+            let map = Arc::clone(&map);
+            async move {
+                let auth = Auth::<U>::of(parts).await?;
+                Ok(Arc::new(FrameworkAuth { auth, map }) as Arc<dyn RequestAuth>)
+            }
+            .boxed()
+        }));
         self
     }
 }
@@ -138,91 +126,33 @@ impl TabletopServiceProvider {
 impl ServiceProvider for TabletopServiceProvider {
     fn register(&self, app: &mut Registrar) {
         let registry = PanelRegistry::new(self.panels.clone());
-        let prefixes: Vec<String> = self
-            .panels
-            .iter()
-            .map(|p| p.prefix().trim_end_matches('/').to_string())
-            .collect();
-
         if let Some(admin) = self.panels.first().cloned() {
             app.singleton(move |_container| {
                 let admin = admin.clone();
                 async move { Ok(admin) }
             });
         }
-
         app.singleton(move |_container| {
             let registry = registry.clone();
             async move { Ok(registry) }
         });
 
-        let routes = match &self.guard {
-            Some(guard) => {
-                (guard.register)(app);
-                guard.routes
-            }
-            None => register_routes::<Guest>,
-        };
-
+        let panels: Vec<Arc<TabletopAdmin>> = self.panels.iter().cloned().map(Arc::new).collect();
+        let guard = self.guard.clone();
         app.routing().web(move |route| {
-            for prefix in &prefixes {
-                routes(route, prefix);
+            for admin in &panels {
+                crate::server::routes::register(route, admin, guard.clone());
             }
         });
     }
 }
 
-/// Which handler serves the panel routes: with or without the host's guard.
-trait Dispatcher: 'static {
-    fn register(route: &mut Router, uri: &str);
-}
-
-struct Guest;
-struct Guarded<U>(PhantomData<fn() -> U>);
-
-impl Dispatcher for Guest {
-    fn register(route: &mut Router, uri: &str) {
-        route.any(uri, dispatch_guest);
-    }
-}
-
-impl<U: Authenticatable> Dispatcher for Guarded<U> {
-    fn register(route: &mut Router, uri: &str) {
-        route.any(uri, dispatch_guarded::<U>);
-    }
-}
-
-fn register_routes<D: Dispatcher>(route: &mut Router, prefix: &str) {
-    let (root, wildcard) = if prefix.is_empty() {
-        ("/".to_string(), "/{*rest}".to_string())
-    } else {
-        (prefix.to_string(), format!("{prefix}/{{*rest}}"))
-    };
-    D::register(route, &root);
-    D::register(route, &wildcard);
-}
-
-async fn dispatch_guest(registry: Inject<PanelRegistry>, request: Request) -> Response {
-    dispatch(&registry, request, None).await
-}
-
-async fn dispatch_guarded<U: Authenticatable>(
-    registry: Inject<PanelRegistry>,
-    mapper: Inject<UserMapper<U>>,
-    auth: Auth<U>,
-    request: Request,
-) -> Response {
-    let guard = FrameworkAuth {
-        auth,
-        map: Arc::clone(&mapper.0),
-    };
-    dispatch(&registry, request, Some(Arc::new(guard))).await
-}
+type UserMap<U> = Arc<dyn Fn(&U) -> AuthUser + Send + Sync>;
 
 /// [`RequestAuth`] over Laravel for Rust's session guard.
 struct FrameworkAuth<U: Authenticatable> {
     auth: Auth<U>,
-    map: Arc<dyn Fn(&U) -> AuthUser + Send + Sync>,
+    map: UserMap<U>,
 }
 
 #[async_trait]
@@ -247,148 +177,6 @@ impl<U: Authenticatable> RequestAuth for FrameworkAuth<U> {
 
     async fn logout(&self) -> Result<(), AdminError> {
         Ok(self.auth.logout().await?)
-    }
-}
-
-/// The multipart fields panel uploads send (`uploads/{field}`, `api/media/upload`, `replace`).
-#[laravel::input]
-struct MultipartUpload {
-    file: Option<UploadedFile>,
-    #[serde(rename = "folderId")]
-    folder_id: Option<String>,
-}
-
-async fn dispatch(
-    registry: &PanelRegistry,
-    request: Request,
-    auth: Option<Arc<dyn RequestAuth>>,
-) -> Response {
-    let Some(admin) = registry.match_panel(request.path()) else {
-        return into_laravel_response(AdminResponse::json(
-            404,
-            serde_json::json!({ "message": "Admin panel not found." }),
-        ));
-    };
-    let mut admin_req = match from_laravel_request(&request).await {
-        Ok(req) => req,
-        Err(err) => return into_laravel_response(AdminResponse::from_error(err)),
-    };
-    admin_req.auth = auth;
-
-    let res = admin.handle(admin_req).await;
-    persist_session(&request, &res);
-    into_laravel_response(res)
-}
-
-/// Stores the response's flash and locale in the framework session.
-fn persist_session(request: &Request, res: &AdminResponse) {
-    if res.flash.is_none() && res.locale.is_none() {
-        return;
-    }
-    let session = match request.session() {
-        Ok(session) => session,
-        Err(err) => {
-            tracing::error!(error = %err, "tbtop-admin: no session to flash into (panel routes must be in the `web` group)");
-            return;
-        }
-    };
-    if let Some(flash) = &res.flash {
-        session.flash(FLASH_SESSION_KEY, flash);
-    }
-    if let Some(locale) = &res.locale {
-        session.put(LOCALE_SESSION_KEY, locale);
-    }
-}
-
-const FORWARDED_HEADERS: [&str; 9] = [
-    "x-inertia",
-    "x-inertia-version",
-    "x-inertia-partial-data",
-    "x-inertia-partial-component",
-    "x-requested-with",
-    "accept",
-    "accept-language",
-    "content-type",
-    "referer",
-];
-
-async fn from_laravel_request(request: &Request) -> Result<AdminRequest, AdminError> {
-    let mut req = AdminRequest::new(request.method().as_str(), request.path());
-    req.raw_query = request.uri().query().map(String::from);
-    if let Some(qs) = request.uri().query() {
-        req.query = url::form_urlencoded::parse(qs.as_bytes())
-            .into_owned()
-            .collect::<HashMap<_, _>>();
-    }
-    for name in FORWARDED_HEADERS {
-        if let Some(val) = request.header(name) {
-            req.headers.insert(name.to_string(), val.to_string());
-        }
-    }
-
-    let is_multipart = request
-        .header("content-type")
-        .is_some_and(|ct| ct.to_ascii_lowercase().starts_with("multipart/form-data"));
-    if is_multipart {
-        let form: MultipartUpload = request.parse()?;
-        if let Some(file) = form.file {
-            req.file = Some(UploadedPart {
-                filename: file.client_name().to_string(),
-                content_type: file
-                    .content_type()
-                    .unwrap_or("application/octet-stream")
-                    .to_string(),
-                bytes: file.bytes().await.map_err(AdminError::internal)?,
-            });
-        }
-        req.body = Some(serde_json::json!({ "folderId": form.folder_id }));
-    } else if let Some(bytes) = request.content().filter(|b| !b.is_empty()) {
-        let body: Value =
-            serde_json::from_slice(bytes).map_err(|e| AdminError::invalid_payload(&e))?;
-        req.body = Some(body);
-    }
-
-    match request.session() {
-        Ok(session) => {
-            req.flash = session.get::<Flash>(FLASH_SESSION_KEY).unwrap_or_default();
-            req.locale = session.get::<String>(LOCALE_SESSION_KEY);
-        }
-        Err(err) => tracing::warn!(error = %err, "tbtop-admin: panel request without a session"),
-    }
-    match request.encrypter() {
-        Ok(encrypter) => req.signer = UrlSigner::new(encrypter.keys().map(<[u8]>::to_vec)),
-        Err(err) => {
-            tracing::warn!(error = %err, "tbtop-admin: no APP_KEY, private upload URLs are disabled")
-        }
-    }
-    Ok(req)
-}
-
-fn into_laravel_response(res: AdminResponse) -> Response {
-    let status = StatusCode::from_u16(res.status).unwrap_or_else(|_| {
-        tracing::error!(
-            status = res.status,
-            "tbtop-admin produced an invalid status code"
-        );
-        StatusCode::INTERNAL_SERVER_ERROR
-    });
-    let mut header_map = HeaderMap::new();
-    for (k, v) in res.headers {
-        match (HeaderName::from_str(&k), HeaderValue::from_str(&v)) {
-            (Ok(name), Ok(val)) => {
-                header_map.insert(name, val);
-            }
-            _ => tracing::warn!(header = %k, "tbtop-admin dropped an invalid response header"),
-        }
-    }
-    match res.body {
-        AdminBody::Json(val) => match serde_json::to_vec(&val) {
-            Ok(body) => Response::new((status, header_map, body)),
-            Err(err) => into_laravel_response(AdminResponse::from_error(AdminError::internal(err))),
-        },
-        AdminBody::Text(text) => Response::new((status, header_map, text)),
-        AdminBody::Bytes(bytes) => Response::new((status, header_map, bytes)),
-        AdminBody::Empty => Response::new((status, header_map, Vec::<u8>::new())),
     }
 }
 

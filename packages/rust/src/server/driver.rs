@@ -169,6 +169,12 @@ pub trait QueryDriver: Send + Sync {
     fn key_name(&self) -> &str {
         "id"
     }
+
+    /// The record key of `source` (row ids, selections, exports by id); defaults to
+    /// [`key_name`](Self::key_name). Override it for a backend whose sources use different keys.
+    fn key_name_for(&self, _source: &str) -> &str {
+        self.key_name()
+    }
 }
 
 /// Loads every row matching `query` and aggregates in memory. Only for small sources

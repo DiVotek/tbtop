@@ -1,15 +1,33 @@
+//! The panel's HTTP surface on Laravel for Rust: [`TabletopAdmin`], its routes and
+//! endpoints, and the backends they read (drivers, disks, media, notifications).
+
+mod actions;
 pub mod admin;
+mod chrome;
+pub(crate) mod context;
 pub mod driver;
 pub mod export;
+mod fields;
+mod forms;
+mod inertia;
 pub mod media;
+mod notifications;
+mod pages;
 pub mod panel;
+mod query;
+mod respond;
+pub(crate) mod routes;
+mod session;
 pub mod signing;
+mod tables;
+mod uploads;
 
-pub use admin::{AdminBody, AdminRequest, AdminResponse, Flash, TabletopAdmin, UploadedPart};
+pub use admin::{LOCALE_SESSION_KEY, TabletopAdmin};
 pub use driver::{
     Aggregate, Clause, InMemoryDriver, QueryDriver, QueryResult, TableQuery, aggregate_in_memory,
     compute_aggregate,
 };
+pub use forms::EFFECTS_FLASH_KEY;
 pub use media::{
     InMemoryMediaLibrary, MediaFolder, MediaItem, MediaLibrary, MediaListQuery, MediaListResult,
 };

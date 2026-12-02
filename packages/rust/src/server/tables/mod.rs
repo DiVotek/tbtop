@@ -1,0 +1,141 @@
+//! Table endpoints: `GET …/tables/{tbtopTable}` (`{data: TablePage}`), inline cells,
+//! reorder and export.
+
+pub(crate) mod cells;
+pub(crate) mod export;
+pub(crate) mod params;
+
+use laravel::http::{IntoResponse, Json, Response};
+use laravel::routing::Params;
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+use crate::dsl::TableBuilder;
+use crate::error::AdminError;
+
+use super::context::ResolvedPage;
+use super::driver::{Aggregate, Clause, QueryDriver, TableQuery};
+use super::query::QueryParams;
+use params::TableParams;
+
+#[derive(Deserialize)]
+pub(crate) struct TableRoute {
+    #[serde(rename = "tbtopTable")]
+    pub table: String,
+}
+
+pub(crate) fn find_table(page: &ResolvedPage, name: &str) -> Result<TableBuilder, AdminError> {
+    page.registry
+        .table(name)
+        .cloned()
+        .ok_or_else(|| AdminError::not_found("Table not found."))
+}
+
+/// The table's data source: `table_source`, else its name.
+pub(crate) fn source(table: &TableBuilder) -> &str {
+    table.table_source.as_deref().unwrap_or(&table.name)
+}
+
+/// `GET …/tables/{tbtopTable}` — `{data: {data, total, page, perPage, tabCounts?, summaries?}}`.
+pub(crate) async fn index(
+    Params(route): Params<TableRoute>,
+    QueryParams(params): QueryParams<TableParams>,
+    page: ResolvedPage,
+) -> Result<Response, AdminError> {
+    let table = find_table(&page, &route.table)?;
+    let tq = params.to_query(&table)?;
+    let driver = page.admin().query_driver()?;
+    let source = source(&table);
+    let res = driver.query(source, &tq).await?;
+
+    let mut rows = res.rows;
+    for row in &mut rows {
+        if let Some(ref url_fn) = table.record_url_fn {
+            row.insert("_recordUrl".into(), url_fn(row));
+        }
+        for col in &table.columns {
+            if let Some(ref link_fn) = col.link_fn {
+                row.insert(format!("_link_{}", col.name), link_fn(row));
+            }
+        }
+    }
+    let summaries = summaries(driver, &table, &tq, &rows).await;
+    let tab_counts = tab_counts(driver, &table).await?;
+
+    let mut payload = Map::new();
+    payload.insert("data".into(), json!(rows));
+    payload.insert("total".into(), json!(res.total));
+    payload.insert("page".into(), json!(tq.page));
+    payload.insert("perPage".into(), json!(tq.per_page));
+    if !tab_counts.is_empty() {
+        payload.insert("tabCounts".into(), Value::Object(tab_counts));
+    }
+    if !summaries.is_empty() {
+        payload.insert("summaries".into(), Value::Object(summaries));
+    }
+    Ok(Json(json!({ "data": payload })).into_response())
+}
+
+/// Each summarized column's values: a custom closure over the page's rows, else the driver's
+/// aggregate over the whole query.
+async fn summaries(
+    driver: &dyn QueryDriver,
+    table: &TableBuilder,
+    tq: &TableQuery,
+    rows: &[Map<String, Value>],
+) -> Map<String, Value> {
+    let mut out = Map::new();
+    for col in table.columns.iter().filter(|c| !c.summaries.is_empty()) {
+        let mut values = Vec::new();
+        for sum in &col.summaries {
+            values.push(match sum.custom_fn {
+                Some(ref custom) => custom(rows),
+                None => {
+                    summary_value(driver, source(table), tq, sum.kind.as_str(), &col.name).await
+                }
+            });
+        }
+        out.insert(col.name.clone(), Value::Array(values));
+    }
+    out
+}
+
+async fn tab_counts(
+    driver: &dyn QueryDriver,
+    table: &TableBuilder,
+) -> Result<Map<String, Value>, AdminError> {
+    let mut counts = Map::new();
+    for tab in table.tabs.iter().filter(|t| t.show_count) {
+        let mut tab_q = TableQuery::new();
+        if let Some((ref field, ref value)) = tab.filter_field {
+            tab_q.clauses.push(Clause::Eq {
+                field: field.clone(),
+                value: value.clone(),
+            });
+        }
+        let count = driver.count(source(table), &tab_q).await?;
+        counts.insert(tab.name.clone(), Value::from(count));
+    }
+    Ok(counts)
+}
+
+/// A summary cell: the driver's aggregate, or `null` (logged) when it cannot compute one.
+async fn summary_value(
+    driver: &dyn QueryDriver,
+    source: &str,
+    query: &TableQuery,
+    kind: &str,
+    field: &str,
+) -> Value {
+    let Ok(func) = kind.parse::<Aggregate>() else {
+        tracing::warn!(kind, field, "unknown summary aggregate");
+        return Value::Null;
+    };
+    match driver.aggregate(source, query, func, field).await {
+        Ok(v) => v,
+        Err(err) => {
+            tracing::warn!(%err, source, field, "summary aggregate failed");
+            Value::Null
+        }
+    }
+}

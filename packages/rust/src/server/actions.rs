@@ -1,0 +1,130 @@
+//! `POST {page-path}/actions/{tbtopAction}` (`{effects}`) and
+//! `POST {page-path}/actions/{tbtopAction}/data` (the modal's `query()`, `{data}`).
+
+use laravel::http::{IntoResponse, Json, Response};
+use laravel::routing::Params;
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+use crate::dsl::{ActionBuilder, ActionCtx};
+use crate::error::AdminError;
+
+use super::context::ResolvedPage;
+
+#[derive(Deserialize)]
+pub(crate) struct ActionRoute {
+    #[serde(rename = "tbtopAction")]
+    action: String,
+}
+
+/// What the client posts for an action, either bare or wrapped in `{payload}`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ActionPayload {
+    #[serde(default)]
+    form: Map<String, Value>,
+    #[serde(default)]
+    row: Option<Map<String, Value>>,
+    #[serde(default)]
+    selection: Vec<Value>,
+    #[serde(default)]
+    form_name: Option<String>,
+}
+
+impl ActionPayload {
+    /// Reads `{payload: {...}, formName?}` or the bare payload; a mistyped one is a `400`.
+    fn from_body(mut body: Map<String, Value>) -> Result<Self, AdminError> {
+        let outer_form_name = body
+            .get("formName")
+            .and_then(Value::as_str)
+            .map(String::from);
+        let inner = match body.remove("payload") {
+            Some(Value::Object(payload)) => payload,
+            _ => body,
+        };
+        let mut payload: Self = serde_json::from_value(Value::Object(inner))?;
+        if payload.form_name.is_none() {
+            payload.form_name = outer_form_name;
+        }
+        Ok(payload)
+    }
+}
+
+fn find_action(page: &ResolvedPage, name: &str) -> Result<ActionBuilder, AdminError> {
+    page.registry
+        .action(name)
+        .cloned()
+        .ok_or_else(|| AdminError::not_found("Action not found."))
+}
+
+pub(crate) async fn run(
+    Params(route): Params<ActionRoute>,
+    page: ResolvedPage,
+    Json(body): Json<Map<String, Value>>,
+) -> Result<Response, AdminError> {
+    let action = find_action(&page, &route.action)?;
+    if let Some((ref ability, ref args)) = action.ability
+        && !page.ctx().allows(ability, args)
+    {
+        return Err(AdminError::forbidden("Forbidden."));
+    }
+    let payload = ActionPayload::from_body(body)?;
+    let form = narrow_form(&page, &action, &payload).await?;
+    let Some(handler) = action.handler else {
+        return Ok(Json(json!({ "effects": [] })).into_response());
+    };
+    let effects = handler(ActionCtx {
+        form,
+        row: payload.row,
+        selection: payload.selection,
+        user: page.ctx().user.clone(),
+    })
+    .await?;
+    Ok(Json(json!({ "effects": effects.to_value() })).into_response())
+}
+
+/// The form payload narrowed to the named form's declared keys: validated, or as-is
+/// (normalized) for an action marked `without_validation()`.
+async fn narrow_form(
+    page: &ResolvedPage,
+    action: &ActionBuilder,
+    payload: &ActionPayload,
+) -> Result<Map<String, Value>, AdminError> {
+    let Some(form) = payload
+        .form_name
+        .as_deref()
+        .and_then(|name| page.registry.form(name))
+    else {
+        return Ok(payload.form.clone());
+    };
+    let rules = form.field_rule_entries();
+    let validator = page.admin().validator();
+    if action.skip_validation {
+        return Ok(validator.declared_only(&payload.form, &rules));
+    }
+    Ok(validator.validate(&payload.form, &rules).await?)
+}
+
+pub(crate) async fn data(
+    Params(route): Params<ActionRoute>,
+    page: ResolvedPage,
+    Json(body): Json<Map<String, Value>>,
+) -> Result<Response, AdminError> {
+    let action = page
+        .registry
+        .action(&route.action)
+        .cloned()
+        .ok_or_else(|| AdminError::not_found("Modal action not found."))?;
+    let Some(query) = action.modal_query else {
+        return Ok(Json(json!({ "data": {} })).into_response());
+    };
+    let payload = ActionPayload::from_body(body)?;
+    let data = query(ActionCtx {
+        form: payload.form,
+        row: payload.row,
+        selection: payload.selection,
+        user: page.ctx().user.clone(),
+    })
+    .await?;
+    Ok(Json(json!({ "data": data })).into_response())
+}

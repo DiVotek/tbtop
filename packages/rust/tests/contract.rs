@@ -6,7 +6,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tbtop_admin::dsl::FIELD_KINDS;
 use tbtop_admin::prelude::*;
-use tbtop_admin::server::{UploadedPart, UrlSigner};
+use tbtop_admin::server::UrlSigner;
+
+mod support;
+use laravel::crypt::{Cipher, Encrypter};
+use laravel::http::client::Attachment;
+use laravel::testing::MakesHttpRequests;
+use support::{InertiaVisit, User};
 
 fn contracts_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -278,72 +284,57 @@ fn make_admin() -> (TabletopAdmin, Arc<InMemoryDriver>) {
 #[tokio::test]
 async fn end_to_end_admin_contract_endpoints() {
     let (admin, driver) = make_admin();
-    let admin_user = AuthUser::new("1", "Admin", "admin@example.com");
-    let viewer_user = AuthUser::new("2", "Viewer", "viewer@example.com");
+    let app = support::app([admin]);
+    let admin_user = User::new(1, "Admin", "admin@example.com");
+    let viewer_user = User::new(2, "Viewer", "viewer@example.com");
 
     // 1. Guest redirects to login when require_auth is enabled
-    let res = admin.handle(AdminRequest::get("/admin/posts")).await;
-    assert_eq!(res.status, 302);
-    assert_eq!(
-        res.headers.get("location").map(String::as_str),
-        Some("/login")
-    );
+    app.get("/admin/posts")
+        .await
+        .assert_status(302)
+        .assert_header("location", "/login");
 
     // 2. Inertia GET returns valid StructureNode page object
-    let res = admin
-        .handle(
-            AdminRequest::get("/admin/posts")
-                .with_header("X-Inertia", "true")
-                .with_user(admin_user.clone()),
-        )
+    let res = app
+        .get("/admin/posts")
+        .inertia()
+        .acting_as(&admin_user)
         .await;
-    assert_eq!(res.status, 200);
-    assert_eq!(
-        res.headers.get("x-inertia").map(String::as_str),
-        Some("true")
-    );
-    let payload = res.as_json().unwrap();
+    res.assert_ok().assert_header("x-inertia", "true");
+    let payload = res.json();
     assert_eq!(payload["component"], "admin/page");
     let validator = load_validator();
     assert!(validator.is_valid(&payload["props"]["structure"]));
 
     // 3. Form validation enforces Rust-typed per-field rules + wildcard repeater rules (422)
-    let bad_form = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/posts/form/postForm",
-                json!({
-                    "title": "Hi",
-                    "slug": "INVALID SLUG!",
-                    "sections": [{ "heading": "" }]
-                }),
-            )
-            .with_user(admin_user.clone()),
-        )
+    let bad_form = app
+        .post("/admin/posts/forms/postForm")
+        .acting_as(&admin_user)
+        .json(json!({
+            "title": "Hi",
+            "slug": "INVALID SLUG!",
+            "sections": [{ "heading": "" }]
+        }))
         .await;
-    assert_eq!(bad_form.status, 422);
-    let errs = &bad_form.as_json().unwrap()["errors"];
+    bad_form.assert_status(422);
+    let errs = &bad_form.json()["errors"];
     assert!(errs.get("title").is_some());
     assert!(errs.get("slug").is_some());
     assert!(errs.get("sections.0.heading").is_some());
 
     // 4. Valid form submission runs handler and returns effects
-    let ok_form = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/posts/form/postForm",
-                json!({
-                    "title": "  Valid Title  ",
-                    "slug": "valid-title",
-                    "sections": [{ "heading": "Intro" }],
-                    "is_admin": true
-                }),
-            )
-            .with_user(admin_user.clone()),
-        )
+    let ok_form = app
+        .post("/admin/posts/forms/postForm")
+        .acting_as(&admin_user)
+        .json(json!({
+            "title": "  Valid Title  ",
+            "slug": "valid-title",
+            "sections": [{ "heading": "Intro" }],
+            "is_admin": true
+        }))
         .await;
-    assert_eq!(ok_form.status, 200);
-    assert_eq!(ok_form.as_json().unwrap()["effects"][0]["kind"], "notify");
+    ok_form.assert_ok();
+    assert_eq!(ok_form.json()["effects"][0]["kind"], "notify");
     assert_eq!(driver.all_rows("posts").len(), 4);
     // The handler sees the validated data: trimmed, undeclared keys dropped.
     let saved = driver.all_rows("posts").pop().unwrap();
@@ -351,251 +342,172 @@ async fn end_to_end_admin_contract_endpoints() {
     assert!(!saved.contains_key("is_admin"));
 
     // 5. Table query: default sort, filter, tab, summaries, tabCounts
-    let tbl = admin
-        .handle(
-            AdminRequest::get("/admin/posts/table/posts")
-                .with_query("tab", "published")
-                .with_user(admin_user.clone()),
-        )
+    let tbl = app
+        .get("/admin/posts/tables/posts?tab=published")
+        .acting_as(&admin_user)
         .await;
-    assert_eq!(tbl.status, 200);
-    let tbl_json = tbl.as_json().unwrap();
+    tbl.assert_ok();
+    let tbl_json = &tbl.json()["data"];
     assert_eq!(tbl_json["total"], 2);
-    assert_eq!(tbl_json["rows"][0]["title"], "Alpha post");
-    assert_eq!(tbl_json["summaries"]["views"][0]["value"], 450);
+    assert_eq!(tbl_json["data"][0]["title"], "Alpha post");
+    assert_eq!(tbl_json["summaries"]["views"][0], 450);
     assert_eq!(tbl_json["tabCounts"]["published"], 2);
 
     // 6. Inline edit validates column rules (422 on bad option, 200 on valid)
-    let bad_inline = admin
-        .handle(
-            AdminRequest::patch(
-                "/admin/posts/table/posts/inline",
-                json!({ "id": 2, "column": "status", "value": "bogus" }),
-            )
-            .with_user(admin_user.clone()),
-        )
+    app.post("/admin/posts/cells/posts/status")
+        .acting_as(&admin_user)
+        .json(json!({ "id": 2, "value": "bogus" }))
+        .await
+        .assert_status(422);
+    let ok_inline = app
+        .post("/admin/posts/cells/posts/status")
+        .acting_as(&admin_user)
+        .json(json!({ "id": 2, "value": "published" }))
         .await;
-    assert_eq!(bad_inline.status, 422);
-
-    let ok_inline = admin
-        .handle(
-            AdminRequest::patch(
-                "/admin/posts/table/posts/inline",
-                json!({ "id": 2, "column": "status", "value": "published" }),
-            )
-            .with_user(admin_user.clone()),
-        )
-        .await;
-    assert_eq!(ok_inline.status, 200);
-    assert!(ok_inline.as_json().unwrap()["effects"].is_array());
+    ok_inline.assert_ok();
+    assert!(ok_inline.json()["effects"].is_array());
 
     // 7. Reorder + CSV export
-    let reorder = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/posts/table/posts/reorder",
-                json!({ "ids": [3, 2, 1] }),
-            )
-            .with_user(admin_user.clone()),
-        )
-        .await;
-    assert_eq!(reorder.status, 200);
+    app.post("/admin/posts/tables/posts/reorder")
+        .acting_as(&admin_user)
+        .json(json!({ "ids": [3, 2, 1] }))
+        .await
+        .assert_ok();
 
-    let csv_res = admin
-        .handle(
-            AdminRequest::get("/admin/posts/tables/posts/export/export")
-                .with_user(admin_user.clone()),
-        )
+    let csv_res = app
+        .get("/admin/posts/tables/posts/export/export")
+        .acting_as(&admin_user)
         .await;
-    assert_eq!(csv_res.status, 200);
-    assert_eq!(
-        csv_res
-            .headers
-            .get("content-disposition")
-            .map(String::as_str),
-        Some("attachment; filename=\"posts.csv\"")
-    );
-    assert!(
-        csv_res
-            .as_bytes()
-            .unwrap()
-            .starts_with("\u{FEFF}Title,Status,Views\r\n".as_bytes())
-    );
-    let unknown_export = admin
-        .handle(
-            AdminRequest::get("/admin/posts/tables/posts/export/delete")
-                .with_user(admin_user.clone()),
-        )
-        .await;
-    assert_eq!(unknown_export.status, 404);
+    csv_res
+        .assert_ok()
+        .assert_header("content-disposition", "attachment; filename=\"posts.csv\"");
+    assert!(csv_res.text().starts_with("\u{FEFF}Title,Status,Views\r\n"));
+    app.get("/admin/posts/tables/posts/export/delete")
+        .acting_as(&admin_user)
+        .await
+        .assert_status(404);
 
     // 8. Action authorization (403 for viewer, 200 for admin) & modal query
-    let forbidden = admin
-        .handle(
-            AdminRequest::post("/admin/posts/action/delete", json!({ "row": { "id": 99 } }))
-                .with_user(viewer_user),
-        )
+    app.post("/admin/posts/actions/delete")
+        .acting_as(&viewer_user)
+        .json(json!({ "row": { "id": 99 } }))
+        .await
+        .assert_status(403);
+    app.post("/admin/posts/actions/delete")
+        .acting_as(&admin_user)
+        .json(json!({ "row": { "id": 99 } }))
+        .await
+        .assert_ok();
+    let modal_q = app
+        .post("/admin/posts/actions/inspect/data")
+        .acting_as(&admin_user)
+        .json(json!({ "row": { "id": 1 } }))
         .await;
-    assert_eq!(forbidden.status, 403);
-
-    let allowed = admin
-        .handle(
-            AdminRequest::post("/admin/posts/action/delete", json!({ "row": { "id": 99 } }))
-                .with_user(admin_user.clone()),
-        )
-        .await;
-    assert_eq!(allowed.status, 200);
-
-    let modal_q = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/posts/modal/inspect/query",
-                json!({ "row": { "id": 1 } }),
-            )
-            .with_user(admin_user.clone()),
-        )
-        .await;
-    assert_eq!(modal_q.status, 200);
-    assert_eq!(modal_q.as_json().unwrap()["data"]["row"]["id"], 1);
+    modal_q.assert_ok();
+    assert_eq!(modal_q.json()["data"]["row"]["id"], 1);
 
     // 9. Async select options, creatable mini-form, disabled ranges, live region, stat, chart, upload
-    let opts = admin
-        .handle(
-            AdminRequest::get("/admin/posts/field/category/options")
-                .with_query("search", "ru")
-                .with_user(admin_user.clone()),
+    let opts = app
+        .post("/admin/posts/select-options/category")
+        .acting_as(&admin_user)
+        .json(json!({ "search": "ru" }))
+        .await;
+    assert_eq!(opts.json()["options"].as_array().unwrap().len(), 1);
+
+    let created = app
+        .post("/admin/posts/select-create/category")
+        .acting_as(&admin_user)
+        .json(json!({ "name": "Go" }))
+        .await;
+    created.assert_ok();
+    assert_eq!(created.json()["value"], "Go");
+
+    let ranges = app
+        .post("/admin/posts/daterange-ranges/window")
+        .acting_as(&admin_user)
+        .json(json!({ "deps": { "title": "VIP" } }))
+        .await;
+    assert_eq!(ranges.json()["ranges"][0]["from"], "2026-12-01");
+
+    let live = app
+        .post("/admin/posts/live-region/preview")
+        .acting_as(&admin_user)
+        .json(json!({ "deps": { "title": "Rust" } }))
+        .await;
+    assert_eq!(live.json()["nodes"][0]["options"]["content"], "Live: Rust");
+
+    let stat = app
+        .get("/admin/posts/data/Count?mult=3")
+        .acting_as(&admin_user)
+        .await;
+    assert_eq!(stat.json()["data"], 30);
+
+    let chart = app
+        .get("/admin/posts/data/traffic")
+        .acting_as(&admin_user)
+        .await;
+    assert_eq!(chart.json()["data"][0]["hits"], 5);
+
+    let upload = app
+        .post("/admin/posts/uploads/avatar")
+        .acting_as(&admin_user)
+        .header("accept", "application/json")
+        .attach(
+            "file",
+            Attachment::from_data(b"hello".to_vec(), "../../logo.txt"),
         )
         .await;
-    assert_eq!(
-        opts.as_json().unwrap()["options"].as_array().unwrap().len(),
-        1
-    );
-
-    let created = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/posts/field/category/create",
-                json!({ "name": "Go" }),
-            )
-            .with_user(admin_user.clone()),
-        )
-        .await;
-    assert_eq!(created.status, 200);
-    assert_eq!(created.as_json().unwrap()["value"], "Go");
-
-    let ranges = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/posts/field/window/disabled-ranges",
-                json!({ "title": "VIP" }),
-            )
-            .with_user(admin_user.clone()),
-        )
-        .await;
-    assert_eq!(ranges.as_json().unwrap()["ranges"][0]["from"], "2026-12-01");
-
-    let live = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/posts/live-region/preview",
-                json!({ "title": "Rust" }),
-            )
-            .with_user(admin_user.clone()),
-        )
-        .await;
-    assert_eq!(
-        live.as_json().unwrap()["nodes"][0]["options"]["content"],
-        "Live: Rust"
-    );
-
-    let stat = admin
-        .handle(
-            AdminRequest::get("/admin/posts/stat/Count")
-                .with_query("mult", "3")
-                .with_user(admin_user.clone()),
-        )
-        .await;
-    assert_eq!(stat.as_json().unwrap()["value"], 30);
-
-    let chart = admin
-        .handle(AdminRequest::get("/admin/posts/chart/traffic").with_user(admin_user.clone()))
-        .await;
-    assert_eq!(chart.as_json().unwrap()["data"][0]["hits"], 5);
-
-    let upload = admin
-        .handle(
-            AdminRequest::post_file(
-                "/admin/posts/uploads/avatar",
-                UploadedPart {
-                    filename: "../../logo.txt".into(),
-                    content_type: "text/plain".into(),
-                    bytes: b"hello".to_vec(),
-                },
-                json!({}),
-            )
-            .with_user(admin_user.clone()),
-        )
-        .await;
-    assert_eq!(upload.status, 200);
-    let stored = &upload.as_json().unwrap()["data"];
+    upload.assert_ok();
+    let stored = &upload.json()["data"];
     let stored_path = stored["path"].as_str().unwrap();
     assert!(stored_path.starts_with("avatars/") && stored_path.ends_with(".txt"));
     assert!(!stored_path.contains(".."));
     assert_eq!(stored["url"], format!("/storage/{stored_path}"));
 
     // 10. Panel endpoints: notifications & locale
-    let notifs = admin
-        .handle(AdminRequest::get("/admin/api/notifications").with_user(admin_user.clone()))
+    let notifs = app
+        .get("/admin/api/notifications")
+        .acting_as(&admin_user)
         .await;
-    let notifs_json = notifs.as_json().unwrap();
+    let notifs_json = notifs.json();
     assert_eq!(notifs_json["unreadCount"], 1);
     let keys: Vec<&String> = notifs_json.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["data", "unreadCount"]);
 
-    let mark = admin
-        .handle(
-            AdminRequest::post("/admin/api/notifications/n1/read", json!({}))
-                .with_user(admin_user.clone()),
-        )
+    app.post("/admin/api/notifications/n1/read")
+        .acting_as(&admin_user)
+        .await
+        .assert_status(204);
+    let notifs_after = app
+        .get("/admin/api/notifications")
+        .acting_as(&admin_user)
         .await;
-    assert_eq!(mark.status, 204);
+    assert_eq!(notifs_after.json()["unreadCount"], 0);
 
-    let notifs_after = admin
-        .handle(AdminRequest::get("/admin/api/notifications").with_user(admin_user.clone()))
-        .await;
-    assert_eq!(notifs_after.as_json().unwrap()["unreadCount"], 0);
+    app.get("/admin/api/notifications")
+        .header("accept", "application/json")
+        .await
+        .assert_status(401);
 
-    let guest_notifs = admin
-        .handle(
-            AdminRequest::get("/admin/api/notifications").with_header("Accept", "application/json"),
-        )
+    let locale_ok = app
+        .post("/admin/locale")
+        .acting_as(&admin_user)
+        .header("referer", "/admin/posts")
+        .json(json!({ "locale": "uk" }))
         .await;
-    assert_eq!(guest_notifs.status, 401);
-
-    let locale_ok = admin
-        .handle(
-            AdminRequest::post("/admin/locale", json!({ "locale": "uk" }))
-                .with_header("Referer", "/admin/posts")
-                .with_user(admin_user.clone()),
-        )
-        .await;
-    assert_eq!(locale_ok.status, 302);
-    assert_eq!(locale_ok.locale.as_deref(), Some("uk"));
-    assert_eq!(
-        locale_ok.headers.get("location").map(String::as_str),
-        Some("/admin/posts")
-    );
+    locale_ok
+        .assert_status(302)
+        .assert_header("location", "/admin/posts")
+        .assert_session_has("tbtop.locale", "uk");
 
     // Unknown URL under the prefix renders the panel's `admin/error` page (404).
-    let missing = admin
-        .handle(
-            AdminRequest::get("/admin/nope")
-                .with_header("X-Inertia", "true")
-                .with_user(admin_user.clone()),
-        )
+    let missing = app
+        .get("/admin/nope")
+        .inertia()
+        .acting_as(&admin_user)
         .await;
-    assert_eq!(missing.status, 404);
-    let missing_json = missing.as_json().unwrap();
+    missing.assert_status(404);
+    let missing_json = missing.json();
     assert_eq!(missing_json["component"], "admin/error");
     assert_eq!(missing_json["props"]["status"], 404);
     assert_eq!(missing_json["props"]["tbtop"]["panel"], "admin");
@@ -716,12 +628,12 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
             .on_update_password(|_| Effects::new().notify("Password updated")),
     );
 
+    let app = support::app([admin]);
+
     // Guest can reach public LoginPage even with require_auth enabled; layout == "auth"
-    let login_res = admin
-        .handle(AdminRequest::get("/admin/login").with_header("X-Inertia", "true"))
-        .await;
-    assert_eq!(login_res.status, 200);
-    let login_json = login_res.as_json().unwrap();
+    let login_res = app.get("/admin/login").inertia().await;
+    login_res.assert_ok();
+    let login_json = login_res.json();
     assert_eq!(login_json["props"]["layout"], "auth");
     assert!(schema.validate(&login_json["props"]["structure"]).is_ok());
     assert_eq!(
@@ -734,102 +646,83 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
     );
 
     // Login form validation fails on invalid email
-    let bad_login = admin
-        .handle(AdminRequest::post(
-            "/admin/login/forms/login",
-            json!({ "email": "not-an-email", "password": "secret" }),
-        ))
-        .await;
-    assert_eq!(bad_login.status, 422);
+    app.post("/admin/login/forms/login")
+        .json(json!({ "email": "not-an-email", "password": "secret" }))
+        .await
+        .assert_status(422);
 
     // Profile page requires auth & uses admin layout
-    let admin_user = AuthUser::new("1", "Admin", "admin@example.com");
-    let profile_res = admin
-        .handle(
-            AdminRequest::get("/admin/profile")
-                .with_header("X-Inertia", "true")
-                .with_user(admin_user.clone()),
-        )
+    let admin_user = User::new(1, "Admin", "admin@example.com");
+    let profile_res = app
+        .get("/admin/profile")
+        .inertia()
+        .acting_as(&admin_user)
         .await;
-    assert_eq!(profile_res.status, 200);
-    assert_eq!(profile_res.as_json().unwrap()["props"]["layout"], "admin");
+    profile_res.assert_ok();
+    assert_eq!(profile_res.json()["props"]["layout"], "admin");
     assert!(
         schema
-            .validate(&profile_res.as_json().unwrap()["props"]["structure"])
+            .validate(&profile_res.json()["props"]["structure"])
             .is_ok()
     );
 
     // 4. XLSX export returns valid OOXML ZIP
-    let xlsx_res = admin
-        .handle(
-            AdminRequest::get("/admin/posts/tables/posts/export/export")
-                .with_query("format", "xlsx")
-                .with_user(admin_user.clone()),
-        )
+    let xlsx_res = app
+        .get("/admin/posts/tables/posts/export/export?format=xlsx")
+        .acting_as(&admin_user)
         .await;
-    assert_eq!(xlsx_res.status, 200);
-    assert_eq!(
-        xlsx_res.headers.get("content-type").map(String::as_str),
-        Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    xlsx_res.assert_ok().assert_header(
+        "content-type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     );
-    let bytes = xlsx_res.as_bytes().expect("xlsx bytes");
+    let body = xlsx_res.text();
     assert!(
-        bytes.starts_with(b"PK\x03\x04"),
+        body.starts_with("PK\u{3}\u{4}"),
         "must be a valid ZIP header"
     );
-    let as_lossy = String::from_utf8_lossy(bytes);
-    assert!(as_lossy.contains("xl/worksheets/sheet1.xml"));
+    assert!(body.contains("xl/worksheets/sheet1.xml"));
 
     // 5. MediaLibrary CRUD endpoints
-    let folder_res = admin
-        .handle(
-            AdminRequest::post("/admin/api/media/folders", json!({ "name": "Banners" }))
-                .with_user(admin_user.clone()),
-        )
+    let folder_res = app
+        .post("/admin/api/media/folders")
+        .acting_as(&admin_user)
+        .json(json!({ "name": "Banners" }))
         .await;
-    assert_eq!(folder_res.status, 201);
-    let folder_id = folder_res.as_json().unwrap()["id"].as_i64().unwrap();
+    folder_res.assert_status(201);
+    let folder_id = folder_res.json()["id"].as_i64().unwrap();
 
-    let upload_res = admin
-        .handle(
-            AdminRequest::post_file(
-                "/admin/api/media/upload",
-                UploadedPart {
-                    filename: "hero.png".into(),
-                    content_type: "image/png".into(),
-                    bytes: vec![0; 4096],
-                },
-                json!({ "folderId": folder_id.to_string() }),
-            )
-            .with_user(admin_user.clone()),
-        )
+    let upload_res = app
+        .post("/admin/api/media/upload")
+        .acting_as(&admin_user)
+        .header("accept", "application/json")
+        .attach("file", Attachment::from_data(vec![0u8; 4096], "hero.png"))
+        .form([("folderId", folder_id.to_string())])
         .await;
-    assert_eq!(upload_res.status, 201);
-    let media_id = upload_res.as_json().unwrap()["id"].as_i64().unwrap();
+    upload_res.assert_status(201);
+    let media_id = upload_res.json()["id"].as_i64().unwrap();
 
-    let list_res = admin
-        .handle(
-            AdminRequest::get("/admin/api/media")
-                .with_query("folder", folder_id.to_string())
-                .with_user(admin_user.clone()),
-        )
+    let list_res = app
+        .get(format!("/admin/api/media?folder={folder_id}"))
+        .acting_as(&admin_user)
         .await;
-    assert_eq!(list_res.status, 200);
-    assert_eq!(list_res.as_json().unwrap()["total"], 1);
-    assert_eq!(list_res.as_json().unwrap()["data"][0]["name"], "hero.png");
+    list_res.assert_ok();
+    assert_eq!(list_res.json()["total"], 1);
+    assert_eq!(list_res.json()["data"][0]["name"], "hero.png");
 
-    let patch_res = admin
-        .handle(
-            AdminRequest::patch(
-                format!("/admin/api/media/{media_id}"),
-                json!({ "alt": "Hero banner", "tags": ["home"] }),
-            )
-            .with_user(admin_user.clone()),
-        )
+    let patch_res = app
+        .patch(format!("/admin/api/media/{media_id}"))
+        .acting_as(&admin_user)
+        .json(json!({ "alt": "Hero banner", "tags": ["home"] }))
         .await;
-    assert_eq!(patch_res.status, 200);
-    assert_eq!(patch_res.as_json().unwrap()["alt"], "Hero banner");
+    patch_res.assert_ok();
+    assert_eq!(patch_res.json()["alt"], "Hero banner");
 
+    // A malformed list parameter is a 400, not a silently ignored filter.
+    app.get("/admin/api/media?perPage=lots")
+        .acting_as(&admin_user)
+        .header("accept", "application/json")
+        .await
+        .assert_status(400);
     // 6. Multi-panel registry longest-prefix dispatch
     let app_panel = TabletopAdmin::new(PanelConfig::new("app", "/app"));
     let billing_panel = TabletopAdmin::new(PanelConfig::new("billing", "/app/billing"));
@@ -849,15 +742,17 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
 }
 
 #[tokio::test]
-#[should_panic(expected = "Chrome trees are page-independent")]
 async fn chrome_rejects_server_actions() {
     let admin = TabletopAdmin::new(PanelConfig::new("admin", "/admin").chrome(BadChrome))
         .page(LoginPage::new());
-    let _ = admin
-        .handle(AdminRequest::get("/admin/login").with_header("X-Inertia", "true"))
-        .await;
+    let app = support::app([admin]);
+    // Chrome trees are page-independent: a server action there is a 500 (logged), never rendered.
+    app.get("/admin/login")
+        .inertia()
+        .header("accept", "application/json")
+        .await
+        .assert_status(500);
 }
-
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 struct TypedPostPayload {
     title: String,
@@ -954,6 +849,7 @@ impl Page for ErgonomicsAndAuditPage {
                 Column::new("title")
                     .label("Title")
                     .export(Some("Title"), true)
+                    .individually_searchable()
                     .text_input()
                     .on_save(|_, _| Some(Effects::new().refresh_table("posts"))),
                 Column::new("status").label("Status"),
@@ -1034,18 +930,20 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
     })
     .page(ResetPasswordPage::new(|_| Effects::new().notify("Reset")));
 
-    let viewer = AuthUser::new("2", "Viewer", "viewer@example.com");
+    let key = Encrypter::generate_key(Cipher::Aes256Cbc);
+    let signer = UrlSigner::new([Encrypter::new(&key, Cipher::Aes256Cbc)
+        .unwrap()
+        .key()
+        .to_vec()])
+    .unwrap();
+    let app = support::app_with_key([admin], Some(&key));
+    let viewer = User::new(2, "Viewer", "viewer@example.com");
 
     // 1. Page renders cleanly, passes structure.schema.json (P1 #1 export on:true omitted, P1 #2 validate:false, P1 #3 stringified initialDeps, P1 #6 unauthorized table row_action filtered out!)
-    let page_res = admin
-        .handle(
-            AdminRequest::get("/admin/audit")
-                .with_header("X-Inertia", "true")
-                .with_user(viewer.clone()),
-        )
-        .await;
-    assert_eq!(page_res.status, 200);
-    let structure = &page_res.as_json().unwrap()["props"]["structure"];
+    let page_res = app.get("/admin/audit").inertia().acting_as(&viewer).await;
+    page_res.assert_ok();
+    let page_json = page_res.json();
+    let structure = &page_json["props"]["structure"];
     let errs: Vec<String> = schema
         .iter_errors(structure)
         .map(|e| format!("{} -> {}", e.instance_path, e))
@@ -1062,291 +960,193 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
         "P1 #2: without_validation() must emit validate:false"
     );
 
-    // 2. Auto-registration + nested form validation works (P1 #5 Inertia 303 + flashed errors & effects)
-    let bad_nested = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/audit/forms/nestedForm",
-                json!({ "title": "  ab  " }),
-            )
-            .with_header("X-Inertia", "true")
-            .with_header("Referer", "/admin/audit")
-            .with_user(viewer.clone()),
-        )
+    // 2. Auto-registration + nested form validation works (P1 #5 Inertia 303 + errors bag & flashed effects)
+    let bad_nested = app
+        .post("/admin/audit/forms/nestedForm")
+        .inertia()
+        .header("referer", "/admin/audit")
+        .acting_as(&viewer)
+        .json(json!({ "title": "  ab  " }))
         .await;
-    assert_eq!(bad_nested.status, 303);
-    assert!(
-        bad_nested
-            .flash
-            .as_ref()
-            .unwrap()
-            .errors
-            .contains_key("title")
-    );
-
-    let ok_nested = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/audit/forms/nestedForm",
-                json!({ "title": "  Valid Title  " }),
-            )
-            .with_header("X-Inertia", "true")
-            .with_user(viewer.clone()),
-        )
+    bad_nested
+        .assert_status(303)
+        .assert_header("location", "/admin/audit");
+    let with_errors = app
+        .get("/admin/audit")
+        .inertia()
+        .acting_as(&viewer)
+        .with_cookies_from(&bad_nested)
         .await;
-    assert_eq!(ok_nested.status, 303);
-    let flashed: Flash = ok_nested.flash.clone().unwrap();
-    assert!(!ok_nested.headers.contains_key("set-cookie"));
+    assert!(with_errors.json()["props"]["errors"]["title"].is_string());
 
-    // Next Inertia load receives the flashed notify effect (the provider keeps it in the
+    let ok_nested = app
+        .post("/admin/audit/forms/nestedForm")
+        .inertia()
+        .acting_as(&viewer)
+        .json(json!({ "title": "  Valid Title  " }))
+        .await;
+    ok_nested
+        .assert_status(303)
+        .assert_header("location", "/admin/audit");
+    assert!(ok_nested.cookie("tbtop_flash").is_none());
+
+    // Next Inertia load receives the flashed notify effect (Inertia's flash, kept in the
     // framework session between the two requests).
-    let next_load = admin
-        .handle(
-            AdminRequest::get("/admin/audit")
-                .with_header("X-Inertia", "true")
-                .with_flash(flashed)
-                .with_user(viewer.clone()),
-        )
+    let next_load = app
+        .get("/admin/audit")
+        .inertia()
+        .acting_as(&viewer)
+        .with_cookies_from(&ok_nested)
         .await;
     assert_eq!(
-        next_load.as_json().unwrap()["props"]["flash"]["effects"][0]["kind"],
+        next_load.json()["flash"]["tbtop.effects"][0]["kind"],
         "notify"
     );
 
     // 3. P0 #1: `{ payload: ... }` unwrap on actions & inline cell edits
-    let act_res = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/audit/actions/touchRow",
-                json!({ "payload": { "row": { "id": 99 } } }),
-            )
-            .with_user(viewer.clone()),
-        )
+    let act_res = app
+        .post("/admin/audit/actions/touchRow")
+        .acting_as(&viewer)
+        .json(json!({ "payload": { "row": { "id": 99 } } }))
         .await;
-    assert_eq!(act_res.status, 200);
-    assert_eq!(
-        act_res.as_json().unwrap()["effects"][0]["message"],
-        "Touched 99"
-    );
+    act_res.assert_ok();
+    assert_eq!(act_res.json()["effects"][0]["message"], "Touched 99");
 
-    let cell_res = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/audit/cells/posts/title",
-                json!({ "payload": { "id": 1, "value": "Updated Alpha" } }),
-            )
-            .with_user(viewer.clone()),
-        )
-        .await;
-    assert_eq!(cell_res.status, 200);
+    app.post("/admin/audit/cells/posts/title")
+        .acting_as(&viewer)
+        .json(json!({ "payload": { "id": 1, "value": "Updated Alpha" } }))
+        .await
+        .assert_ok();
 
     // 4. P0 #2: `filters[status]=published` & `colSearch[title]=Gamma`
-    let filtered = admin
-        .handle(
-            AdminRequest::get("/admin/audit/tables/posts")
-                .with_query("filters[status]", "published")
-                .with_query("colSearch[title]", "Gamma")
-                .with_user(viewer.clone()),
-        )
+    let filtered = app
+        .get("/admin/audit/tables/posts?filters%5Bstatus%5D=published&colSearch%5Btitle%5D=Gamma")
+        .acting_as(&viewer)
         .await;
-    assert_eq!(filtered.status, 200);
-    assert_eq!(filtered.as_json().unwrap()["data"]["total"], 1);
-    assert_eq!(
-        filtered.as_json().unwrap()["data"]["data"][0]["title"],
-        "Gamma post"
-    );
+    filtered.assert_ok();
+    assert_eq!(filtered.json()["data"]["total"], 1);
+    assert_eq!(filtered.json()["data"]["data"][0]["title"], "Gamma post");
 
     // 5. P0 #3 & P0 #6: Async select POST body + onLoad hydration + table filter options
-    let sel_search = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/audit/select-options/author",
-                json!({ "search": "ali", "deps": {} }),
-            )
-            .with_user(viewer.clone()),
-        )
+    let sel_search = app
+        .post("/admin/audit/select-options/author")
+        .acting_as(&viewer)
+        .json(json!({ "search": "ali", "deps": {} }))
         .await;
-    assert_eq!(sel_search.status, 200);
-    assert_eq!(
-        sel_search.as_json().unwrap()["options"][0]["label"],
-        "Alice"
-    );
+    sel_search.assert_ok();
+    assert_eq!(sel_search.json()["options"][0]["label"], "Alice");
 
-    let sel_hydrate = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/audit/select-options/author",
-                json!({ "value": "2", "deps": {} }),
-            )
-            .with_user(viewer.clone()),
-        )
+    let sel_hydrate = app
+        .post("/admin/audit/select-options/author")
+        .acting_as(&viewer)
+        .json(json!({ "value": "2", "deps": {} }))
         .await;
-    assert_eq!(sel_hydrate.status, 200);
-    assert_eq!(sel_hydrate.as_json().unwrap()["option"]["label"], "Bob");
+    sel_hydrate.assert_ok();
+    assert_eq!(sel_hydrate.json()["option"]["label"], "Bob");
 
-    let filter_opts = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/audit/tables/posts/filters/status/options",
-                json!({ "search": "pub" }),
-            )
-            .with_user(viewer.clone()),
-        )
+    let filter_opts = app
+        .post("/admin/audit/tables/posts/filters/status/options")
+        .acting_as(&viewer)
+        .json(json!({ "search": "pub" }))
         .await;
-    assert_eq!(filter_opts.status, 200);
-    assert_eq!(
-        filter_opts.as_json().unwrap()["options"][0]["value"],
-        "published"
-    );
+    filter_opts.assert_ok();
+    assert_eq!(filter_opts.json()["options"][0]["value"], "published");
 
     // 6. P0 #4: private upload: signed, expiring `/uploads/{field}/view` URL
-    let signer = UrlSigner::new([b"app-key".to_vec()]).unwrap();
-    let up_res = admin
-        .handle(
-            AdminRequest::post_file(
-                "/admin/audit/uploads/contract",
-                UploadedPart {
-                    filename: "hello.txt".into(),
-                    content_type: "text/plain".into(),
-                    bytes: b"hi-rust".to_vec(),
-                },
-                json!({}),
-            )
-            .with_signer(signer.clone())
-            .with_user(viewer.clone()),
+    let up_res = app
+        .post("/admin/audit/uploads/contract")
+        .acting_as(&viewer)
+        .header("accept", "application/json")
+        .attach(
+            "file",
+            Attachment::from_data(b"hi-rust".to_vec(), "hello.txt"),
         )
         .await;
-    assert_eq!(up_res.status, 200);
-    let stored_path = up_res.as_json().unwrap()["data"]["path"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let signed_url = up_res.as_json().unwrap()["data"]["url"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    up_res.assert_ok();
+    let stored_path = up_res.json()["data"]["path"].as_str().unwrap().to_string();
+    let signed_url = up_res.json()["data"]["url"].as_str().unwrap().to_string();
     assert!(signed_url.starts_with("/admin/audit/uploads/contract/view?"));
-    let view_request = |url: &str| {
-        let (path, query) = url.split_once('?').unwrap();
-        let mut req = AdminRequest::get(path).with_signer(signer.clone());
-        for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
-            req = req.with_query(k, v);
-        }
-        req.with_user(viewer.clone())
-    };
-    let view_res = admin.handle(view_request(&signed_url)).await;
-    assert_eq!(view_res.status, 200);
-    assert_eq!(view_res.as_bytes().unwrap(), b"hi-rust");
-    assert_eq!(
-        view_res
-            .headers
-            .get("x-content-type-options")
-            .map(String::as_str),
-        Some("nosniff")
-    );
+    let view_res = app.get(&signed_url).acting_as(&viewer).await;
+    view_res
+        .assert_ok()
+        .assert_header("x-content-type-options", "nosniff");
+    assert_eq!(view_res.text(), "hi-rust");
 
     // Unsigned, tampered (other file / other field) and foreign-key URLs are refused.
-    let unsigned = admin
-        .handle(
-            AdminRequest::get("/admin/audit/uploads/contract/view")
-                .with_query("path", stored_path.clone())
-                .with_signer(signer.clone())
-                .with_user(viewer.clone()),
-        )
-        .await;
-    assert_eq!(unsigned.status, 403);
+    let status_of = |url: String| {
+        let req = app
+            .get(&url)
+            .acting_as(&viewer)
+            .header("accept", "application/json");
+        async move { req.await.status().as_u16() }
+    };
+    let unsigned = format!("/admin/audit/uploads/contract/view?path={stored_path}");
+    assert_eq!(status_of(unsigned).await, 403);
     let tampered = signed_url.replace("contracts%2F", "contracts%2Fx");
-    assert_eq!(admin.handle(view_request(&tampered)).await.status, 403);
+    assert_eq!(status_of(tampered).await, 403);
     let escaped = signer.sign_upload_view("/admin/audit/uploads/contract/view", "../etc/passwd");
-    assert_eq!(admin.handle(view_request(&escaped)).await.status, 403);
+    assert_eq!(status_of(escaped).await, 403);
+    let foreign = UrlSigner::new([b"another-app-key".to_vec()])
+        .unwrap()
+        .sign_upload_view("/admin/audit/uploads/contract/view", &stored_path);
+    assert_eq!(status_of(foreign).await, 403);
     let other_field = signed_url.replace("/uploads/contract/", "/uploads/avatar/");
-    assert_eq!(admin.handle(view_request(&other_field)).await.status, 404);
+    assert_eq!(status_of(other_field).await, 404);
 
     // 7. P0 #5: Notifications `{ data, unreadCount }`, `POST /api/notifications/{id}/read`, `DELETE /api/notifications/{id}`
-    let notif_list = admin
-        .handle(AdminRequest::get("/admin/api/notifications").with_user(viewer.clone()))
-        .await;
-    assert_eq!(notif_list.status, 200);
-    assert_eq!(notif_list.as_json().unwrap()["unreadCount"], 1);
-    assert_eq!(notif_list.as_json().unwrap()["data"][0]["id"], "n1");
-    assert!(notif_list.as_json().unwrap()["data"][0]["readAt"].is_null());
+    let notif_list = app.get("/admin/api/notifications").acting_as(&viewer).await;
+    notif_list.assert_ok();
+    assert_eq!(notif_list.json()["unreadCount"], 1);
+    assert_eq!(notif_list.json()["data"][0]["id"], "n1");
+    assert!(notif_list.json()["data"][0]["readAt"].is_null());
 
-    let mark_one = admin
-        .handle(
-            AdminRequest::post("/admin/api/notifications/n1/read", json!({}))
-                .with_user(viewer.clone()),
-        )
-        .await;
-    assert_eq!(mark_one.status, 204);
-
-    let del_one = admin
-        .handle(AdminRequest::delete("/admin/api/notifications/n1").with_user(viewer.clone()))
-        .await;
-    assert_eq!(del_one.status, 204);
-    let notif_after = admin
-        .handle(AdminRequest::get("/admin/api/notifications").with_user(viewer.clone()))
-        .await;
-    assert_eq!(
-        notif_after.as_json().unwrap()["data"]
-            .as_array()
-            .unwrap()
-            .len(),
-        0
-    );
+    app.post("/admin/api/notifications/n1/read")
+        .acting_as(&viewer)
+        .await
+        .assert_status(204);
+    app.delete("/admin/api/notifications/n1")
+        .acting_as(&viewer)
+        .await
+        .assert_status(204);
+    let notif_after = app.get("/admin/api/notifications").acting_as(&viewer).await;
+    assert_eq!(notif_after.json()["data"].as_array().unwrap().len(), 0);
 
     // 8. P0 #7: Media multipart upload + download + replace + import-url validation
-    let m_up = admin
-        .handle(
-            AdminRequest::post_file(
-                "/admin/api/media/upload",
-                UploadedPart {
-                    filename: "pic.png".into(),
-                    content_type: "image/png".into(),
-                    bytes: b"PNGDATA".to_vec(),
-                },
-                json!({}),
-            )
-            .with_user(viewer.clone()),
+    let m_up = app
+        .post("/admin/api/media/upload")
+        .acting_as(&viewer)
+        .header("accept", "application/json")
+        .attach(
+            "file",
+            Attachment::from_data(b"PNGDATA".to_vec(), "pic.png"),
         )
         .await;
-    assert_eq!(m_up.status, 201);
-    let mid = m_up.as_json().unwrap()["id"].as_i64().unwrap();
-    let m_dl = admin
-        .handle(
-            AdminRequest::get(format!("/admin/api/media/{mid}/download")).with_user(viewer.clone()),
-        )
+    m_up.assert_status(201);
+    let mid = m_up.json()["id"].as_i64().unwrap();
+    let m_dl = app
+        .get(format!("/admin/api/media/{mid}/download"))
+        .acting_as(&viewer)
         .await;
-    assert_eq!(m_dl.status, 200);
-    assert_eq!(m_dl.as_bytes().unwrap(), b"PNGDATA");
+    m_dl.assert_ok();
+    assert_eq!(m_dl.text(), "PNGDATA");
 
-    let m_rep = admin
-        .handle(
-            AdminRequest::post_file(
-                format!("/admin/api/media/{mid}/replace"),
-                UploadedPart {
-                    filename: "pic2.png".into(),
-                    content_type: "image/png".into(),
-                    bytes: b"NEWBYTES".to_vec(),
-                },
-                json!({}),
-            )
-            .with_user(viewer.clone()),
+    let m_rep = app
+        .post(format!("/admin/api/media/{mid}/replace"))
+        .acting_as(&viewer)
+        .header("accept", "application/json")
+        .attach(
+            "file",
+            Attachment::from_data(b"NEWBYTES".to_vec(), "pic2.png"),
         )
         .await;
-    assert_eq!(m_rep.status, 200);
-    assert_eq!(m_rep.as_json().unwrap()["name"], "pic2.png");
+    m_rep.assert_ok();
+    assert_eq!(m_rep.json()["name"], "pic2.png");
 
-    let bad_import = admin
-        .handle(
-            AdminRequest::post(
-                "/admin/api/media/import-url",
-                json!({ "url": "file:///etc/passwd" }),
-            )
-            .with_user(viewer.clone()),
-        )
-        .await;
-    assert_eq!(bad_import.status, 422);
-
+    app.post("/admin/api/media/import-url")
+        .acting_as(&viewer)
+        .json(json!({ "url": "file:///etc/passwd" }))
+        .await
+        .assert_status(422);
     // 9. P1 #7: Date/after/before, unique/exists, multi-level wildcard, trimStrings
     let date_bad = json!({ "start": "not-a-date", "end": "2026-01-01", "groups": [{ "items": [{ "code": "   " }] }] });
     let date_res = validate(
@@ -1382,22 +1182,20 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
     assert!(drv_errs.contains_key("missing_id"));
 
     // 10. P1 #8: Password confirmation on ResetPasswordPage & logout callback
-    let bad_reset = admin
-        .handle(AdminRequest::post(
-            "/admin/reset-password/tok123/forms/resetPassword",
-            json!({
-                "email": "a@b.com",
-                "password": "password123",
-                "password_confirmation": "different"
-            }),
-        ))
+    let bad_reset = app
+        .post("/admin/reset-password/tok123/forms/resetPassword")
+        .json(json!({
+            "email": "a@b.com",
+            "password": "password123",
+            "password_confirmation": "different"
+        }))
         .await;
-    assert_eq!(bad_reset.status, 422);
-    assert!(bad_reset.as_json().unwrap()["errors"]["password"].is_array());
+    bad_reset.assert_status(422);
+    assert!(bad_reset.json()["errors"]["password"].is_array());
 
-    let logout_res = admin
-        .handle(AdminRequest::post("/admin/logout", json!({})).with_user(viewer))
-        .await;
-    assert_eq!(logout_res.status, 302);
+    app.post("/admin/logout")
+        .acting_as(&viewer)
+        .await
+        .assert_status(302);
     assert!(logged_out.load(Ordering::SeqCst));
 }

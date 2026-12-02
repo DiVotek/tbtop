@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use laravel::auth::{Authenticatable, RememberToken, UserProvider};
 use laravel::hash::{self, PasswordHash};
 use laravel::testing::prelude::*;
-use serde_json::{Value, json};
+use serde_json::json;
 use tbtop_admin::prelude::{
     AdminError, AuthUser, Effects, LoginPage, Node, Page, PanelConfig, S, TabletopAdmin,
     TabletopServiceProvider,
@@ -168,6 +168,7 @@ async fn the_user_comes_from_the_session_guard_never_a_header() {
     let failed = app
         .post("/admin/login/forms/login")
         .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
         .header("referer", "/admin/login")
         .json(json!({ "email": "admin@admin.com", "password": "wrong-password" }))
         .await;
@@ -177,6 +178,7 @@ async fn the_user_comes_from_the_session_guard_never_a_header() {
     let back = app
         .get("/admin/login")
         .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
         .with_cookies_from(&failed)
         .await;
     assert_eq!(
@@ -187,6 +189,7 @@ async fn the_user_comes_from_the_session_guard_never_a_header() {
     let signed_in = app
         .post("/admin/login/forms/login")
         .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
         .json(json!({ "email": "admin@admin.com", "password": "password" }))
         .await;
     signed_in
@@ -196,6 +199,7 @@ async fn the_user_comes_from_the_session_guard_never_a_header() {
     let dash = app
         .get("/admin/dash")
         .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
         .with_cookies_from(&signed_in)
         .await;
     dash.assert_ok();
@@ -221,12 +225,14 @@ async fn form_effects_are_flashed_through_the_session_once() {
     let signed_in = app
         .post("/admin/login/forms/login")
         .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
         .json(json!({ "email": "admin@admin.com", "password": "password" }))
         .await;
 
     let saved = app
         .post("/admin/dash/forms/note")
         .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
         .header("referer", "/admin/dash")
         .with_cookies_from(&signed_in)
         .json(json!({ "title": "Hello" }))
@@ -240,20 +246,16 @@ async fn form_effects_are_flashed_through_the_session_once() {
     let next = app
         .get("/admin/dash")
         .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
         .with_cookies_from(&saved)
         .await;
-    assert_eq!(
-        next.json()["props"]["flash"]["effects"][0]["kind"],
-        "notify"
-    );
+    assert_eq!(next.json()["flash"]["tbtop.effects"][0]["kind"], "notify");
 
     let again = app
         .get("/admin/dash")
         .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
         .with_cookies_from(&next)
         .await;
-    assert_eq!(
-        again.json()["props"]["flash"]["effects"],
-        Value::Array(vec![])
-    );
+    assert!(again.json().get("flash").is_none(), "flash is shown once");
 }
