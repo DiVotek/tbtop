@@ -23,7 +23,7 @@ pub use config::{
     UserMenuItem,
 };
 pub use notifications::{InMemoryNotificationStore, Notification, NotificationStore};
-pub use storage::{Disk, InMemoryDisk, StoredFile, ensure_relative_path};
+pub use storage::{Disk, InMemoryDisk, StorageDisk, StoredFile, ensure_relative_path};
 pub use vite::{vite_dev_tags, vite_manifest_tags};
 
 /// A single admin page authored in the Tabletop Rust DSL.

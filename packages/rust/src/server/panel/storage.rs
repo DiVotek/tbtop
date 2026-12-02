@@ -77,3 +77,64 @@ impl Disk for InMemoryDisk {
         Ok(self.files.read().expect("disk lock").get(path).cloned())
     }
 }
+
+/// A [`Disk`] on one of the application's Laravel for Rust storage disks
+/// (`laravel::storage::disk(name)`), the way PHP's upload fields store through `Storage`.
+///
+/// `StorageDisk::public()` stores on the `public` disk (`storage/app/public`), whose files
+/// Laravel serves at `/storage`.
+#[derive(Debug, Clone)]
+#[must_use]
+pub struct StorageDisk {
+    name: String,
+    url_prefix: String,
+}
+
+impl StorageDisk {
+    /// The disk registered as `name`; public URLs are `/storage/{path}`.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            url_prefix: "/storage".into(),
+        }
+    }
+
+    /// The `public` disk.
+    pub fn public() -> Self {
+        Self::new("public")
+    }
+
+    /// Where the disk is mounted over HTTP (`/storage` by default), for its public URLs.
+    pub fn url_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.url_prefix = prefix.into().trim_end_matches('/').to_string();
+        self
+    }
+
+    fn disk(&self) -> Result<laravel::storage::Disk, StorageError> {
+        laravel::storage::disk(&self.name).map_err(|err| StorageError::Backend(err.into()))
+    }
+}
+
+#[async_trait]
+impl Disk for StorageDisk {
+    async fn put(&self, path: &str, bytes: Vec<u8>) -> Result<(), StorageError> {
+        ensure_relative_path(path)?;
+        self.disk()?
+            .put(path, bytes)
+            .await
+            .map_err(|err| StorageError::Backend(err.into()))
+    }
+
+    async fn get(&self, path: &str) -> Result<Option<Vec<u8>>, StorageError> {
+        ensure_relative_path(path)?;
+        match self.disk()?.get(path).await {
+            Ok(bytes) => Ok(Some(bytes.to_vec())),
+            Err(err) if err.is::<laravel::storage::NotFound>() => Ok(None),
+            Err(err) => Err(StorageError::Backend(err.into())),
+        }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}/{path}", self.url_prefix)
+    }
+}

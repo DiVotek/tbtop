@@ -40,7 +40,7 @@ pub use page_url::{PageUrlError, PageUrls};
 pub use panel::{
     Appearance, Brand, Chrome, DefaultChrome, Disk, EnvironmentIndicator, InMemoryDisk,
     InMemoryNotificationStore, NavItem, Notification, NotificationStore, Page, PanelConfig,
-    StoredFile, UserMenuItem, json_map, vite_dev_tags, vite_manifest_tags,
+    StorageDisk, StoredFile, UserMenuItem, json_map, vite_dev_tags, vite_manifest_tags,
 };
 pub use signing::{SignatureError, UrlSigner};
 #[cfg(any(feature = "database", test))]

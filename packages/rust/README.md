@@ -67,7 +67,8 @@ anything else.
 ### Backends, auth, security
 
 - `TabletopAdmin::new` starts with **no** data backends: add `.driver(..)`, `.notifications(..)`,
-  `.disk(..)`, `.media(..)`. `TabletopAdmin::in_memory(..)` wires in-memory ones for tests and
+  `.disk(..)`, `.media(..)`. `.disk(Arc::new(StorageDisk::public()))` stores uploads on Laravel for
+  Rust's `public` disk (served at `/storage`). `TabletopAdmin::in_memory(..)` wires in-memory ones for tests and
   prototypes only.
 - The host owns auth. Register Laravel for Rust's session guard
   (`with_auth(|auth, _| auth.session::<Users>())`) and hand its user type to the provider:
