@@ -3,7 +3,7 @@
 use laravel::http::{HeaderValue, IntoResponse, Response, StatusCode, header};
 use laravel::routing::Params;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::dsl::{Column, IntoNode, TableBuilder};
 use crate::error::AdminError;
@@ -89,11 +89,21 @@ pub(crate) async fn download(
     tq.page = 1;
     tq.per_page = total.max(1);
     let res = driver.query(source(&table), &tq).await?;
+    let bytes = encode(format, &export_columns(&table, &query.columns), &res.rows)?;
+    let stem = params
+        .filename
+        .unwrap_or_else(|| format!("{}-{}", route.table, chrono::Utc::now().format("%Y-%m-%d")));
+    attachment(format, &format!("{stem}.{}", format.extension()), bytes)
+}
 
-    let columns = export_columns(&table, &query.columns);
+/// The rows' picked columns as a CSV or XLSX file.
+fn encode(
+    format: ExportFormat,
+    columns: &[(&str, String)],
+    rows: &[Map<String, Value>],
+) -> Result<Vec<u8>, AdminError> {
     let headers: Vec<String> = columns.iter().map(|(_, h)| h.clone()).collect();
-    let rows: Vec<Vec<Cell>> = res
-        .rows
+    let cells: Vec<Vec<Cell>> = rows
         .iter()
         .map(|row| {
             columns
@@ -102,14 +112,10 @@ pub(crate) async fn download(
                 .collect()
         })
         .collect();
-    let bytes = match format {
-        ExportFormat::Xlsx => export::encode_xlsx(&headers, &rows).map_err(AdminError::internal)?,
-        _ => export::encode_csv(&headers, &rows).map_err(AdminError::internal)?,
-    };
-    let stem = params
-        .filename
-        .unwrap_or_else(|| format!("{}-{}", route.table, chrono::Utc::now().format("%Y-%m-%d")));
-    attachment(format, &format!("{stem}.{}", format.extension()), bytes)
+    match format {
+        ExportFormat::Xlsx => export::encode_xlsx(&headers, &cells).map_err(AdminError::internal),
+        _ => export::encode_csv(&headers, &cells).map_err(AdminError::internal),
+    }
 }
 
 fn attachment(
