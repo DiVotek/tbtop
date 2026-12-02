@@ -92,6 +92,13 @@ async fn change_password(ctx: FormSubmitCtx) -> Result<Effects, AdminError> {
     Ok(Effects::new().notify("Password updated."))
 }
 
+/// A host route added with `TabletopAdmin::routes`: the signed-in user's email.
+async fn whoami() -> laravel::Result<laravel::http::Response> {
+    use laravel::http::{IntoResponse, Json};
+    let user = current_auth().expect("panel guard").user().await?;
+    Ok(Json(json!({ "email": user.map(|u| u.email) })).into_response())
+}
+
 async fn app() -> laravel::Application {
     let users = Arc::new(Users::default());
     let seeded = Arc::clone(&users);
@@ -103,7 +110,10 @@ async fn app() -> laravel::Application {
             .page(
                 ProfilePage::new(|_| async { Ok(Effects::new()) })
                     .on_update_password(change_password),
-            );
+            )
+            .routes(|route| {
+                route.post("/whoami", whoami);
+            });
 
     let app = laravel::Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -326,4 +336,30 @@ async fn the_guard_checks_and_changes_the_password_keeping_the_session() {
         .json(json!({ "email": "admin@admin.com", "password": "new-password" }))
         .await
         .assert_successful();
+}
+
+#[tokio::test]
+async fn a_host_route_sits_under_the_prefix_behind_the_sign_in() {
+    let app = app().await;
+
+    app.post("/admin/whoami")
+        .header("accept", "application/json")
+        .json(json!({}))
+        .await
+        .assert_status(401);
+
+    let signed_in = app
+        .post("/admin/login/forms/login")
+        .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
+        .json(json!({ "email": "admin@admin.com", "password": "password" }))
+        .await;
+    let res = app
+        .post("/admin/whoami")
+        .header("accept", "application/json")
+        .with_cookies_from(&signed_in)
+        .json(json!({}))
+        .await;
+    res.assert_ok();
+    assert_eq!(res.json()["email"], "admin@admin.com");
 }

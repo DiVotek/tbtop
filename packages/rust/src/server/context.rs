@@ -84,6 +84,22 @@ impl Middleware for SetCurrentPanel {
     }
 }
 
+/// Middleware of the routes added with [`TabletopAdmin::routes`]: the panel's guest check
+/// ([`PanelRequest::deny_guest`]) before the handler runs.
+#[derive(Clone)]
+pub(crate) struct RequirePanelUser;
+
+impl Middleware for RequirePanelUser {
+    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        let (mut parts, body) = request.into_http().into_parts();
+        if let Err(Rejection(response)) = PanelUser::from_request_parts(&mut parts, &()).await {
+            return Ok(response);
+        }
+        let request = Request::from_http(laravel::axum::http::Request::from_parts(parts, body));
+        Ok(next.run(request).await)
+    }
+}
+
 /// Route middleware binding a page to its routes (the page itself and its endpoints).
 #[derive(Clone)]
 pub(crate) struct BindPage(pub(crate) Arc<dyn Page>);

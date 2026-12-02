@@ -19,6 +19,9 @@ pub const LOCALE_SESSION_KEY: &str = "tbtop.locale";
 
 type LogoutHandler = Arc<dyn Fn(Option<&AuthUser>) + Send + Sync>;
 
+/// Routes added with [`TabletopAdmin::routes`].
+pub(crate) type PanelRoutes = Arc<dyn Fn(&mut laravel::routing::Router) + Send + Sync>;
+
 /// Core Tabletop admin panel runtime, shared as a singleton in the Laravel for Rust container.
 ///
 /// [`TabletopServiceProvider`](crate::TabletopServiceProvider) registers one route per
@@ -38,6 +41,7 @@ pub struct TabletopAdmin {
     ability_configurer: Option<AbilityConfigurer>,
     logout_handler: Option<LogoutHandler>,
     host_rules: HostRules,
+    pub(crate) routes: Vec<PanelRoutes>,
 }
 
 impl TabletopAdmin {
@@ -54,6 +58,7 @@ impl TabletopAdmin {
             ability_configurer: None,
             logout_handler: None,
             host_rules: HostRules::default(),
+            routes: Vec::new(),
         }
     }
 
@@ -79,6 +84,25 @@ impl TabletopAdmin {
     #[must_use]
     pub fn on_logout(mut self, f: impl Fn(Option<&AuthUser>) + Send + Sync + 'static) -> Self {
         self.logout_handler = Some(Arc::new(f));
+        self
+    }
+
+    /// Adds routes under the panel's prefix and middleware, for a package's or the host's own
+    /// endpoints (a field's search, say): paths are relative to the prefix. They run behind
+    /// the panel's sign-in check: when the panel requires auth, a guest gets a `401` (JSON)
+    /// or the login redirect, as on a page.
+    ///
+    /// ```ignore
+    /// admin.routes(|route| {
+    ///     route.post("/entry-search", entry_search);
+    /// })
+    /// ```
+    #[must_use]
+    pub fn routes(
+        mut self,
+        routes: impl Fn(&mut laravel::routing::Router) + Send + Sync + 'static,
+    ) -> Self {
+        self.routes.push(Arc::new(routes));
         self
     }
 

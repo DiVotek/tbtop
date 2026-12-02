@@ -4,7 +4,8 @@
 //! (guard, session locale, URL signer) and the panel's Inertia adapter. Each page gets its
 //! own routes, bound to it by [`BindPage`]; a page path's parameters (`posts/{post}/edit`)
 //! are router parameters. The router has no route names, so PHP's `tbtop.{panel}.…` names
-//! have no counterpart here.
+//! have no counterpart here. Routes the host adds with [`TabletopAdmin::routes`] sit in the
+//! same group behind [`RequirePanelUser`].
 
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ use laravel::inertia;
 use laravel::routing::Router;
 
 use super::admin::TabletopAdmin;
-use super::context::{BindPage, GuardResolver, SetCurrentPanel};
+use super::context::{BindPage, GuardResolver, RequirePanelUser, SetCurrentPanel};
 use super::inertia::PanelInertia;
 use super::panel::Page;
 use super::{actions, fields, forms, media, notifications, pages, session, tables, uploads};
@@ -30,6 +31,11 @@ pub(crate) fn register(
         .middleware(inertia::middleware(PanelInertia::new(config)))
         .group(|route| {
             panel_routes(route);
+            route.middleware(RequirePanelUser).group(|route| {
+                for routes in &admin.routes {
+                    routes(route);
+                }
+            });
             for page in &admin.pages {
                 page_routes(route, page);
             }
