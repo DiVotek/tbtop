@@ -151,6 +151,11 @@ pub(crate) async fn upload(
     let item = media
         .create_item(name, content_type, size, url, form.folder_id)
         .await;
+    if item.id == 0 {
+        return Err(AdminError::internal_message(
+            "The upload could not be stored.",
+        ));
+    }
     media.store_bytes(item.id, bytes).await;
     // Storing may add what the bytes tell (an image's size).
     let item = media.get(item.id).await.unwrap_or(item);
@@ -194,6 +199,11 @@ pub(crate) async fn import_url(
     let item = media
         .create_item(name, mime, 0, url.to_string(), int_field(&body, "folderId"))
         .await;
+    if item.id == 0 {
+        return Err(AdminError::internal_message(
+            "The import could not be stored.",
+        ));
+    }
     respond::json_of(StatusCode::CREATED, &item)
 }
 
