@@ -69,17 +69,23 @@ pub(crate) async fn update(
     let driver = page.admin().query_driver()?;
     driver.update_row(source(&table), &id, &patch).await?;
 
-    let effects = match col.on_save_fn {
-        Some(ref on_save) => on_save(InlineSaveCtx {
-            id,
-            column: col.name.clone(),
-            value,
-            user: page.ctx().user.clone(),
-        })
-        .await?
-        .map_or_else(|| Value::Array(Vec::new()), |e| e.to_value()),
-        None => Value::Array(Vec::new()),
+    // Like PHP's RespondsWithEffects: a save that returns no effects refreshes the table,
+    // so recomputed cells, summaries and tab counts come back from the server.
+    let custom = match col.on_save_fn {
+        Some(ref on_save) => {
+            on_save(InlineSaveCtx {
+                id,
+                column: col.name.clone(),
+                value,
+                user: page.ctx().user.clone(),
+            })
+            .await?
+        }
+        None => None,
     };
+    let effects = custom
+        .unwrap_or_else(|| Effects::new().refresh_table(&table.name))
+        .to_value();
     Ok(Json(json!({ "effects": effects })).into_response())
 }
 

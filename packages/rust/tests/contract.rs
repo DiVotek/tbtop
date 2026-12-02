@@ -892,9 +892,7 @@ impl Page for ErgonomicsAndAuditPage {
                     .export(Some("Title"), true)
                     .individually_searchable()
                     .text_input()
-                    .on_save(|_: InlineSaveCtx<String>| async {
-                        Ok(Some(Effects::new().refresh_table("posts")))
-                    }),
+                    .on_save(|_: InlineSaveCtx<String>| async { Ok(None) }),
                 Column::new("status").label("Status"),
                 Column::new("views").label("Views").number(),
             ])
@@ -1055,11 +1053,17 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
     act_res.assert_ok();
     assert_eq!(act_res.json()["effects"][0]["message"], "Touched 99");
 
-    app.post("/admin/audit/cells/posts/title")
+    // onSave returned no effects: the default refreshes the table (PHP RespondsWithEffects).
+    let saved = app
+        .post("/admin/audit/cells/posts/title")
         .acting_as(&viewer)
         .json(json!({ "payload": { "id": 1, "value": "Updated Alpha" } }))
-        .await
-        .assert_ok();
+        .await;
+    saved.assert_ok();
+    assert_eq!(
+        saved.json()["effects"],
+        json!([{ "kind": "refreshTable", "table": "posts" }])
+    );
 
     // Typed callback data: a row that does not fit `RowCtx<RowId>` is a 400, an inline
     // edit that does not fit `InlineSaveCtx<String>` a 422 on the column, before the write.
