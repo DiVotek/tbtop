@@ -24,9 +24,10 @@ export function validationToastMessage({ schema, data, fields, t }: ToastInput):
 	}
 	const listed = hidden.slice(0, LISTED).map((e) => `${e.label}: ${e.message}`);
 	const more = hidden.length > LISTED ? ` (+${hidden.length - LISTED})` : "";
+	// A replacer, so a `$` in a message is not read as a pattern.
 	const named = t("form.submit.hiddenFieldErrors").replace(
 		"{fields}",
-		`${listed.join("; ")}${more}`,
+		() => `${listed.join("; ")}${more}`,
 	);
 	return hasVisibleErrors(fields, hidden)
 		? `${named} ${t("form.submit.validationError")}`
