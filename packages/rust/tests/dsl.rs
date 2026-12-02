@@ -150,7 +150,7 @@ fn form_rules_include_fields_nested_in_layout() {
         ),
     );
     let paths: Vec<String> = form
-        .field_rule_entries()
+        .field_rule_entries(&ContentLocales::default())
         .into_iter()
         .map(|(path, _)| path)
         .collect();

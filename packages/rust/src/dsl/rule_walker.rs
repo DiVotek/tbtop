@@ -1,0 +1,327 @@
+//! Validation rules and `:attribute` labels collected from fields (PHP `Dsl/RuleWalker.php`,
+//! Node `dsl/ruleWalker.ts`).
+//!
+//! The walk goes over the fields a form submits (`FormBuilder::all_fields`) and their
+//! repeater items, keyed `parent.*.child`. A translatable field validates per content
+//! locale (`key.{locale}`), a multiple select or upload per element (`key.*`). The keys of
+//! [`rule_entries_of`] and [`attribute_entries_of`] line up so an error names the label.
+
+use super::fields::FieldBuilder;
+use super::rules::Rule;
+
+/// Whole-field rules: on `key.*` the implicit family never runs for `[]`. `distinct` is not
+/// one: it compares sibling `key.*` values, so on `key` it would always pass.
+const FIELD_LEVEL: [&str; 8] = [
+    "nullable", "array", "min", "max", "size", "between", "present", "filled",
+];
+const FIELD_LEVEL_PREFIXES: [&str; 3] = ["required", "missing", "prohibited"];
+
+/// The content locales a translatable field validates under, and the default one that
+/// takes the field's own rules (PHP `tbtop-admin.content_locales` /
+/// `default_content_locale`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentLocales {
+    locales: Vec<String>,
+    default: String,
+}
+
+impl ContentLocales {
+    /// `default` counts only when it is one of `locales`; otherwise the first locale is
+    /// the default (`en` when there are none).
+    #[must_use]
+    pub fn new(locales: impl IntoIterator<Item = impl Into<String>>, default: &str) -> Self {
+        let locales: Vec<String> = locales.into_iter().map(Into::into).collect();
+        let default = if locales.iter().any(|l| l == default) {
+            default.to_string()
+        } else {
+            locales.first().cloned().unwrap_or_else(|| "en".into())
+        };
+        Self { locales, default }
+    }
+
+    /// The locales, in configured order.
+    #[must_use]
+    pub fn locales(&self) -> &[String] {
+        &self.locales
+    }
+
+    /// The locale that takes a translatable field's own rules.
+    #[must_use]
+    pub fn default_locale(&self) -> &str {
+        &self.default
+    }
+}
+
+impl Default for ContentLocales {
+    fn default() -> Self {
+        Self::new(["en"], "en")
+    }
+}
+
+/// The `(field_path, rules)` entries of `fields`, in document order. A rule-less field
+/// gets `nullable` so it stays in the validated data; a translatable one `key` →
+/// `nullable|array` plus `key.{locale}` (the default locale takes the field's rules, the
+/// others `nullable`, unless `rules_for_locale` replaced them); a multiple select its
+/// field-level rules on `key` after `array` and the rest on `key.*`; an upload holds path
+/// strings (`string`, per element when multiple, `max:{max_files}` implied).
+pub fn rule_entries_of<'a>(
+    fields: impl IntoIterator<Item = &'a FieldBuilder>,
+    locales: &ContentLocales,
+) -> Vec<(String, Vec<Rule>)> {
+    let mut out = Vec::new();
+    for field in fields {
+        collect_rules("", field, locales, &mut out);
+    }
+    out
+}
+
+fn collect_rules(
+    prefix: &str,
+    field: &FieldBuilder,
+    locales: &ContentLocales,
+    out: &mut Vec<(String, Vec<Rule>)>,
+) {
+    let path = join(prefix, field.name());
+    if field.is_translatable_leaf() {
+        out.extend(translatable_rules(field, &path, locales));
+        return;
+    }
+    out.extend(field_rules(field, &path, field.field_rules().to_vec()));
+    let item_prefix = format!("{path}.*");
+    for nested in &field.nested_fields {
+        collect_rules(&item_prefix, nested, locales, out);
+    }
+}
+
+/// The entries of one non-translatable value under `key`.
+fn field_rules(field: &FieldBuilder, key: &str, entries: Vec<Rule>) -> Vec<(String, Vec<Rule>)> {
+    match field.kind() {
+        "select" if field.is_multiple() => multiple_select_rules(key, entries),
+        "upload" if field.is_multiple() => multiple_upload_rules(field, key, entries),
+        "upload" => vec![(key.to_string(), single_upload_rules(entries))],
+        _ if entries.is_empty() => vec![(key.to_string(), vec![Rule::Nullable])],
+        _ => vec![(key.to_string(), entries)],
+    }
+}
+
+fn translatable_rules(
+    field: &FieldBuilder,
+    key: &str,
+    locales: &ContentLocales,
+) -> Vec<(String, Vec<Rule>)> {
+    let mut out = vec![(key.to_string(), vec![Rule::Nullable, Rule::Array])];
+    for locale in locales.locales() {
+        let dot_key = format!("{key}.{locale}");
+        let own = field.field_rules();
+        let entries = match field.locale_rules(locale) {
+            Some(rules) => rules.to_vec(),
+            None if locale == locales.default_locale() && !own.is_empty() => own.to_vec(),
+            // An upload's default locale keeps its empty list (it becomes `nullable|string`).
+            None if locale == locales.default_locale() && field.kind() == "upload" => Vec::new(),
+            None => vec![Rule::Nullable],
+        };
+        if field.kind() == "upload" {
+            out.extend(field_rules(field, &dot_key, entries));
+        } else {
+            out.push((dot_key, entries));
+        }
+    }
+    out
+}
+
+/// `key` gets `array` and the field-level rules; `key.*` the rest, when there are any.
+fn multiple_select_rules(key: &str, entries: Vec<Rule>) -> Vec<(String, Vec<Rule>)> {
+    let (field_level, element) = split(entries);
+    let mut out = vec![(key.to_string(), field_level)];
+    if !element.is_empty() {
+        out.push((format!("{key}.*"), element));
+    }
+    out
+}
+
+fn multiple_upload_rules(
+    field: &FieldBuilder,
+    key: &str,
+    entries: Vec<Rule>,
+) -> Vec<(String, Vec<Rule>)> {
+    let (mut field_level, rest) = split(entries);
+    let has_max = field_level.iter().any(|rule| matches!(rule, Rule::Max(_)));
+    if let (false, Some(max)) = (has_max, field.max_files_limit()) {
+        #[allow(clippy::cast_precision_loss)] // a file count is far below 2^52
+        field_level.push(Rule::Max(max as f64));
+    }
+    let mut element = vec![Rule::String];
+    element.extend(rest);
+    vec![
+        (key.to_string(), field_level),
+        (format!("{key}.*"), element),
+    ]
+}
+
+fn single_upload_rules(mut entries: Vec<Rule>) -> Vec<Rule> {
+    if entries.is_empty() {
+        return vec![Rule::Nullable, Rule::String];
+    }
+    if !entries.contains(&Rule::String) {
+        entries.push(Rule::String);
+    }
+    entries
+}
+
+/// `(array + field-level rules, element rules)`.
+fn split(entries: Vec<Rule>) -> (Vec<Rule>, Vec<Rule>) {
+    let mut field_level = vec![Rule::Array];
+    let mut element = Vec::new();
+    for rule in entries {
+        if !is_field_level(rule.name()) {
+            element.push(rule);
+        } else if rule != Rule::Array {
+            field_level.push(rule);
+        }
+    }
+    (field_level, element)
+}
+
+fn is_field_level(name: &str) -> bool {
+    FIELD_LEVEL.contains(&name) || FIELD_LEVEL_PREFIXES.iter().any(|p| name.starts_with(p))
+}
+
+/// Validator `:attribute` labels of `fields` (PHP `RuleWalker::collectAttributes`), so an
+/// error names the field's label instead of its key: `items.*.name` → `Name`.
+///
+/// Keyed like [`rule_entries_of`]. A field without a label adds nothing (the validator
+/// humanizes its key); a translatable one adds `key.{locale}` → `Label (locale)` per
+/// content locale; a multiple select or upload repeats its keys under `key.*`; repeater
+/// items are keyed `key.*.child`.
+pub fn attribute_entries_of<'a>(
+    fields: impl IntoIterator<Item = &'a FieldBuilder>,
+    locales: &ContentLocales,
+) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for field in fields {
+        collect_attributes("", field, locales, &mut out);
+    }
+    out
+}
+
+fn collect_attributes(
+    prefix: &str,
+    field: &FieldBuilder,
+    locales: &ContentLocales,
+    out: &mut Vec<(String, String)>,
+) {
+    let path = join(prefix, field.name());
+    if let Some(label) = field.label_text() {
+        let own: Vec<(String, String)> = if field.is_translatable_leaf() {
+            locales
+                .locales()
+                .iter()
+                .map(|locale| (format!("{path}.{locale}"), format!("{label} ({locale})")))
+                .collect()
+        } else {
+            vec![(path.clone(), label.to_string())]
+        };
+        if matches!(field.kind(), "select" | "upload") && field.is_multiple() {
+            out.extend(
+                own.iter()
+                    .map(|(key, label)| (format!("{key}.*"), label.clone())),
+            );
+        }
+        out.extend(own);
+    }
+    let item_prefix = format!("{path}.*");
+    for nested in &field.nested_fields {
+        collect_attributes(&item_prefix, nested, locales, out);
+    }
+}
+
+fn join(prefix: &str, name: &str) -> String {
+    if prefix.is_empty() {
+        name.to_string()
+    } else {
+        format!("{prefix}.{name}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dsl::S;
+
+    fn strings(entries: Vec<(String, Vec<Rule>)>) -> Vec<(String, String)> {
+        entries
+            .into_iter()
+            .map(|(key, rules)| {
+                let list: Vec<String> = rules.iter().map(Rule::to_rule_string).collect();
+                (key, list.join("|"))
+            })
+            .collect()
+    }
+
+    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect()
+    }
+
+    /// The rule sets PHP's `RuleWalker::collect` gives the same fields.
+    #[test]
+    fn the_rule_keys_match_php() {
+        let s = S::new();
+        let fields = [
+            s.text("title").translatable().required().erase(),
+            s.textarea("body")
+                .translatable()
+                .rules_for_locale("uk", "max:5")
+                .erase(),
+            s.select("tags")
+                .multiple()
+                .rules("required|in:a,b|distinct")
+                .erase(),
+            s.select("flags").multiple().rules("max:2").erase(),
+            s.upload("cover").erase(),
+            s.upload("gallery")
+                .multiple()
+                .max_files(4)
+                .rules("required")
+                .erase(),
+            s.upload("docs").multiple().rules("max:9").erase(),
+        ];
+        let locales = ContentLocales::new(["en", "uk"], "en");
+        assert_eq!(
+            strings(rule_entries_of(fields.iter(), &locales)),
+            pairs(&[
+                ("title", "nullable|array"),
+                ("title.en", "required"),
+                ("title.uk", "nullable"),
+                ("body", "nullable|array"),
+                ("body.en", "nullable"),
+                ("body.uk", "max:5"),
+                ("tags", "array|required"),
+                ("tags.*", "in:a,b|distinct"),
+                ("flags", "array|max:2"),
+                ("cover", "nullable|string"),
+                ("gallery", "array|required|max:4"),
+                ("gallery.*", "string"),
+                ("docs", "array|max:9"),
+                ("docs.*", "string"),
+            ])
+        );
+    }
+
+    #[test]
+    fn the_default_locale_falls_back_to_the_first_content_locale() {
+        let locales = ContentLocales::new(["uk", "en"], "de");
+        assert_eq!(locales.default_locale(), "uk");
+        let s = S::new();
+        let fields = [s.text("title").translatable().required().erase()];
+        assert_eq!(
+            strings(rule_entries_of(fields.iter(), &locales)),
+            pairs(&[
+                ("title", "nullable|array"),
+                ("title.uk", "required"),
+                ("title.en", "nullable"),
+            ])
+        );
+    }
+}

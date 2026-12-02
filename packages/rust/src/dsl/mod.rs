@@ -13,6 +13,7 @@ pub mod form;
 pub mod format;
 pub mod layout;
 pub mod node;
+pub mod rule_walker;
 pub mod rules;
 pub mod s;
 pub mod table;
@@ -39,13 +40,14 @@ pub use fields::{
     HasFiles, HasInputMode, HasMask, HasMultiple, HasNumericBounds, HasOptions, HasTranslatable,
     OptionDisplay, kind as field_kind,
 };
-pub use form::{FormBuilder, FormChild, FormSubmitCtx, IntoFormChildren, rule_entries_of};
+pub use form::{FormBuilder, FormChild, FormSubmitCtx, IntoFormChildren};
 pub use format::{format_php_date, kind_format, number_format};
 pub use layout::{
     CollapsibleBuilder, FlexBuilder, GridBuilder, RowBuilder, SectionBuilder, StackBuilder,
     TabPanel, TabsBuilder,
 };
 pub use node::{Breakpoints, ColumnsSpec, Icon, IconPosition, IntoNode, IntoNodes, Node};
+pub use rule_walker::{ContentLocales, attribute_entries_of, rule_entries_of};
 pub use rules::{
     IntoRuleStrings, IntoRules, Pattern, PatternError, Rule, RuleError, cond_to_required_rule,
     to_constraints,

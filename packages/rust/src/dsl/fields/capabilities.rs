@@ -9,7 +9,7 @@ use crate::error::AdminError;
 use crate::dsl::callback::{CallbackData, decode_fields, decoding, from_async};
 use crate::dsl::enums::{InputMode, WhenParentEmpty};
 use crate::dsl::node::serialize_detached;
-use crate::dsl::rules::Rule;
+use crate::dsl::rules::{IntoRules, Rule};
 
 use super::kind::{self, FieldKind};
 use super::{CreatableFn, FieldBuilder, FieldOption, num_value, put_depends_on};
@@ -227,6 +227,16 @@ impl<K: HasTranslatable> FieldBuilder<K> {
     /// Stores one value per content locale.
     pub fn translatable(self) -> Self {
         self.put("translatable", true)
+    }
+
+    /// The rule set for one content locale, replacing (not adding to) what applies there:
+    /// the field's own rules on the default locale, `nullable` on the others. Server-only.
+    pub fn rules_for_locale(mut self, locale: impl Into<String>, rules: impl IntoRules) -> Self {
+        let locale = locale.into();
+        let parsed = rules.into_rules(&self.name);
+        self.locale_rules.retain(|(l, _)| *l != locale);
+        self.locale_rules.push((locale, parsed));
+        self
     }
 }
 

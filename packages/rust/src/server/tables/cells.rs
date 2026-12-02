@@ -59,7 +59,10 @@ pub(crate) async fn update(
         let data: Map<String, Value> = [(col.name.clone(), value)].into_iter().collect();
         let rules = [(col.name.clone(), col.editable_rules.clone())];
         // `unique` / `exists` on an inline edit ask the table's own driver.
-        let validator = page.admin().validator().driver(driver(&page, &table)?);
+        let mut validator = page.admin().validator().driver(driver(&page, &table)?);
+        if let Some(label) = &col.label {
+            validator = validator.attribute(col.name.clone(), label.clone());
+        }
         let validated = validator.validate(&data, &rules).await?;
         value = validated.get(&col.name).cloned().unwrap_or(Value::Null);
     }
