@@ -5,6 +5,7 @@ import "fmt"
 // S is the authoring surface, one per request: data builders register by name so
 // endpoints resolve their closures without serializing them.
 type S struct {
+	ctx     *Ctx
 	forms   map[string]*FormBuilder
 	actions map[string]*ActionBuilder
 	tables  map[string]*TableBuilder
@@ -13,9 +14,14 @@ type S struct {
 	order   []*FormBuilder
 }
 
-// NewS starts an empty authoring surface.
-func NewS() *S {
+// NewS starts an empty authoring surface for one request; nil ctx means the defaults.
+func NewS(ctx *Ctx) *S {
+	if ctx == nil {
+		ctx = NewCtx(nil)
+	}
+
 	return &S{
+		ctx:     ctx,
 		forms:   map[string]*FormBuilder{},
 		actions: map[string]*ActionBuilder{},
 		tables:  map[string]*TableBuilder{},
@@ -23,6 +29,11 @@ func NewS() *S {
 		stats:   map[string]*StatBuilder{},
 	}
 }
+
+// Ctx is the request context the surface was built for.
+func (s *S) Ctx() *Ctx { return s.ctx }
+
+func (s *S) trans(key string, replace ...string) string { return s.ctx.Trans(key, replace...) }
 
 func register[T any](_ *S, registry map[string]T, name string, builder T) T {
 	registry[name] = builder

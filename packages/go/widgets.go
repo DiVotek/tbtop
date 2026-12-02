@@ -2,7 +2,6 @@ package admin
 
 import (
 	"fmt"
-	"net/http"
 )
 
 const minPollSeconds = 5
@@ -227,7 +226,7 @@ func (st *StatBuilder) Wire(ctx *Ctx) (any, error) {
 }
 
 // ChartQuery loads a chart's rows from the data endpoint.
-type ChartQuery func(ctx *Ctx, r *http.Request, params map[string]any) ([]map[string]any, error)
+type ChartQuery func(ctx *Ctx, params map[string]any) ([]map[string]any, error)
 
 // ChartBuilder is a chart with static data or a server query.
 type ChartBuilder struct {
@@ -482,7 +481,7 @@ func (r *LiveRegion) RenderWith(ctx *Ctx, bag map[string]any) ([]any, error) {
 	if r.renderFn == nil {
 		return nil, fmt.Errorf("liveRegion %q needs a Render closure", r.name)
 	}
-	nodes, err := r.renderFn(ctx, DependencyValues(r.deps, bag), NewS())
+	nodes, err := r.renderFn(ctx, DependencyValues(r.deps, bag), NewS(ctx))
 	if err != nil {
 		return nil, err
 	}

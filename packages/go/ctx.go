@@ -118,6 +118,9 @@ func loadCatalogs() {
 // :placeholder replacements; English is the fallback, then the key itself.
 func (c *Ctx) Trans(key string, replace ...string) string {
 	catalogsOnce.Do(loadCatalogs)
+	if c == nil {
+		c = &Ctx{Locale: "en"}
+	}
 	text, ok := c.Messages[key]
 	if !ok {
 		text, ok = catalogs[c.Locale][key]
