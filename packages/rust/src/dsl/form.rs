@@ -17,6 +17,7 @@ use super::context::AuthUser;
 use super::effects::Effects;
 use super::fields::FieldBuilder;
 use super::node::{IntoNode, Node};
+use super::rules::Rule;
 use super::s::Registry;
 use super::table::TableBuilder;
 use super::widgets::{ChartBuilder, ListBuilder, LiveRegion, Stat};
@@ -323,13 +324,10 @@ impl FormBuilder {
         rules
     }
 
-    /// Collects validation rules as a `Vec<(field_path, Vec<rule_string>)>`.
-    pub fn field_rule_entries(&self) -> Vec<(String, Vec<String>)> {
-        let mut out = Vec::new();
-        for field in self.all_fields() {
-            collect_field_rule_entries("", field, &mut out);
-        }
-        out
+    /// Collects validation rules as `(field_path, rules)` entries, repeater rows as
+    /// `parent.*.child`. A rule-less field gets `nullable` so it stays in the validated data.
+    pub fn field_rule_entries(&self) -> Vec<(String, Vec<Rule>)> {
+        rule_entries_of(self.all_fields())
     }
 
     /// Finds a field builder by name (including inside nested layout containers and repeaters).
@@ -366,8 +364,7 @@ fn collect_field_rules(prefix: &str, field: &FieldBuilder, out: &mut Map<String,
                 field
                     .field_rules()
                     .iter()
-                    .cloned()
-                    .map(Value::String)
+                    .map(|rule| Value::String(rule.to_rule_string()))
                     .collect(),
             ),
         );
@@ -380,19 +377,33 @@ fn collect_field_rules(prefix: &str, field: &FieldBuilder, out: &mut Map<String,
     }
 }
 
+/// The `(field_path, rules)` entries of `fields` (see [`FormBuilder::field_rule_entries`]).
+pub fn rule_entries_of<'a>(
+    fields: impl IntoIterator<Item = &'a FieldBuilder>,
+) -> Vec<(String, Vec<Rule>)> {
+    let mut out = Vec::new();
+    for field in fields {
+        collect_field_rule_entries("", field, &mut out);
+    }
+    out
+}
+
 fn collect_field_rule_entries(
     prefix: &str,
     field: &FieldBuilder,
-    out: &mut Vec<(String, Vec<String>)>,
+    out: &mut Vec<(String, Vec<Rule>)>,
 ) {
     let path = if prefix.is_empty() {
         field.name.clone()
     } else {
         format!("{prefix}.{}", field.name)
     };
-    if !field.field_rules().is_empty() {
-        out.push((path.clone(), field.field_rules().to_vec()));
-    }
+    let rules = if field.field_rules().is_empty() {
+        vec![Rule::Nullable]
+    } else {
+        field.field_rules().to_vec()
+    };
+    out.push((path.clone(), rules));
     if field.kind == "repeater" {
         let item_prefix = format!("{path}.*");
         for nested in &field.nested_fields {

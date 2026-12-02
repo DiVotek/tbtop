@@ -3,9 +3,10 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
+use crate::dsl::form::rule_entries_of;
 use crate::dsl::{ActionCtx, AuthUser, FormSubmitCtx, RenderContext, S};
 use crate::error::AdminError;
-use crate::validation::validate_with_driver;
+use crate::validation::{HostRule, HostRules, ValidationFailure, Validator};
 
 use super::driver::{Clause, InMemoryDriver, QueryDriver, TableQuery, compute_aggregate};
 use super::media::{InMemoryMediaLibrary, MediaLibrary, MediaListQuery};
@@ -284,6 +285,7 @@ pub struct TabletopAdmin {
     user_resolver: Option<UserResolver>,
     ability_configurer: Option<AbilityConfigurer>,
     logout_handler: Option<Arc<dyn Fn(&AdminRequest) + Send + Sync>>,
+    host_rules: HostRules,
 }
 
 impl TabletopAdmin {
@@ -298,7 +300,21 @@ impl TabletopAdmin {
             user_resolver: None,
             ability_configurer: None,
             logout_handler: None,
+            host_rules: HostRules::default(),
         }
+    }
+
+    /// Registers a validation [`HostRule`] answering to the Laravel rule `name`; a rule
+    /// with neither a built-in check nor a registration fails validation with a `500`.
+    pub fn host_rule(mut self, name: impl Into<String>, rule: impl HostRule + 'static) -> Self {
+        self.host_rules.insert(name, rule);
+        self
+    }
+
+    fn validator(&self) -> Validator<'_> {
+        Validator::new()
+            .driver(self.driver.as_ref())
+            .host_rules(self.host_rules.clone())
     }
 
     /// Registers a host callback invoked on `POST {prefix}/logout` (e.g. to clear session/cookies).
@@ -1165,32 +1181,37 @@ impl TabletopAdmin {
                     return AdminResponse::json(404, json!({ "message": "Form not found." }));
                 };
                 let rules = form.field_rule_entries();
-                if let Err(errors) =
-                    validate_with_driver(&body_map, &rules, Some(self.driver.as_ref())).await
-                {
-                    if req.is_inertia()
-                        && let Some(referer) = req
-                            .headers
-                            .iter()
-                            .find(|(k, _)| k.eq_ignore_ascii_case("referer"))
-                            .map(|(_, v)| v.clone())
-                    {
-                        let cookie = encode_flash_cookie(
-                            &Value::Array(Vec::new()),
-                            &serde_json::to_value(&errors).unwrap_or(json!({})),
-                        );
-                        return AdminResponse::see_other(referer).with_header("set-cookie", cookie);
+                let validated = match self.validator().validate(&body_map, &rules).await {
+                    Ok(validated) => validated,
+                    Err(ValidationFailure::Internal(err)) => {
+                        return AdminResponse::from_error(AdminError::internal(err));
                     }
-                    return AdminResponse::json(
-                        422,
-                        json!({ "message": "The given data was invalid.", "errors": errors }),
-                    );
-                }
+                    Err(ValidationFailure::Invalid(errors)) => {
+                        if req.is_inertia()
+                            && let Some(referer) = req
+                                .headers
+                                .iter()
+                                .find(|(k, _)| k.eq_ignore_ascii_case("referer"))
+                                .map(|(_, v)| v.clone())
+                        {
+                            let cookie = encode_flash_cookie(
+                                &Value::Array(Vec::new()),
+                                &serde_json::to_value(&errors).unwrap_or(json!({})),
+                            );
+                            return AdminResponse::see_other(referer)
+                                .with_header("set-cookie", cookie);
+                        }
+                        return AdminResponse::json(
+                            422,
+                            json!({ "message": "The given data was invalid.", "errors": errors }),
+                        );
+                    }
+                };
                 let Some(handler) = form.submit_handler else {
                     return AdminResponse::json(200, json!({ "effects": [] }));
                 };
                 let submit_ctx = FormSubmitCtx {
-                    data: body_map,
+                    data: validated,
                     user: ctx.user.clone(),
                 };
                 match handler(submit_ctx).await {
@@ -1247,7 +1268,7 @@ impl TabletopAdmin {
                     return AdminResponse::json(403, json!({ "message": "Forbidden." }));
                 }
                 let payload = unwrap_payload(&body_map);
-                let form_data = payload
+                let mut form_data = payload
                     .get("form")
                     .and_then(Value::as_object)
                     .cloned()
@@ -1259,12 +1280,12 @@ impl TabletopAdmin {
                     .cloned()
                     .unwrap_or_default();
 
-                // Validate form if action carries form data and wasn't marked without_validation
-                if !action.skip_validation
-                    && let Some(form_name) = payload
-                        .get("formName")
-                        .or_else(|| body_map.get("formName"))
-                        .and_then(Value::as_str)
+                // Narrow the form payload to its declared keys: validated, or as-is (normalized)
+                // when the action is marked without_validation.
+                if let Some(form_name) = payload
+                    .get("formName")
+                    .or_else(|| body_map.get("formName"))
+                    .and_then(Value::as_str)
                 {
                     let form = s
                         .registry
@@ -1273,18 +1294,16 @@ impl TabletopAdmin {
                         .expect("forms lock")
                         .get(form_name)
                         .cloned();
-                    if let Some(form) = form
-                        && let Err(errors) = validate_with_driver(
-                            &form_data,
-                            &form.field_rule_entries(),
-                            Some(self.driver.as_ref()),
-                        )
-                        .await
-                    {
-                        return AdminResponse::json(
-                            422,
-                            json!({ "message": "The given data was invalid.", "errors": errors }),
-                        );
+                    if let Some(form) = form {
+                        let rules = form.field_rule_entries();
+                        form_data = if action.skip_validation {
+                            self.validator().declared_only(&form_data, &rules)
+                        } else {
+                            match self.validator().validate(&form_data, &rules).await {
+                                Ok(validated) => validated,
+                                Err(failure) => return AdminResponse::from_error(failure.into()),
+                            }
+                        };
                     }
                 }
 
@@ -1455,27 +1474,18 @@ impl TabletopAdmin {
                 let Some(field) = field else {
                     return AdminResponse::json(404, json!({ "message": "Field not found." }));
                 };
-                let rules: Vec<(String, Vec<String>)> = field
-                    .create_fields
-                    .iter()
-                    .filter(|f| !f.field_rules().is_empty())
-                    .map(|f| (f.name.clone(), f.field_rules().to_vec()))
-                    .collect();
-                if let Err(errors) =
-                    validate_with_driver(&body_map, &rules, Some(self.driver.as_ref())).await
-                {
-                    return AdminResponse::json(
-                        422,
-                        json!({ "message": "The given data was invalid.", "errors": errors }),
-                    );
-                }
+                let rules = rule_entries_of(&field.create_fields);
+                let validated = match self.validator().validate(&body_map, &rules).await {
+                    Ok(validated) => validated,
+                    Err(failure) => return AdminResponse::from_error(failure.into()),
+                };
                 let Some(handler) = field.create_handler else {
                     return AdminResponse::json(
                         400,
                         json!({ "message": "Field is not creatable." }),
                     );
                 };
-                let option = handler(body_map).await;
+                let option = handler(validated).await;
                 AdminResponse::json(200, json!({ "option": option }))
             }
 
@@ -1862,7 +1872,7 @@ impl TabletopAdmin {
         let Some(col_name) = body.get("column").and_then(Value::as_str) else {
             return AdminResponse::json(422, json!({ "message": "Missing column name." }));
         };
-        let value = body.get("value").cloned().unwrap_or(Value::Null);
+        let mut value = body.get("value").cloned().unwrap_or(Value::Null);
 
         let Some(col) = table.columns.iter().find(|c| c.name == col_name) else {
             return AdminResponse::json(404, json!({ "message": "Column not found." }));
@@ -1874,17 +1884,10 @@ impl TabletopAdmin {
         if !col.editable_rules.is_empty() {
             let mut data = Map::new();
             data.insert(col_name.to_string(), value.clone());
-            if let Err(errors) = validate_with_driver(
-                &data,
-                &[(col_name.to_string(), col.editable_rules.clone())],
-                Some(self.driver.as_ref()),
-            )
-            .await
-            {
-                return AdminResponse::json(
-                    422,
-                    json!({ "message": "The given data was invalid.", "errors": errors }),
-                );
+            let rules = [(col_name.to_string(), col.editable_rules.clone())];
+            match self.validator().validate(&data, &rules).await {
+                Ok(validated) => value = validated.get(col_name).cloned().unwrap_or(Value::Null),
+                Err(failure) => return AdminResponse::from_error(failure.into()),
             }
         }
 

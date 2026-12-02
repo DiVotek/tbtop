@@ -16,7 +16,7 @@ use super::cond::Cond;
 use super::fields::{DisabledRange, Embed, FieldBuilder, FieldOption};
 use super::form::{FormChild, IntoFormChildren};
 use super::node::{ColumnsSpec, IntoNode, IntoNodes, Node};
-use super::rules::{IntoRuleStrings, Rule};
+use super::rules::{IntoRules, Rule};
 
 /// Marker types for each of the 26 Tabletop wire field kinds.
 pub mod kind {
@@ -191,7 +191,7 @@ impl<K> Field<K> {
         self
     }
 
-    pub fn rules(mut self, rules: impl IntoRuleStrings) -> Self {
+    pub fn rules(mut self, rules: impl IntoRules) -> Self {
         self.inner = self.inner.rules(rules);
         self
     }

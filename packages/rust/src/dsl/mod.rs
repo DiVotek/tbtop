@@ -31,7 +31,10 @@ pub use fields::{DisabledRange, Embed, FIELD_KINDS, FieldBuilder, FieldOption};
 pub use form::{FormBuilder, FormChild, FormSubmitCtx, IntoFormChildren};
 pub use layout::{FlexOpts, LayoutOpts, SectionOpts, TabSpec};
 pub use node::{Breakpoints, ColumnsSpec, IntoNode, IntoNodes, Node};
-pub use rules::{IntoRuleStrings, Rule, cond_to_required_rule, to_constraints};
+pub use rules::{
+    IntoRuleStrings, IntoRules, Pattern, PatternError, Rule, RuleError, cond_to_required_rule,
+    to_constraints,
+};
 pub use s::{Registry, S};
 pub use table::{Column, Summary, Tab, TableBuilder};
 pub use typed_fields::{
