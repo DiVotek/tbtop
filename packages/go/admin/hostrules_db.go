@@ -40,21 +40,25 @@ func DatabaseHostRules() map[string]HostRule {
 				if !isList {
 					values = []any{value}
 				}
-				found, err := db.Table(params[0]).WhereIn(params[1], values).Count(ctx)
+				// Distinct stored values, so two rows holding one value never stand in for a missing one.
+				stored, err := db.Table(params[0]).WhereIn(params[1], values).Distinct().Pluck[any](ctx, params[1])
+				if err != nil {
+					return false, "", err
+				}
+				present := map[string]bool{}
+				for _, v := range stored {
+					present[PHPString(v)] = true
+				}
+				for _, v := range values {
+					if !present[PHPString(v)] {
+						return false, "", nil
+					}
+				}
 
-				return found >= distinctCount(values), "", err
+				return true, "", nil
 			},
 		},
 	}
-}
-
-func distinctCount(values []any) int {
-	seen := map[string]bool{}
-	for _, v := range values {
-		seen[PHPString(v)] = true
-	}
-
-	return len(seen)
 }
 
 // hostRules are the database rules under the panel's own, as a fresh map.

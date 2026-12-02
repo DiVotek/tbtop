@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 var signatures = []struct {
@@ -29,7 +30,8 @@ var (
 )
 
 // SniffMime is the type the content says it is: known binaries by signature, markup
-// by its text; anything else keeps the client's claim unless it claims markup.
+// by its text; only a text-like claim on text-like content is kept, anything else
+// is application/octet-stream.
 func SniffMime(data []byte, claimed string) string {
 	for _, s := range signatures {
 		if bytes.HasPrefix(data, s.sig) {
@@ -79,11 +81,37 @@ func SniffMime(data []byte, claimed string) string {
 	case strings.HasPrefix(text, "<?xml"):
 		return "application/xml"
 	}
-	if claimed == "" || isMarkup(claimed) {
+	if !textClaim(claimed) || !looksLikeText(head) {
 		return "application/octet-stream"
 	}
 
 	return claimed
+}
+
+// textClaim is a claimed type the content may keep without a signature: plain
+// text formats. A claimed image, PDF or archive with no matching signature is not one.
+func textClaim(claimed string) bool {
+	t := baseType(claimed)
+	if t == "" || isMarkup(t) {
+		return false
+	}
+
+	return strings.HasPrefix(t, "text/") ||
+		slices.Contains([]string{"application/json", "application/x-ndjson", "application/csv", "application/yaml", "application/x-yaml"}, t)
+}
+
+// looksLikeText is UTF-8 with no NUL or other binary control bytes.
+func looksLikeText(head []byte) bool {
+	if !utf8.Valid(head) && len(head) < 1024 {
+		return false
+	}
+	for _, b := range head {
+		if b == 0 || (b < 0x20 && b != '\t' && b != '\n' && b != '\r' && b != '\f') {
+			return false
+		}
+	}
+
+	return true
 }
 
 // AllowsMime refuses active markup (SVG aside, which is sanitized), then matches
