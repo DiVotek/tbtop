@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"github.com/DiVotek/tbtop/packages/go/admin"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -16,6 +17,7 @@ import (
 	"app/jobs"
 	"app/listeners"
 	"app/models"
+	"app/panel"
 	"app/resources"
 	"app/routes"
 	"app/services"
@@ -23,6 +25,9 @@ import (
 
 func Options() laravel.Options {
 	return laravel.Options{
+		// The admin panel: its pages are named routes (admin.posts.edit), its
+		// endpoints one catch-all under /admin, all in the web group.
+		Packages: []laravel.Package{admin.New(panel.Admin())},
 		Routes: laravel.Routes{
 			Web:      routes.Web,
 			API:      routes.API,

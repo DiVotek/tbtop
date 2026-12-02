@@ -14,7 +14,14 @@ import (
 // found again by name, never serialized.
 type Page struct {
 	// Path is relative to the panel prefix, with {name} params: "posts/{post}/edit".
-	Path       string
+	Path string
+	// Name is the page's route name within the panel, "{panel}.{name}"; by default
+	// the path's literal segments joined by dots ("posts.edit"), ".show" after a
+	// trailing {param} ("posts.show") and "home" for the root page.
+	Name string
+	// Middleware runs inside Panel.Middleware for the page and every endpoint of
+	// its cluster (forms, tables, actions, uploads…).
+	Middleware []web.Middleware
 	Title      string
 	TitleFn    func(ctx *PageCtx) string
 	Subtitle   string
@@ -141,11 +148,15 @@ type Chrome struct {
 
 // Panel is one admin panel: its prefix, pages, auth, locales and shell.
 type Panel struct {
-	// ID is unique among the host's panels; default "admin".
+	// ID is unique among the host's panels and starts its route names; default "admin".
 	ID     string
 	Prefix string
-	Brand  string
-	Pages  []*Page
+	// Middleware runs for every route of the panel: pages, endpoints, logout and
+	// the locale switch. The web group's middleware (session, CSRF, the host's
+	// auth.Session and inertia.Middleware) runs before it.
+	Middleware []web.Middleware
+	Brand      string
+	Pages      []*Page
 	// User reads the signed-in user; nil (or a nil result) is a guest.
 	User func(r *web.Request) any
 	// LoginPath is where guests visiting a non-public page go.
@@ -304,6 +315,10 @@ func (p *Panel) check() error {
 	}
 	if (p.UserLocale == nil) != (p.OnLocaleChange == nil) {
 		return fmt.Errorf("admin: UserLocale and OnLocaleChange go together: pass both or neither")
+	}
+
+	if err := p.checkPages(); err != nil {
+		return err
 	}
 
 	return p.checkNav()

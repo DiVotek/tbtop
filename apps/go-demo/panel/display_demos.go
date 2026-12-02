@@ -69,7 +69,7 @@ func postDocumentsPage() *admin.Page {
 						Accept("application/pdf", "image/*").MaxSize(10*1024*1024),
 					s.ActionsRow(s.SaveAction()),
 				).OnSubmit(func(ctx *admin.ActionCtx) (admin.Outcome, error) {
-					return admin.Redirect("/admin/posts/" + ctx.Params["post"] + "/documents"), nil
+					return admin.Redirect(ctx.URL("posts.documents", ctx.Params["post"])), nil
 				}),
 			), nil
 		},

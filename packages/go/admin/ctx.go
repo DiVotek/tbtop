@@ -29,6 +29,8 @@ type Ctx struct {
 	Messages map[string]string
 	// ValidationMessages override validation messages by rule ("required", "max.string").
 	ValidationMessages map[string]string
+	// panel is the panel serving the request; nil outside one.
+	panel *Panel
 }
 
 // NewCtx returns the default context around parent.

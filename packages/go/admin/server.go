@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"strings"
 
-	"go.laravel.com/routing"
 	"go.laravel.com/web"
 )
 
@@ -30,20 +29,6 @@ func unprocessable(message string) error {
 
 func invalid(errs ValidationErrors) error {
 	return &HTTPError{Status: http.StatusUnprocessableEntity, Message: "The given data was invalid.", Body: map[string]any{"errors": errs}}
-}
-
-// Routes registers the panel under its prefix: pages, the endpoint cluster,
-// logout and the locale switch. Mount it inside the host's web group (session,
-// CSRF, auth.Session and inertia.Middleware).
-func (p *Panel) Routes(route *routing.Router) {
-	if err := p.check(); err != nil {
-		panic(err)
-	}
-	prefix := p.prefix()
-	route.Any(prefix+"/{tbtopPath...}", p.Handle)
-	if prefix != "" {
-		route.Any(prefix, p.Handle)
-	}
 }
 
 func (p *Panel) prefix() string { return strings.TrimRight(p.Prefix, "/") }
@@ -69,12 +54,33 @@ func (p *Panel) driver(table *TableBuilder) QueryDriver {
 	return DefaultDriver
 }
 
-// Handle answers one request under the panel prefix.
-func (p *Panel) Handle(r *web.Request) *web.Response {
+// dispatch answers one request under the panel prefix, inside the middleware
+// of the page that owns the path.
+func (p *Panel) dispatch(r *web.Request) *web.Response {
 	path, ok := stripPrefix(r.URL.Path, p.prefix())
 	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
+	serve := func(r *web.Request) *web.Response { return p.serve(r, path) }
+	if owner := p.owner(r, path); owner != nil && len(owner.Middleware) > 0 {
+		return web.Handler(serve).Through(owner.Middleware...)(r)
+	}
+
+	return serve(r)
+}
+
+// owner is the page whose cluster the path belongs to: the page itself, or the
+// page an endpoint hangs under.
+func (p *Panel) owner(r *web.Request, path string) *Page {
+	if match := p.matchEndpoint(r, path); match != nil {
+		return match.page
+	}
+	page, _ := findPage(p.Pages, path)
+
+	return page
+}
+
+func (p *Panel) serve(r *web.Request, path string) *web.Response {
 	if res := p.panelRoute(r, path); res != nil {
 		return res
 	}

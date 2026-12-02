@@ -110,18 +110,22 @@ func (p *Panel) routeEndpoints(path string) []endpointMatch {
 	return out
 }
 
-func (p *Panel) endpoint(r *web.Request, path string) *web.Response {
+// matchEndpoint is the endpoint the request's method and path call, nil for none.
+func (p *Panel) matchEndpoint(r *web.Request, path string) *endpointMatch {
 	routed := p.routeEndpoints(path)
-	var match *endpointMatch
 	for i := range routed {
 		if routed[i].endpoint.method == r.Method || (r.Method == http.MethodHead && routed[i].endpoint.method == http.MethodGet) {
-			match = &routed[i]
-
-			break
+			return &routed[i]
 		}
 	}
+
+	return nil
+}
+
+func (p *Panel) endpoint(r *web.Request, path string) *web.Response {
+	match := p.matchEndpoint(r, path)
 	if match == nil {
-		if len(routed) > 0 {
+		if len(p.routeEndpoints(path)) > 0 {
 			return jsonStatus(http.StatusMethodNotAllowed, "Method not allowed")
 		}
 

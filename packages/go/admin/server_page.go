@@ -16,6 +16,7 @@ const sessionLocale = "tbtop.locale"
 // requestCtx is the request's admin context: user, locale, gate, timezone.
 func (p *Panel) requestCtx(r *web.Request) *Ctx {
 	ctx := NewCtx(r.Context())
+	ctx.panel = p
 	ctx.User = p.user(r)
 	ctx.Locale = p.currentLocale(r, ctx.User)
 	ctx.Messages = p.Messages[ctx.Locale]
