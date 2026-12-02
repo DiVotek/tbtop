@@ -5,6 +5,7 @@ import { useActiveLocale, useContentLocaleConfig } from "../structure/contentLoc
 import { readPath } from "../structure/dependentFieldPath";
 import { useNearestFormHandle } from "../structure/formContext";
 import { isNodeDisabled, isNodeHidden, isNodeRequired } from "../structure/meta";
+import { type RevalidateScope, useRevalidatePath } from "../structure/revalidateField";
 import type { StructureNode } from "../structure/structure";
 import type { ConditionContext } from "../structure/types";
 import { Button } from "../ui/button";
@@ -41,6 +42,7 @@ export function RepeaterRow(props: RepeaterRowProps) {
 	const { locales, defaultLocale } = useContentLocaleConfig();
 	const activeLocaleCtx = useActiveLocale();
 	const activeLocale = activeLocaleCtx?.active ?? defaultLocale;
+	const revalidate = useRevalidatePath();
 	const { item, index, initialIndex, subFields, disabled, repeaterName } = props;
 	const itemPath = `${repeaterName}.${index}`;
 
@@ -60,6 +62,7 @@ export function RepeaterRow(props: RepeaterRowProps) {
 			activeLocale,
 			fieldErrors,
 			onChange: (next) => props.onSubFieldChange(node.name ?? "", next),
+			revalidate,
 		});
 	});
 	// Sub-field dependsOn is row-relative (see dependentFields.ts): a sibling
@@ -218,6 +221,8 @@ interface RenderSubFieldInput {
 	activeLocale: string;
 	fieldErrors: Record<string, string>;
 	onChange: (next: unknown) => void;
+	/** Blur-time revalidation of one error path, bound to the nearest form. */
+	revalidate: (path: string, scope: RevalidateScope) => void;
 }
 
 interface SubFieldErrorInput {
@@ -261,6 +266,7 @@ function renderSubField(input: RenderSubFieldInput) {
 		activeLocale,
 		fieldErrors,
 		onChange,
+		revalidate,
 	} = input;
 	if (isNodeHidden(node.meta, condCtx)) {
 		return null;
@@ -287,6 +293,7 @@ function renderSubField(input: RenderSubFieldInput) {
 	const tooltip = (options as { tooltip?: string }).tooltip;
 	const fieldError = subFieldError({ fullPath, isTranslatable, activeLocale, fieldErrors });
 	const description = describedBy(scopedId, fieldError, helperText);
+	const onBlur = () => revalidate(fullPath, "deep");
 	const control = isTranslatable
 		? renderTranslatableSubField({
 				descriptor,
@@ -300,6 +307,7 @@ function renderSubField(input: RenderSubFieldInput) {
 				required,
 				locales,
 				onChange,
+				onBlur,
 			})
 		: renderDescriptor(descriptor, {
 				kind: node.kind,
@@ -311,6 +319,7 @@ function renderSubField(input: RenderSubFieldInput) {
 						name: subName,
 						value: itemValue[subName] ?? null,
 						onChange,
+						onBlur,
 						disabled: fieldDisabled,
 						invalid: fieldError !== undefined,
 						describedBy: description,
@@ -349,6 +358,7 @@ interface RenderTranslatableSubFieldInput {
 	required: boolean;
 	locales: string[];
 	onChange: (next: unknown) => void;
+	onBlur: () => void;
 }
 
 /**
@@ -369,6 +379,7 @@ function renderTranslatableSubField(input: RenderTranslatableSubFieldInput) {
 		required,
 		locales,
 		onChange,
+		onBlur,
 	} = input;
 	// Strip name + translatable before forwarding — the wrapper derives
 	// per-locale names itself and must not see the parent field name.
@@ -385,6 +396,7 @@ function renderTranslatableSubField(input: RenderTranslatableSubFieldInput) {
 		fieldId: scopedId,
 		value,
 		onChange,
+		onBlur,
 		disabled: fieldDisabled,
 		describedBy: description,
 		required,
