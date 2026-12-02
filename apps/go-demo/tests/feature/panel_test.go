@@ -6,6 +6,8 @@ import (
 	"go.laravel.com/db"
 
 	"github.com/DiVotek/tbtop/packages/go/admin/admintest"
+
+	"app/panel"
 )
 
 func panelFor(t *testing.T) (*admintest.Panel, func(published bool) int64) {
@@ -72,4 +74,16 @@ func TestAnInlineCellSavesThroughTheTester(t *testing.T) {
 
 	panel.Page("posts").Table().SetCell(id, "published", true).AssertTableRefreshed("posts")
 	client.AssertDatabaseHas("posts", db.Values{"id": id, "published": true})
+}
+
+// Every page of the panel renders and every table on it loads, so a DSL
+// mistake in any View fails here rather than on someone's first visit.
+func TestEveryPageOfThePanelRenders(t *testing.T) {
+	tester, postID := panelFor(t)
+	id := postID(true)
+
+	tester.CheckPages(panel.Admin(), map[string]admintest.Params{
+		"posts/{post}/edit":      {"post": id},
+		"posts/{post}/documents": {"post": id},
+	})
 }

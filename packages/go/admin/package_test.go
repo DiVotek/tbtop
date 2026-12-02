@@ -1,10 +1,12 @@
 package admin_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/DiVotek/tbtop/packages/go/admin"
+	"github.com/DiVotek/tbtop/packages/go/admin/admintest"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/inertia"
@@ -202,4 +204,38 @@ func TestAbilitiesAndFieldKindsBelongToThePanel(t *testing.T) {
 	}
 	// The other panel declares neither: the kind is unknown there, and the page fails.
 	inertiaGet(client, "/other/posts").AssertServerError()
+}
+
+// recorder keeps a test's reported errors instead of failing it.
+type recorder struct {
+	testing.TB
+	errors []string
+}
+
+func (r *recorder) Errorf(format string, args ...any) { r.errors = append(r.errors, fmt.Sprintf(format, args...)) }
+
+func TestCheckPagesReportsEveryBrokenPage(t *testing.T) {
+	panel := &admin.Panel{Prefix: "/admin", AllowGuests: true, Pages: []*admin.Page{
+		{Path: "fine", View: view("fine")},
+		{Path: "broken", View: func(s *admin.S, _ *admin.PageCtx) (any, error) {
+			return s.Stack(s.Action("orphan")), nil
+		}},
+		{Path: "posts/{post}", View: view("post")},
+		{Path: "posts/{post}/edit", View: view("edit")},
+	}}
+	rec := &recorder{TB: t}
+	admintest.New(rec, install(t, panel).Client, "/admin").CheckPages(panel, map[string]admintest.Params{
+		"posts/{post}/edit": {"post": 1},
+		"gone":              {},
+	})
+
+	joined := strings.Join(rec.errors, "\n")
+	for _, want := range []string{"page [broken]: answered 500", "page [posts/{post}]: needs params {post}", "params for [gone]"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing %q in:\n%s", want, joined)
+		}
+	}
+	if len(rec.errors) != 3 {
+		t.Errorf("want 3 failures, got:\n%s", joined)
+	}
 }
