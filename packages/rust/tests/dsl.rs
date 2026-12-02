@@ -237,12 +237,17 @@ fn a_field_default_seeds_a_form_record_that_has_no_value_for_it() {
         .form(
             "f",
             s.stack((
-                s.select("status").options([FieldOption::new("301", "301")]).default_value("301"),
+                s.select("status")
+                    .options([FieldOption::new("301", "301")])
+                    .default_value("301"),
                 s.text("from").default_value("x"),
                 s.text("to"),
             )),
         )
         .record(json!({ "from": "kept" }));
 
-    assert_eq!(serde_json::Value::Object(form.seeded_record()), json!({ "from": "kept", "status": "301" }));
+    assert_eq!(
+        serde_json::Value::Object(form.seeded_record()),
+        json!({ "from": "kept", "status": "301" })
+    );
 }
