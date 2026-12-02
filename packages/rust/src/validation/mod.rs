@@ -37,6 +37,8 @@ mod engine;
 mod host;
 mod messages;
 pub mod pattern;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
 
