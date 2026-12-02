@@ -122,6 +122,8 @@ pub struct FieldBuilder<K = Dynamic> {
     pub disabled_ranges_fn: Option<DisabledRangesFn>,
     /// Item fields (`repeater`).
     pub nested_fields: Vec<FieldBuilder>,
+    /// Per-locale rule sets of a translatable field (`rules_for_locale`), server-only.
+    locale_rules: Vec<(String, Vec<Rule>)>,
     _kind: PhantomData<fn() -> K>,
 }
 
@@ -145,6 +147,7 @@ impl<K> Clone for FieldBuilder<K> {
             create_fields: self.create_fields.clone(),
             disabled_ranges_fn: self.disabled_ranges_fn.clone(),
             nested_fields: self.nested_fields.clone(),
+            locale_rules: self.locale_rules.clone(),
             _kind: PhantomData,
         }
     }
@@ -203,6 +206,7 @@ impl<K> FieldBuilder<K> {
             create_fields: Vec::new(),
             disabled_ranges_fn: None,
             nested_fields: Vec::new(),
+            locale_rules: Vec::new(),
             _kind: PhantomData,
         }
     }
@@ -225,6 +229,7 @@ impl<K> FieldBuilder<K> {
             create_fields: self.create_fields,
             disabled_ranges_fn: self.disabled_ranges_fn,
             nested_fields: self.nested_fields,
+            locale_rules: self.locale_rules,
             _kind: PhantomData,
         }
     }
@@ -269,6 +274,26 @@ impl<K> FieldBuilder<K> {
     #[must_use]
     pub fn is_translatable(&self) -> bool {
         self.flag("translatable")
+    }
+
+    /// A translatable leaf: its own value is a locale map. A container with item fields
+    /// has no value of its own to translate (PHP `isTranslatableField`).
+    pub(crate) fn is_translatable_leaf(&self) -> bool {
+        self.is_translatable() && self.nested_fields.is_empty()
+    }
+
+    /// The rule set `rules_for_locale` gave `locale`, if any.
+    #[must_use]
+    pub fn locale_rules(&self, locale: &str) -> Option<&[Rule]> {
+        self.locale_rules
+            .iter()
+            .find(|(l, _)| l == locale)
+            .map(|(_, rules)| rules.as_slice())
+    }
+
+    /// The `max_files` cap of an upload, if set.
+    pub(crate) fn max_files_limit(&self) -> Option<u64> {
+        self.options.get("maxFiles").and_then(Value::as_u64)
     }
 
     /// Whether the field accepts several values (`multiple()`).

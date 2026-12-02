@@ -88,8 +88,9 @@ pub(crate) async fn create(
     Json(body): Json<Map<String, Value>>,
 ) -> Result<Response, AdminError> {
     let field = find_field(&page, &route.field)?;
-    let rules = rule_entries_of(field.create_fields.iter());
-    let labels = attribute_entries_of(field.create_fields.iter(), &page.ctx().content_locales);
+    let locales = page.admin().content_locales();
+    let rules = rule_entries_of(field.create_fields.iter(), &locales);
+    let labels = attribute_entries_of(field.create_fields.iter(), &locales);
     let validator = page.admin().validator().attributes(labels);
     let validated = validator.validate(&body, &rules).await?;
     let deps = match body.get("deps") {

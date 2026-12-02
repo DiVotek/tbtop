@@ -56,6 +56,38 @@ impl Page for BriefPage {
     }
 }
 
+struct PostPage;
+
+#[async_trait]
+impl Page for PostPage {
+    fn path(&self) -> &str {
+        "post"
+    }
+
+    fn title(&self) -> &str {
+        "Post"
+    }
+
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
+        let form = s.form(
+            "post",
+            (
+                s.text("headline")
+                    .label("Headline")
+                    .translatable()
+                    .required()
+                    .rules_for_locale("uk", "required|min:3"),
+                s.select("tags")
+                    .label("Tags")
+                    .multiple()
+                    .options([FieldOption::new("a", "A"), FieldOption::new("b", "B")])
+                    .rules("required|in:a,b"),
+            ),
+        );
+        Ok(s.stack((form,)))
+    }
+}
+
 fn app() -> laravel::Application {
     let driver = InMemoryDriver::new().with_table(
         "posts",
@@ -66,9 +98,11 @@ fn app() -> laravel::Application {
                 .unwrap_or_default(),
         ],
     );
-    let panel = TabletopAdmin::in_memory(PanelConfig::new("admin", "/admin"))
+    let config = PanelConfig::new("admin", "/admin").content_locales(["en", "uk"]);
+    let panel = TabletopAdmin::in_memory(config)
         .driver(Arc::new(driver))
-        .page(BriefPage);
+        .page(BriefPage)
+        .page(PostPage);
     support::app([panel])
 }
 
@@ -150,7 +184,7 @@ fn the_attribute_keys_match_php() {
                 .erase()])
             .erase(),
     ];
-    let locales = ["en".to_string(), "uk".to_string()];
+    let locales = ContentLocales::new(["en", "uk"], "en");
     let mut keys = tbtop_admin::dsl::attribute_entries_of(fields.iter(), &locales);
     keys.sort();
     let expected: Vec<(String, String)> = [
@@ -171,7 +205,7 @@ fn the_attribute_keys_match_php() {
 async fn a_translatable_locale_error_names_the_label_and_locale() {
     let s = S::new();
     let fields = [s.text("headline").label("Headline").translatable().erase()];
-    let locales = ["en".to_string(), "uk".to_string()];
+    let locales = ContentLocales::new(["en", "uk"], "en");
     let labels = tbtop_admin::dsl::attribute_entries_of(fields.iter(), &locales);
     // The keys PHP validates a translatable field under (`headline.{locale}`).
     let rules = vec![("headline.uk".to_string(), vec![Rule::Required])];
@@ -187,5 +221,60 @@ async fn a_translatable_locale_error_names_the_label_and_locale() {
     assert_eq!(
         errors["headline.uk"],
         ["The Headline (uk) field is required."]
+    );
+}
+
+#[tokio::test]
+async fn a_translatable_field_validates_per_locale_under_its_label() {
+    let app = app();
+    let res = app
+        .post("/admin/post/forms/post")
+        .json(json!({ "headline": { "en": "", "uk": "" }, "tags": ["a"] }))
+        .await;
+    res.assert_status(422);
+    let errors = &res.json()["errors"];
+    assert_eq!(
+        errors["headline.en"][0],
+        "The Headline (en) field is required."
+    );
+    // `rules_for_locale` replaces the field's rules on `uk`.
+    assert_eq!(
+        errors["headline.uk"][0],
+        "The Headline (uk) field is required."
+    );
+    assert!(errors.get("headline").is_none(), "{errors}");
+
+    let short = app
+        .post("/admin/post/forms/post")
+        .json(json!({ "headline": { "en": "Hi", "uk": "Ok" }, "tags": ["a"] }))
+        .await;
+    short.assert_status(422);
+    assert_eq!(
+        short.json()["errors"]["headline.uk"][0],
+        "The Headline (uk) field must be at least 3 characters."
+    );
+}
+
+#[tokio::test]
+async fn a_multiple_select_checks_each_element_under_its_label() {
+    let app = app();
+    let res = app
+        .post("/admin/post/forms/post")
+        .json(json!({ "headline": { "en": "Hi", "uk": "Привіт" }, "tags": ["a", "zzz"] }))
+        .await;
+    res.assert_status(422);
+    let errors = &res.json()["errors"];
+    assert_eq!(errors["tags.1"][0], "The selected Tags is invalid.");
+    assert!(errors.get("tags").is_none(), "{errors}");
+
+    // `required` stays on the whole field: an empty list fails it once.
+    let empty = app
+        .post("/admin/post/forms/post")
+        .json(json!({ "headline": { "en": "Hi", "uk": "Привіт" }, "tags": [] }))
+        .await;
+    empty.assert_status(422);
+    assert_eq!(
+        empty.json()["errors"]["tags"][0],
+        "The Tags field is required."
     );
 }

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::dsl::{AuthUser, RenderContext};
+use crate::dsl::{AuthUser, ContentLocales, RenderContext};
 use crate::error::AdminError;
 use crate::validation::{HostRule, HostRules, Validator};
 
@@ -142,6 +142,15 @@ impl TabletopAdmin {
             Some(driver) => validator.driver(driver),
             None => validator,
         }
+    }
+
+    /// The content locales translatable fields validate under, with the panel's default
+    /// locale as the default when it is one of them.
+    pub(crate) fn content_locales(&self) -> ContentLocales {
+        ContentLocales::new(
+            self.config.content_locales.iter().cloned(),
+            &self.config.default_locale,
+        )
     }
 
     pub(crate) fn query_driver(&self) -> Result<&dyn QueryDriver, AdminError> {
