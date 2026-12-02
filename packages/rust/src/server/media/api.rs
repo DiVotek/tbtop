@@ -17,11 +17,33 @@ use crate::server::context::{PanelUser, Rejection};
 use crate::server::query::{QueryParams, text};
 use crate::server::respond;
 
+use super::url_import::{self, ImportPolicy};
 use super::{MediaLibrary, MediaListQuery, mime};
 
 /// The panel's media library, for a signed-in user the panel's `media_gate` allows, with
-/// the panel's `media_accept` list.
-pub(crate) struct Media(Arc<dyn MediaLibrary>, Vec<String>);
+/// the panel's media limits.
+pub(crate) struct Media(Arc<dyn MediaLibrary>, Limits);
+
+/// What the panel's media library takes in (`PanelConfig::media_*`).
+pub(crate) struct Limits {
+    accept: Vec<String>,
+    max_size: u64,
+    import_hosts: Vec<String>,
+    import_timeout: u64,
+}
+
+impl Limits {
+    /// PHP's `max:{kilobytes}` validation failure on `file` (`422`), when `size` is over.
+    fn too_large(&self, size: u64) -> Option<Response> {
+        (size > self.max_size).then(|| {
+            let detail = format!(
+                "The file field must not be greater than {} kilobytes.",
+                self.max_size / 1024
+            );
+            respond::invalid("file", &detail, &detail)
+        })
+    }
+}
 
 impl<S: Send + Sync> FromRequestParts<S> for Media {
     type Rejection = Rejection;
@@ -34,7 +56,16 @@ impl<S: Send + Sync> FromRequestParts<S> for Media {
             return Err(AdminError::forbidden("This action is unauthorized.").into());
         }
         match req.admin.media.clone() {
-            Some(media) => Ok(Self(media, req.admin.config.media_accept.clone())),
+            Some(media) => {
+                let config = &req.admin.config;
+                let limits = Limits {
+                    accept: config.media_accept.clone(),
+                    max_size: config.media_max_size,
+                    import_hosts: config.media_import_hosts.clone(),
+                    import_timeout: config.media_import_timeout,
+                };
+                Ok(Self(media, limits))
+            }
             None => {
                 tracing::warn!("media request without a MediaLibrary: call TabletopAdmin::media()");
                 Err(AdminError::not_found("Media library is not enabled.").into())
@@ -133,9 +164,12 @@ pub(crate) async fn index(
 }
 
 pub(crate) async fn upload(
-    Media(media, accept): Media,
+    Media(media, limits): Media,
     Valid(form): Valid<MediaUpload>,
 ) -> Result<Response, AdminError> {
+    if let Some(refused) = limits.too_large(form.file.size()) {
+        return Ok(refused);
+    }
     let name = safe_file_name(form.file.client_name());
     let bytes = form
         .file
@@ -143,13 +177,25 @@ pub(crate) async fn upload(
         .await
         .map_err(AdminError::internal)?
         .to_vec();
-    let Some(content_type) = mime::checked(form.file.content_type(), &name, &bytes, &accept) else {
+    let Some(content_type) = mime::checked(form.file.content_type(), &name, &bytes, &limits.accept)
+    else {
         return Ok(not_allowed());
     };
+    store_new(&*media, name, content_type, bytes, form.folder_id).await
+}
+
+/// Creates the item and stores its bytes (`201` with the item as stored).
+async fn store_new(
+    media: &dyn MediaLibrary,
+    name: String,
+    content_type: String,
+    bytes: Vec<u8>,
+    folder_id: Option<i64>,
+) -> Result<Response, AdminError> {
     let url = format!("/storage/media/{name}");
     let size = bytes.len() as u64;
     let item = media
-        .create_item(name, content_type, size, url, form.folder_id)
+        .create_item(name, content_type, size, url, folder_id)
         .await;
     if item.id == 0 {
         return Err(AdminError::internal_message(
@@ -162,8 +208,11 @@ pub(crate) async fn upload(
     respond::json_of(StatusCode::CREATED, &item)
 }
 
+/// PHP `MediaImportController`: downloads the URL with `UrlFetcher`'s guards (public hosts
+/// only, pinned DNS, no redirects, `media_import_hosts`, `media_max_size`, the accept list)
+/// and stores it like an upload. A refusal is a `422` with PHP's message.
 pub(crate) async fn import_url(
-    Media(media, accept): Media,
+    Media(media, limits): Media,
     Json(body): Json<Map<String, Value>>,
 ) -> Result<Response, AdminError> {
     let Some(url) = body
@@ -178,33 +227,34 @@ pub(crate) async fn import_url(
             "Must be a valid http(s) URL.",
         ));
     };
-    let name = body.get("name").and_then(Value::as_str).map_or_else(
-        || {
-            safe_file_name(
-                url.path_segments()
-                    .and_then(|mut segs| segs.next_back())
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("imported.bin"),
-            )
-        },
-        safe_file_name,
-    );
-    let mime = mime_guess::from_path(&name)
-        .first_or_octet_stream()
-        .essence_str()
-        .to_string();
-    if !mime::allows(&mime, &accept) {
-        return Ok(not_allowed());
-    }
-    let item = media
-        .create_item(name, mime, 0, url.to_string(), int_field(&body, "folderId"))
-        .await;
-    if item.id == 0 {
-        return Err(AdminError::internal_message(
-            "The import could not be stored.",
-        ));
-    }
-    respond::json_of(StatusCode::CREATED, &item)
+    let policy = ImportPolicy {
+        accept: &limits.accept,
+        max_size: limits.max_size,
+        allowed_hosts: &limits.import_hosts,
+        timeout_seconds: limits.import_timeout,
+    };
+    let fetched = match url_import::fetch(&url, &policy).await {
+        Ok(fetched) => fetched,
+        Err(refused) => {
+            return Ok(respond::message(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                refused.message(),
+            ));
+        }
+    };
+    let name = body
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|n| !n.trim().is_empty())
+        .map_or(fetched.name, safe_file_name);
+    store_new(
+        &*media,
+        name,
+        fetched.mime,
+        fetched.bytes,
+        int_field(&body, "folderId"),
+    )
+    .await
 }
 
 pub(crate) async fn show(
@@ -249,10 +299,13 @@ pub(crate) async fn update(
 }
 
 pub(crate) async fn replace(
-    Media(media, accept): Media,
+    Media(media, limits): Media,
     Params(route): Params<IdRoute>,
     Valid(form): Valid<MediaReplace>,
 ) -> Result<Response, AdminError> {
+    if let Some(refused) = limits.too_large(form.file.size()) {
+        return Ok(refused);
+    }
     let name = safe_file_name(form.file.client_name());
     let bytes = form
         .file
@@ -260,7 +313,8 @@ pub(crate) async fn replace(
         .await
         .map_err(AdminError::internal)?
         .to_vec();
-    let Some(content_type) = mime::checked(form.file.content_type(), &name, &bytes, &accept) else {
+    let Some(content_type) = mime::checked(form.file.content_type(), &name, &bytes, &limits.accept)
+    else {
         return Ok(not_allowed());
     };
     let item = media

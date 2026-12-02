@@ -114,7 +114,7 @@ pub(crate) fn extension(mime: &str, name: &str) -> String {
 }
 
 /// PHP `fnmatch` without flags, for accept patterns: `*`, `?` and literal characters.
-fn fnmatch(pattern: &str, text: &str) -> bool {
+pub(crate) fn fnmatch(pattern: &str, text: &str) -> bool {
     let (p, t): (Vec<char>, Vec<char>) = (pattern.chars().collect(), text.chars().collect());
     let (mut pi, mut ti) = (0, 0);
     let mut star: Option<(usize, usize)> = None;

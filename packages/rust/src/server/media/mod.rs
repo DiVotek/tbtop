@@ -6,6 +6,7 @@ mod dimensions;
 pub(crate) mod mime;
 #[cfg(any(feature = "database", test))]
 mod sql;
+mod url_import;
 
 #[cfg(any(feature = "database", test))]
 pub use sql::SqlMediaLibrary;

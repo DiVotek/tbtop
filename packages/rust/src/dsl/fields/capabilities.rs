@@ -51,7 +51,8 @@ capability!(
     HasInputMode: Text, Number
 );
 capability!(
-    /// Kinds holding files (`accept`, `max_files`).
+    /// Kinds holding files (`max_files`). `accept` is per kind: a string on `Upload`, a
+    /// list on `Media`.
     HasFiles: Upload, Media
 );
 
@@ -255,11 +256,6 @@ impl<K: HasInputMode> FieldBuilder<K> {
 }
 
 impl<K: HasFiles> FieldBuilder<K> {
-    /// Accepted MIME types / extensions (`image/*,.pdf`).
-    pub fn accept(self, accept: impl Into<String>) -> Self {
-        self.put("accept", accept.into())
-    }
-
     /// Maximum number of files.
     pub fn max_files(self, count: u64) -> Self {
         self.put("maxFiles", count)
