@@ -5,58 +5,175 @@ use serde_json::{Map, Value};
 use super::enums::{Align, FlexDirection, Justify, MenuStyle, SectionVariant};
 use super::node::{ColumnsSpec, Embedded, Icon, IconPosition, IntoNode, IntoNodes, Node};
 
-/// Common layout options shared by containers (`stack`, `row`, `grid`, `aside`, `collapsible`).
-#[must_use]
+/// `gap`, `class`, `colSpan` and `colStart`: the options every container shares.
 #[derive(Debug, Clone, Default)]
-pub struct LayoutOpts {
-    pub class: Option<String>,
-    pub gap: Option<u8>,
-    pub col_span: Option<ColumnsSpec>,
-    pub col_start: Option<ColumnsSpec>,
+struct LayoutParts {
+    class: Option<String>,
+    gap: Option<u8>,
+    col_span: Option<ColumnsSpec>,
+    col_start: Option<ColumnsSpec>,
 }
 
-impl LayoutOpts {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn gap(mut self, gap: u8) -> Self {
+impl LayoutParts {
+    fn set_gap(&mut self, gap: u8) {
         assert!(gap <= 12, "gap must be between 0 and 12");
         self.gap = Some(gap);
-        self
     }
 
-    pub fn class(mut self, class: impl Into<String>) -> Self {
-        self.class = Some(class.into());
-        self
+    /// Writes the options in wire order: `gap`, `class`, `colSpan`, `colStart`.
+    fn apply(self, opts: &mut Map<String, Value>) {
+        if let Some(gap) = self.gap {
+            opts.insert("gap".into(), Value::Number(gap.into()));
+        }
+        self.apply_placement(opts);
     }
 
-    pub fn col_span(mut self, span: impl Into<ColumnsSpec>) -> Self {
-        self.col_span = Some(span.into());
-        self
-    }
-
-    pub fn col_start(mut self, start: impl Into<ColumnsSpec>) -> Self {
-        self.col_start = Some(start.into());
-        self
+    /// Writes `class`, `colSpan` and `colStart` (no `gap`).
+    fn apply_placement(self, opts: &mut Map<String, Value>) {
+        if let Some(class) = self.class {
+            opts.insert("class".into(), Value::String(class));
+        }
+        if let Some(span) = self.col_span {
+            opts.insert("colSpan".into(), span.to_value());
+        }
+        if let Some(start) = self.col_start {
+            opts.insert("colStart".into(), start.to_value());
+        }
     }
 }
 
-/// Options for [`flex`].
+/// `class`, `column_span`, `column_start` (and `gap` when the container has one) on a builder
+/// with a `parts: LayoutParts` field, plus `schema` for its `children: Vec<Node>`.
+macro_rules! layout_setters {
+    ($ty:ty, gap) => {
+        impl $ty {
+            /// Gap between children, `0..=12`.
+            ///
+            /// # Panics
+            ///
+            /// Panics when `gap` is above 12.
+            pub fn gap(mut self, gap: u8) -> Self {
+                self.parts.set_gap(gap);
+                self
+            }
+        }
+        layout_setters!($ty);
+    };
+    ($ty:ty) => {
+        impl $ty {
+            /// Extra CSS classes.
+            pub fn class(mut self, class: impl Into<String>) -> Self {
+                self.parts.class = Some(class.into());
+                self
+            }
+
+            /// Columns spanned inside a parent grid.
+            pub fn column_span(mut self, span: impl Into<ColumnsSpec>) -> Self {
+                self.parts.col_span = Some(span.into());
+                self
+            }
+
+            /// Start column inside a parent grid.
+            pub fn column_start(mut self, start: impl Into<ColumnsSpec>) -> Self {
+                self.parts.col_start = Some(start.into());
+                self
+            }
+
+            /// The container's children.
+            pub fn schema(mut self, children: impl IntoNodes) -> Self {
+                self.children = children.into_nodes();
+                self
+            }
+        }
+    };
+}
+
+/// Builders for the plain `stack` / `row` / `aside` containers.
+macro_rules! plain_container {
+    ($(#[$doc:meta])* $name:ident, $kind:literal) => {
+        $(#[$doc])*
+        #[must_use]
+        #[derive(Debug, Clone, Default)]
+        pub struct $name {
+            parts: LayoutParts,
+            children: Vec<Node>,
+        }
+
+        impl $name {
+            /// An empty container; add children with `schema`.
+            pub fn new() -> Self {
+                Self::default()
+            }
+        }
+
+        layout_setters!($name, gap);
+
+        impl IntoNode for $name {
+            fn into_node(self) -> Node {
+                let mut opts = Map::new();
+                self.parts.apply(&mut opts);
+                container($kind, opts, self.children)
+            }
+        }
+    };
+}
+
+plain_container!(
+    /// Vertical stack (`s.stack_layout()`; `s.stack(children)` is the short form).
+    StackBuilder,
+    "stack"
+);
+plain_container!(
+    /// Horizontal row (`s.row_layout()`; `s.row(children)` is the short form).
+    RowBuilder,
+    "row"
+);
+
+/// Grid container (`s.grid(cols)`).
+#[must_use]
+#[derive(Debug, Clone)]
+pub struct GridBuilder {
+    cols: ColumnsSpec,
+    parts: LayoutParts,
+    children: Vec<Node>,
+}
+
+impl GridBuilder {
+    /// A grid with `cols` columns (a fixed count or per-breakpoint [`super::Breakpoints`]).
+    pub fn new(cols: impl Into<ColumnsSpec>) -> Self {
+        Self {
+            cols: cols.into(),
+            parts: LayoutParts::default(),
+            children: Vec::new(),
+        }
+    }
+}
+
+layout_setters!(GridBuilder, gap);
+
+impl IntoNode for GridBuilder {
+    fn into_node(self) -> Node {
+        let mut opts = Map::new();
+        opts.insert("cols".into(), self.cols.to_value());
+        self.parts.apply(&mut opts);
+        container("grid", opts, self.children)
+    }
+}
+
+/// Flexbox container (`s.flex()`).
 #[must_use]
 #[derive(Debug, Clone, Default)]
-pub struct FlexOpts {
-    pub direction: Option<FlexDirection>,
-    pub justify: Option<Justify>,
-    pub align: Option<Align>,
-    pub gap: Option<u8>,
-    pub wrap: Option<bool>,
-    pub class: Option<String>,
-    pub col_span: Option<ColumnsSpec>,
-    pub col_start: Option<ColumnsSpec>,
+pub struct FlexBuilder {
+    direction: Option<FlexDirection>,
+    justify: Option<Justify>,
+    align: Option<Align>,
+    wrap: bool,
+    parts: LayoutParts,
+    children: Vec<Node>,
 }
 
-impl FlexOpts {
+impl FlexBuilder {
+    /// An empty flex row.
     pub fn new() -> Self {
         Self::default()
     }
@@ -79,128 +196,238 @@ impl FlexOpts {
         self
     }
 
-    pub fn gap(mut self, gap: u8) -> Self {
-        assert!(gap <= 12, "gap must be between 0 and 12");
-        self.gap = Some(gap);
-        self
-    }
-
-    pub fn wrap(mut self, wrap: bool) -> Self {
-        self.wrap = Some(wrap);
-        self
-    }
-
-    pub fn class(mut self, class: impl Into<String>) -> Self {
-        self.class = Some(class.into());
+    /// Lets children wrap onto new lines.
+    pub fn wrap(mut self) -> Self {
+        self.wrap = true;
         self
     }
 }
 
-/// Options for [`section`].
+layout_setters!(FlexBuilder, gap);
+
+impl IntoNode for FlexBuilder {
+    fn into_node(self) -> Node {
+        let mut embedded = Embedded::default();
+        let mut opts = Map::new();
+        let direction = self.direction.unwrap_or(FlexDirection::Row);
+        opts.insert("direction".into(), direction.as_str().into());
+        opts.insert("children".into(), embedded.list(self.children));
+        if let Some(justify) = self.justify {
+            opts.insert("justify".into(), justify.as_str().into());
+        }
+        if let Some(align) = self.align {
+            opts.insert("align".into(), align.as_str().into());
+        }
+        if let Some(gap) = self.parts.gap {
+            opts.insert("gap".into(), Value::Number(gap.into()));
+        }
+        if self.wrap {
+            opts.insert("wrap".into(), Value::Bool(true));
+        }
+        self.parts.apply_placement(&mut opts);
+        Node::with_parts("flex", opts, None, Map::new()).with_embedded(embedded)
+    }
+}
+
+/// Titled section (`s.section()`).
 #[must_use]
 #[derive(Debug, Clone, Default)]
-pub struct SectionOpts {
-    pub title: Option<String>,
-    pub description: Option<String>,
-    pub icon: Option<Icon>,
-    pub aside: Option<Node>,
-    pub collapsible: Option<bool>,
-    pub collapsed: Option<bool>,
-    pub columns: Option<ColumnsSpec>,
-    pub url: Option<String>,
-    pub open_url_in_new_tab: bool,
-    pub actions: Vec<Node>,
-    pub variant: Option<SectionVariant>,
-    pub class: Option<String>,
-    pub col_span: Option<ColumnsSpec>,
-    pub col_start: Option<ColumnsSpec>,
+pub struct SectionBuilder {
+    title: Option<String>,
+    description: Option<String>,
+    icon: Option<Icon>,
+    aside: Option<Node>,
+    collapsible: bool,
+    collapsed: bool,
+    columns: Option<ColumnsSpec>,
+    url: Option<String>,
+    open_url_in_new_tab: bool,
+    actions: Vec<Node>,
+    variant: Option<SectionVariant>,
+    parts: LayoutParts,
+    children: Vec<Node>,
 }
 
-impl SectionOpts {
+impl SectionBuilder {
+    /// An untitled, empty section.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Heading.
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self
     }
 
+    /// Text under the heading.
     pub fn description(mut self, desc: impl Into<String>) -> Self {
         self.description = Some(desc.into());
         self
     }
 
+    /// Heading icon, left of the title.
     pub fn icon(self, name: impl Into<String>) -> Self {
         self.icon_pos(name, IconPosition::Left)
     }
 
+    /// Heading icon at `position`.
     pub fn icon_pos(mut self, name: impl Into<String>, position: IconPosition) -> Self {
         self.icon = Some(Icon::new(name, position));
         self
     }
 
+    /// Content beside the heading.
     pub fn aside(mut self, node: impl IntoNode) -> Self {
         self.aside = Some(node.into_node());
         self
     }
 
-    pub fn collapsible(mut self, collapsible: bool) -> Self {
-        self.collapsible = Some(collapsible);
+    /// Lets the user fold the section.
+    pub fn collapsible(mut self) -> Self {
+        self.collapsible = true;
         self
     }
 
-    pub fn collapsed(mut self, collapsed: bool) -> Self {
-        self.collapsed = Some(collapsed);
+    /// Starts folded.
+    pub fn collapsed(mut self) -> Self {
+        self.collapsed = true;
         self
     }
 
+    /// Lays the children out in a grid.
     pub fn columns(mut self, cols: impl Into<ColumnsSpec>) -> Self {
         self.columns = Some(cols.into());
         self
     }
 
+    /// Makes the heading a link.
     pub fn url(mut self, url: impl Into<String>) -> Self {
         self.url = Some(url.into());
         self
     }
 
-    pub fn open_url_in_new_tab(mut self, new_tab: bool) -> Self {
-        self.open_url_in_new_tab = new_tab;
+    /// Opens the heading link in a new tab.
+    pub fn open_url_in_new_tab(mut self) -> Self {
+        self.open_url_in_new_tab = true;
         self
     }
 
+    /// Header actions.
     pub fn actions(mut self, actions: impl IntoNodes) -> Self {
         self.actions = actions.into_nodes();
         self
     }
 
+    /// Visual variant.
     pub fn variant(mut self, variant: SectionVariant) -> Self {
         self.variant = Some(variant);
         self
     }
+}
 
-    pub fn col_span(mut self, span: impl Into<ColumnsSpec>) -> Self {
-        self.col_span = Some(span.into());
+layout_setters!(SectionBuilder);
+
+impl IntoNode for SectionBuilder {
+    fn into_node(self) -> Node {
+        let mut embedded = Embedded::default();
+        let mut opts = Map::new();
+        if let Some(title) = self.title {
+            opts.insert("title".into(), Value::String(title));
+        }
+        if let Some(desc) = self.description {
+            opts.insert("description".into(), Value::String(desc));
+        }
+        if let Some(icon) = self.icon {
+            opts.insert("icon".into(), icon.to_value());
+        }
+        if let Some(aside) = self.aside.and_then(|a| embedded.one(a)) {
+            opts.insert("aside".into(), aside);
+        }
+        if self.collapsible {
+            opts.insert("collapsible".into(), Value::Bool(true));
+        }
+        if self.collapsed {
+            opts.insert("collapsed".into(), Value::Bool(true));
+        }
+        if let Some(cols) = self.columns {
+            opts.insert("columns".into(), cols.to_value());
+        }
+        if let Some(url) = self.url {
+            opts.insert("url".into(), Value::String(url));
+        }
+        if self.open_url_in_new_tab {
+            opts.insert("newTab".into(), Value::Bool(true));
+        }
+        if !self.actions.is_empty() {
+            opts.insert("actions".into(), embedded.list(self.actions));
+        }
+        if let Some(variant) = self.variant {
+            opts.insert("variant".into(), variant.as_str().into());
+        }
+        self.parts.apply_placement(&mut opts);
+        opts.insert("children".into(), embedded.list(self.children));
+        Node::with_parts("section", opts, None, Map::new()).with_embedded(embedded)
+    }
+}
+
+/// Collapsible panel (`s.collapsible(label)`).
+#[must_use]
+#[derive(Debug, Clone)]
+pub struct CollapsibleBuilder {
+    label: String,
+    collapsed: bool,
+    children: Vec<Node>,
+}
+
+impl CollapsibleBuilder {
+    /// An open panel titled `label`.
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            collapsed: false,
+            children: Vec::new(),
+        }
+    }
+
+    /// Starts folded.
+    pub fn collapsed(mut self) -> Self {
+        self.collapsed = true;
+        self
+    }
+
+    /// The panel's children.
+    pub fn schema(mut self, children: impl IntoNodes) -> Self {
+        self.children = children.into_nodes();
         self
     }
 }
 
-/// One tab inside [`tabs`].
-#[must_use]
-#[derive(Debug, Clone)]
-pub struct TabSpec {
-    pub name: String,
-    pub label: String,
-    pub body: Option<Node>,
-    pub children: Vec<Node>,
-    pub columns: Option<ColumnsSpec>,
-    pub icon: Option<Icon>,
-    pub badge: Option<String>,
-    pub active: bool,
+impl IntoNode for CollapsibleBuilder {
+    fn into_node(self) -> Node {
+        let mut opts = Map::new();
+        opts.insert("collapsed".into(), Value::Bool(self.collapsed));
+        opts.insert("label".into(), Value::String(self.label));
+        container("collapsible", opts, self.children)
+    }
 }
 
-impl TabSpec {
+/// One panel inside [`TabsBuilder`] (`s.tab(name, label)`).
+#[must_use]
+#[derive(Debug, Clone)]
+pub struct TabPanel {
+    name: String,
+    label: String,
+    body: Option<Node>,
+    children: Vec<Node>,
+    columns: Option<ColumnsSpec>,
+    icon: Option<Icon>,
+    badge: Option<String>,
+    active: bool,
+}
+
+impl TabPanel {
+    /// A tab keyed `name` (the URL value) and titled `label`.
     pub fn new(name: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -214,33 +441,39 @@ impl TabSpec {
         }
     }
 
+    /// One node as the whole body (instead of [`TabPanel::schema`]).
     pub fn body(mut self, node: impl IntoNode) -> Self {
         self.body = Some(node.into_node());
         self
     }
 
-    pub fn children(mut self, children: impl IntoNodes) -> Self {
+    /// The tab's children, stacked (or in a grid with [`TabPanel::columns`]).
+    pub fn schema(mut self, children: impl IntoNodes) -> Self {
         self.children = children.into_nodes();
         self
     }
 
+    /// Lays the children out in a grid.
     pub fn columns(mut self, cols: impl Into<ColumnsSpec>) -> Self {
         self.columns = Some(cols.into());
         self
     }
 
+    /// Icon before the label.
     pub fn icon(mut self, name: impl Into<String>) -> Self {
         self.icon = Some(Icon::new(name, IconPosition::Left));
         self
     }
 
+    /// Badge after the label.
     pub fn badge(mut self, badge: impl Into<String>) -> Self {
         self.badge = Some(badge.into());
         self
     }
 
-    pub fn active(mut self, active: bool) -> Self {
-        self.active = active;
+    /// Opens on this tab.
+    pub fn active(mut self) -> Self {
+        self.active = true;
         self
     }
 
@@ -250,7 +483,7 @@ impl TabSpec {
         m.insert("label".into(), Value::String(self.label));
         let body = match (self.body, self.columns) {
             (Some(b), _) => b,
-            (None, Some(cols)) => grid(cols, self.children),
+            (None, Some(cols)) => GridBuilder::new(cols).schema(self.children).into_node(),
             (None, None) => stack(self.children),
         };
         m.insert("body".into(), embedded.one(body).unwrap_or(Value::Null));
@@ -267,18 +500,50 @@ impl TabSpec {
     }
 }
 
-fn apply_layout_opts(opts: &mut Map<String, Value>, layout: LayoutOpts) {
-    if let Some(gap) = layout.gap {
-        opts.insert("gap".into(), Value::Number(gap.into()));
+/// Tabbed panels (`s.tabs()`).
+#[must_use]
+#[derive(Debug, Clone, Default)]
+pub struct TabsBuilder {
+    name: Option<String>,
+    tabs: Vec<TabPanel>,
+}
+
+impl TabsBuilder {
+    /// No tabs yet; add them with [`TabsBuilder::tab`] or [`TabsBuilder::tabs`].
+    pub fn new() -> Self {
+        Self::default()
     }
-    if let Some(class) = layout.class {
-        opts.insert("class".into(), Value::String(class));
+
+    /// Keeps the active tab in the URL under `key` (the node's name).
+    pub fn persist_in_url(mut self, key: impl Into<String>) -> Self {
+        self.name = Some(key.into());
+        self
     }
-    if let Some(span) = layout.col_span {
-        opts.insert("colSpan".into(), span.to_value());
+
+    /// Appends one tab.
+    pub fn tab(mut self, tab: TabPanel) -> Self {
+        self.tabs.push(tab);
+        self
     }
-    if let Some(start) = layout.col_start {
-        opts.insert("colStart".into(), start.to_value());
+
+    /// Appends tabs.
+    pub fn tabs(mut self, tabs: impl IntoIterator<Item = TabPanel>) -> Self {
+        self.tabs.extend(tabs);
+        self
+    }
+}
+
+impl IntoNode for TabsBuilder {
+    fn into_node(self) -> Node {
+        let mut embedded = Embedded::default();
+        let list: Vec<Value> = self
+            .tabs
+            .into_iter()
+            .map(|tab| tab.into_value(&mut embedded))
+            .collect();
+        let mut opts = Map::new();
+        opts.insert("tabs".into(), Value::Array(list));
+        Node::with_parts("tabs", opts, self.name, Map::new()).with_embedded(embedded)
     }
 }
 
@@ -289,151 +554,19 @@ fn container(kind: &str, mut opts: Map<String, Value>, children: impl IntoNodes)
     Node::with_parts(kind, opts, None, Map::new()).with_embedded(embedded)
 }
 
-/// Vertical stack.
+/// Vertical stack (short form of [`StackBuilder`]).
 pub fn stack(children: impl IntoNodes) -> Node {
-    stack_with(children, LayoutOpts::default())
+    container("stack", Map::new(), children)
 }
 
-/// Vertical stack with layout options.
-pub fn stack_with(children: impl IntoNodes, layout: LayoutOpts) -> Node {
-    let mut opts = Map::new();
-    apply_layout_opts(&mut opts, layout);
-    container("stack", opts, children)
-}
-
-/// Horizontal row.
+/// Horizontal row (short form of [`RowBuilder`]).
 pub fn row(children: impl IntoNodes) -> Node {
-    row_with(children, LayoutOpts::default())
-}
-
-/// Horizontal row with layout options.
-pub fn row_with(children: impl IntoNodes, layout: LayoutOpts) -> Node {
-    let mut opts = Map::new();
-    apply_layout_opts(&mut opts, layout);
-    container("row", opts, children)
-}
-
-/// Flexbox container.
-pub fn flex(children: impl IntoNodes, flex_opts: FlexOpts) -> Node {
-    let mut embedded = Embedded::default();
-    let mut opts = Map::new();
-    let direction = flex_opts.direction.unwrap_or(FlexDirection::Row);
-    opts.insert("direction".into(), direction.as_str().into());
-    opts.insert("children".into(), embedded.list(children));
-    if let Some(justify) = flex_opts.justify {
-        opts.insert("justify".into(), justify.as_str().into());
-    }
-    if let Some(align) = flex_opts.align {
-        opts.insert("align".into(), align.as_str().into());
-    }
-    if let Some(gap) = flex_opts.gap {
-        opts.insert("gap".into(), Value::Number(gap.into()));
-    }
-    if let Some(wrap) = flex_opts.wrap {
-        opts.insert("wrap".into(), Value::Bool(wrap));
-    }
-    if let Some(class) = flex_opts.class {
-        opts.insert("class".into(), Value::String(class));
-    }
-    if let Some(span) = flex_opts.col_span {
-        opts.insert("colSpan".into(), span.to_value());
-    }
-    if let Some(start) = flex_opts.col_start {
-        opts.insert("colStart".into(), start.to_value());
-    }
-    Node::with_parts("flex", opts, None, Map::new()).with_embedded(embedded)
-}
-
-/// Grid with `cols` columns.
-pub fn grid(cols: impl Into<ColumnsSpec>, children: impl IntoNodes) -> Node {
-    grid_with(cols, LayoutOpts::default(), children)
-}
-
-/// Grid with layout options.
-pub fn grid_with(
-    cols: impl Into<ColumnsSpec>,
-    layout: LayoutOpts,
-    children: impl IntoNodes,
-) -> Node {
-    let mut opts = Map::new();
-    opts.insert("cols".into(), cols.into().to_value());
-    apply_layout_opts(&mut opts, layout);
-    container("grid", opts, children)
-}
-
-/// Titled section.
-pub fn section(section_opts: SectionOpts, children: impl IntoNodes) -> Node {
-    let mut embedded = Embedded::default();
-    let mut opts = Map::new();
-    if let Some(title) = section_opts.title {
-        opts.insert("title".into(), Value::String(title));
-    }
-    if let Some(desc) = section_opts.description {
-        opts.insert("description".into(), Value::String(desc));
-    }
-    if let Some(icon) = section_opts.icon {
-        opts.insert("icon".into(), icon.to_value());
-    }
-    if let Some(aside) = section_opts.aside.and_then(|a| embedded.one(a)) {
-        opts.insert("aside".into(), aside);
-    }
-    if let Some(collapsible) = section_opts.collapsible {
-        opts.insert("collapsible".into(), Value::Bool(collapsible));
-    }
-    if let Some(collapsed) = section_opts.collapsed {
-        opts.insert("collapsed".into(), Value::Bool(collapsed));
-    }
-    if let Some(cols) = section_opts.columns {
-        opts.insert("columns".into(), cols.to_value());
-    }
-    if let Some(url) = section_opts.url {
-        opts.insert("url".into(), Value::String(url));
-    }
-    if section_opts.open_url_in_new_tab {
-        opts.insert("newTab".into(), Value::Bool(true));
-    }
-    if !section_opts.actions.is_empty() {
-        opts.insert("actions".into(), embedded.list(section_opts.actions));
-    }
-    if let Some(variant) = section_opts.variant {
-        opts.insert("variant".into(), variant.as_str().into());
-    }
-    if let Some(class) = section_opts.class {
-        opts.insert("class".into(), Value::String(class));
-    }
-    if let Some(span) = section_opts.col_span {
-        opts.insert("colSpan".into(), span.to_value());
-    }
-    if let Some(start) = section_opts.col_start {
-        opts.insert("colStart".into(), start.to_value());
-    }
-    opts.insert("children".into(), embedded.list(children));
-    Node::with_parts("section", opts, None, Map::new()).with_embedded(embedded)
-}
-
-/// Collapsible panel.
-pub fn collapsible(label: impl Into<String>, collapsed: bool, children: impl IntoNodes) -> Node {
-    let mut opts = Map::new();
-    opts.insert("collapsed".into(), Value::Bool(collapsed));
-    opts.insert("label".into(), Value::String(label.into()));
-    container("collapsible", opts, children)
+    container("row", Map::new(), children)
 }
 
 /// Side column.
 pub fn aside(children: impl IntoNodes) -> Node {
     container("aside", Map::new(), children)
-}
-
-/// Tabbed panels; `name` keeps the active tab in the URL.
-pub fn tabs(tabs_list: impl IntoIterator<Item = TabSpec>, name: Option<&str>) -> Node {
-    let mut embedded = Embedded::default();
-    let list: Vec<Value> = tabs_list
-        .into_iter()
-        .map(|spec| spec.into_value(&mut embedded))
-        .collect();
-    let mut opts = Map::new();
-    opts.insert("tabs".into(), Value::Array(list));
-    Node::with_parts("tabs", opts, name.map(String::from), Map::new()).with_embedded(embedded)
 }
 
 /// A group of actions rendered as buttons (default) or a dropdown.

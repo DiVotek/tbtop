@@ -15,7 +15,10 @@ use super::effects::Effects;
 use super::enums::{ChartType, MenuStyle, Need, TextVariant};
 use super::fields::{Dynamic, FieldBuilder, kind as fk};
 use super::form::{FormBuilder, IntoFormChildren};
-use super::layout::{self, FlexOpts, LayoutOpts, SectionOpts, TabSpec};
+use super::layout::{
+    self, CollapsibleBuilder, FlexBuilder, GridBuilder, RowBuilder, SectionBuilder, StackBuilder,
+    TabPanel, TabsBuilder,
+};
 use super::node::{ColumnsSpec, IntoNode, IntoNodes, Node};
 use super::table::TableBuilder;
 use super::widgets::{ChartBuilder, ListBuilder, ListItem, LiveRegion, Stat};
@@ -46,49 +49,59 @@ impl S {
 
     // --- Layout & Chrome ---
 
+    /// Vertical stack of `children` (short form; [`S::stack_layout`] takes options).
     pub fn stack(&self, children: impl IntoNodes) -> Node {
         layout::stack(children)
     }
 
-    pub fn stack_with(&self, children: impl IntoNodes, opts: LayoutOpts) -> Node {
-        layout::stack_with(children, opts)
+    /// Vertical stack builder: `.gap(..)`, `.class(..)`, `.schema(children)`.
+    pub fn stack_layout(&self) -> StackBuilder {
+        StackBuilder::new()
     }
 
+    /// Horizontal row of `children` (short form; [`S::row_layout`] takes options).
     pub fn row(&self, children: impl IntoNodes) -> Node {
         layout::row(children)
     }
 
-    pub fn row_with(&self, children: impl IntoNodes, opts: LayoutOpts) -> Node {
-        layout::row_with(children, opts)
+    /// Horizontal row builder: `.gap(..)`, `.class(..)`, `.schema(children)`.
+    pub fn row_layout(&self) -> RowBuilder {
+        RowBuilder::new()
     }
 
-    pub fn flex(&self, children: impl IntoNodes, opts: FlexOpts) -> Node {
-        layout::flex(children, opts)
+    /// Flexbox container: `.direction(..)`, `.justify(..)`, `.schema(children)`.
+    pub fn flex(&self) -> FlexBuilder {
+        FlexBuilder::new()
     }
 
-    pub fn grid(&self, cols: impl Into<ColumnsSpec>, children: impl IntoNodes) -> Node {
-        layout::grid(cols, children)
+    /// Grid with `cols` columns: `.gap(..)`, `.schema(children)`.
+    pub fn grid(&self, cols: impl Into<ColumnsSpec>) -> GridBuilder {
+        GridBuilder::new(cols)
     }
 
-    pub fn section(&self, opts: SectionOpts, children: impl IntoNodes) -> Node {
-        layout::section(opts, children)
+    /// Section: `.title(..)`, `.description(..)`, `.schema(children)`.
+    pub fn section(&self) -> SectionBuilder {
+        SectionBuilder::new()
     }
 
-    pub fn collapsible(
-        &self,
-        label: impl Into<String>,
-        collapsed: bool,
-        children: impl IntoNodes,
-    ) -> Node {
-        layout::collapsible(label, collapsed, children)
+    /// Collapsible panel titled `label`: `.collapsed()`, `.schema(children)`.
+    pub fn collapsible(&self, label: impl Into<String>) -> CollapsibleBuilder {
+        CollapsibleBuilder::new(label)
     }
 
+    /// Side column.
     pub fn aside(&self, children: impl IntoNodes) -> Node {
         layout::aside(children)
     }
 
-    pub fn tabs(&self, tabs: impl IntoIterator<Item = TabSpec>, name: Option<&str>) -> Node {
-        layout::tabs(tabs, name)
+    /// Tabbed panels: `.tab(s.tab(..))`, `.persist_in_url(..)`.
+    pub fn tabs(&self) -> TabsBuilder {
+        TabsBuilder::new()
+    }
+
+    /// One tab for [`S::tabs`]: `.schema(children)` or `.body(node)`.
+    pub fn tab(&self, name: impl Into<String>, label: impl Into<String>) -> TabPanel {
+        TabPanel::new(name, label)
     }
 
     pub fn action_group(&self, label: impl Into<String>, actions: impl IntoNodes) -> Node {

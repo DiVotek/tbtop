@@ -41,14 +41,13 @@ fn build_kitchen_sink() -> Node {
             .variant(TextVariant::Muted)
             .into_node(),
         s.display_divider(),
-        s.section(
-            SectionOpts::new()
-                .title("Display primitives")
-                .description("Read-only render blocks for detail/show pages.")
-                .icon("monitor")
-                .collapsible(true)
-                .columns(2),
-            [
+        s.section()
+            .title("Display primitives")
+            .description("Read-only render blocks for detail/show pages.")
+            .icon("monitor")
+            .collapsible()
+            .columns(2)
+            .schema([
                 s.display_value("active")
                     .badge([("active", BadgeSpec::new("Active", "success"))])
                     .into_node(),
@@ -102,11 +101,10 @@ fn build_kitchen_sink() -> Node {
                 }))
                 .into_node(),
                 s.display_key_value(kv).into_node(),
-            ],
-        ),
-        s.grid(
-            Breakpoints::new().sm(1).md(2).lg(4),
-            [
+            ])
+            .into_node(),
+        s.grid(Breakpoints::new().sm(1).md(2).lg(4))
+            .schema([
                 s.stat("Revenue")
                     .value(42)
                     .delta("+8%", DeltaDirection::Up)
@@ -144,19 +142,19 @@ fn build_kitchen_sink() -> Node {
                         s.date("from"),
                     ])
                     .into_node(),
-            ],
-        ),
-        s.section(
-            SectionOpts::new()
-                .title("Recently updated")
-                .url("https://example.com/changelog")
-                .open_url_in_new_tab(true)
-                .actions([s
-                    .action("openRecent")
-                    .label("Open pages")
-                    .url("/admin/pages")
-                    .link()]),
-            [s.list("recent")
+            ])
+            .into_node(),
+        s.section()
+            .title("Recently updated")
+            .url("https://example.com/changelog")
+            .open_url_in_new_tab()
+            .actions([s
+                .action("openRecent")
+                .label("Open pages")
+                .url("/admin/pages")
+                .link()])
+            .schema([s
+                .list("recent")
                 .items([
                     ListItem::new("Home")
                         .meta("2h")
@@ -166,43 +164,44 @@ fn build_kitchen_sink() -> Node {
                         .color(ListItemColor::Success)
                         .url("/admin/pages/2"),
                 ])
-                .into_node()],
-        ),
-        s.section(
-            SectionOpts::new()
-                .title("Form")
-                .icon_pos("file-text", IconPosition::Right)
-                .aside(
-                    s.display_text("Fill every field to see full validation coverage.")
-                        .variant(TextVariant::Muted),
-                ),
-            [post_form(&s)],
-        ),
-        s.tabs(
-            [
-                TabSpec::new("main", "Main")
+                .into_node()])
+            .into_node(),
+        s.section()
+            .title("Form")
+            .icon_pos("file-text", IconPosition::Right)
+            .aside(
+                s.display_text("Fill every field to see full validation coverage.")
+                    .variant(TextVariant::Muted),
+            )
+            .schema([post_form(&s)])
+            .into_node(),
+        s.tabs()
+            .persist_in_url("content")
+            .tab(
+                s.tab("main", "Main")
                     .body(s.display_text("Tab body").variant(TextVariant::Subheading))
                     .icon("star")
                     .badge("3")
-                    .active(true),
-                TabSpec::new("more", "More")
+                    .active(),
+            )
+            .tab(
+                s.tab("more", "More")
                     .body(s.display_text("Second tab").variant(TextVariant::Muted)),
-                TabSpec::new("grid", "Grid")
-                    .children([
+            )
+            .tab(
+                s.tab("grid", "Grid")
+                    .schema([
                         s.display_text("Left").variant(TextVariant::Body),
                         s.display_text("Right").variant(TextVariant::Body),
                     ])
                     .columns(2),
-            ],
-            Some("content"),
-        ),
+            )
+            .into_node(),
         posts_table(&s),
         s.actions_row(modal_actions(&s)),
-        s.collapsible(
-            "Advanced options",
-            false,
-            [s.text("meta_title").label("Meta title")],
-        ),
+        s.collapsible("Advanced options")
+            .schema([s.text("meta_title").label("Meta title")])
+            .into_node(),
         s.aside([s.text("sidebar_note").label("Note")]),
         s.action_group(
             "Publish actions",
@@ -219,33 +218,32 @@ fn build_kitchen_sink() -> Node {
                     .handle(|_| Effects::new(), [Need::Row]),
             ],
         ),
-        s.flex(
-            [s.text("flex_a"), s.text("flex_b")],
-            FlexOpts::new()
-                .direction(FlexDirection::Row)
-                .justify(Justify::Between)
-                .align(Align::Center)
-                .gap(4)
-                .wrap(true),
-        ),
-        s.row_with(
-            [
+        s.flex()
+            .direction(FlexDirection::Row)
+            .justify(Justify::Between)
+            .align(Align::Center)
+            .gap(4)
+            .wrap()
+            .schema((s.text("flex_a"), s.text("flex_b")))
+            .into_node(),
+        s.row_layout()
+            .gap(2)
+            .class("items-center")
+            .schema([
                 s.logo(),
                 s.nav_menu(),
                 s.spacer(),
                 s.locale_switcher(None),
                 s.notifications(),
                 s.user_menu(None),
-            ],
-            LayoutOpts::new().gap(2).class("items-center"),
-        ),
-        s.flex(
-            [
+            ])
+            .into_node(),
+        s.flex()
+            .schema([
                 s.unsaved_indicator(None),
                 s.unsaved_indicator(Some("Custom label")),
-            ],
-            FlexOpts::new(),
-        ),
+            ])
+            .into_node(),
     ])
 }
 

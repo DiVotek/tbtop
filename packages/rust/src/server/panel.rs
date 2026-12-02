@@ -217,10 +217,11 @@ impl UserMenuItem {
 /// at serialization time — use `url()` or `custom()` actions instead.
 pub trait Chrome: Send + Sync {
     fn header(&self, s: &S) -> Option<Node> {
-        Some(s.flex(
-            [s.user_menu(None)],
-            crate::dsl::FlexOpts::new().align(crate::dsl::Align::Center),
-        ))
+        let header = s
+            .flex()
+            .align(crate::dsl::Align::Center)
+            .schema([s.user_menu(None)]);
+        Some(crate::dsl::IntoNode::into_node(header))
     }
 
     fn sidebar(&self, s: &S) -> Option<Node> {

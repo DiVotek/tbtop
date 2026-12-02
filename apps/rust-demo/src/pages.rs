@@ -60,97 +60,86 @@ fn post_form_fields(s: &S, store: &Arc<BlogStore>) -> Vec<FormChild> {
     let store_for_author = Arc::clone(store);
 
     tbtop_admin::form_children![
-        s.section(
-            SectionOpts::new().title("Post"),
-            (
-                s.text("title")
-                    .label("Title")
-                    .required()
-                    .rules([Rule::min(3), Rule::max(200)]),
-                s.text("intro").label("Intro"),
-                s.slug("slug")
-                    .label("Slug")
-                    .from_field("title")
-                    .required()
-                    .rules([Rule::max(200), Rule::regex(r"^[a-z0-9-]+$")])
-                    .helper_text(
-                        "Auto-generated from the title. Lowercase letters and hyphens only.",
-                    )
-                    .tooltip("Appears in the post URL, e.g. /posts/my-post-slug."),
-                s.richtext("body")
-                    .label("Body")
-                    .placeholder("Write your article...")
-                    .embeds([Embed::new("callout")
-                        .label("Callout")
-                        .icon("info")
-                        .summary("title")
-                        .fields(fields![
-                            s.text("title").label("Title").required(),
-                            s.textarea("text").label("Text"),
-                        ])]),
-            ),
-        ),
-        s.section(
-            SectionOpts::new().title("Publishing"),
-            (
-                s.select("status")
-                    .label("Status")
-                    .default_value("draft")
-                    .options([
-                        FieldOption::new("draft", "Draft"),
-                        FieldOption::new("published", "Published"),
-                    ])
-                    .rules([Rule::Required, Rule::is_in(["draft", "published"])]),
-                s.boolean("published").label("Published"),
-                s.date("published_at")
-                    .label("Published at")
-                    .hidden_if(Cond::equals("published", false)),
-                s.number("views")
-                    .label("Views")
-                    .default_value(0)
-                    .rules([Rule::Integer, Rule::min(0)]),
-                s.select("author_id")
-                    .label("Author")
-                    .searchable()
-                    .options(author_options)
-                    .creatable([s.text("name").label("Name").required()], move |v| {
-                        let name = v.get("name").and_then(Value::as_str).unwrap_or("Author");
-                        let (id, label) = store_for_author.create_author(name);
-                        json!({ "value": id.to_string(), "label": label })
-                    }),
-            ),
-        ),
-        s.section(
-            SectionOpts::new().title("Sections"),
-            (
-                s.repeater("sections")
-                    .label("Article sections")
-                    .max_items(10)
-                    .rules([Rule::Array])
+        s.section().title("Post").schema((
+            s.text("title")
+                .label("Title")
+                .required()
+                .rules([Rule::min(3), Rule::max(200)]),
+            s.text("intro").label("Intro"),
+            s.slug("slug")
+                .label("Slug")
+                .from_field("title")
+                .required()
+                .rules([Rule::max(200), Rule::regex(r"^[a-z0-9-]+$")])
+                .helper_text("Auto-generated from the title. Lowercase letters and hyphens only.",)
+                .tooltip("Appears in the post URL, e.g. /posts/my-post-slug."),
+            s.richtext("body")
+                .label("Body")
+                .placeholder("Write your article...")
+                .embeds([Embed::new("callout")
+                    .label("Callout")
+                    .icon("info")
+                    .summary("title")
                     .fields(fields![
-                        s.text("heading").label("Heading").required(),
-                        s.textarea("body").label("Body"),
-                        s.select("type").label("Type").options([
-                            FieldOption::new("text", "Text"),
-                            FieldOption::new("link", "Link"),
-                        ]),
-                        s.text("url")
-                            .label("URL")
-                            .hidden_if(Cond::not_equals("type", "link")),
+                        s.text("title").label("Title").required(),
+                        s.textarea("text").label("Text"),
+                    ])]),
+        )),
+        s.section().title("Publishing").schema((
+            s.select("status")
+                .label("Status")
+                .default_value("draft")
+                .options([
+                    FieldOption::new("draft", "Draft"),
+                    FieldOption::new("published", "Published"),
+                ])
+                .rules([Rule::Required, Rule::is_in(["draft", "published"])]),
+            s.boolean("published").label("Published"),
+            s.date("published_at")
+                .label("Published at")
+                .hidden_if(Cond::equals("published", false)),
+            s.number("views")
+                .label("Views")
+                .default_value(0)
+                .rules([Rule::Integer, Rule::min(0)]),
+            s.select("author_id")
+                .label("Author")
+                .searchable()
+                .options(author_options)
+                .creatable([s.text("name").label("Name").required()], move |v| {
+                    let name = v.get("name").and_then(Value::as_str).unwrap_or("Author");
+                    let (id, label) = store_for_author.create_author(name);
+                    json!({ "value": id.to_string(), "label": label })
+                }),
+        )),
+        s.section().title("Sections").schema((
+            s.repeater("sections")
+                .label("Article sections")
+                .max_items(10)
+                .rules([Rule::Array])
+                .fields(fields![
+                    s.text("heading").label("Heading").required(),
+                    s.textarea("body").label("Body"),
+                    s.select("type").label("Type").options([
+                        FieldOption::new("text", "Text"),
+                        FieldOption::new("link", "Link"),
                     ]),
-                s.live_region("slugPreview")
-                    .depends_on(["title"])
-                    .render(|deps| {
-                        let title = deps
-                            .get("title")
-                            .and_then(Value::as_str)
-                            .unwrap_or("Untitled");
-                        S::new()
-                            .display_text(format!("Live preview title: {title}"))
-                            .variant(TextVariant::Muted)
-                    }),
-            ),
-        ),
+                    s.text("url")
+                        .label("URL")
+                        .hidden_if(Cond::not_equals("type", "link")),
+                ]),
+            s.live_region("slugPreview")
+                .depends_on(["title"])
+                .render(|deps| {
+                    let title = deps
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Untitled");
+                    S::new()
+                        .display_text(format!("Live preview title: {title}"))
+                        .variant(TextVariant::Muted)
+                }),
+        )),
     ]
 }
 
@@ -207,28 +196,23 @@ impl Page for DashboardPage {
             s.heading("Tabletop Admin — Laravel for Rust"),
             s.display_text("SQLite-backed blog CRUD demo rendered over Inertia v3.")
                 .variant(TextVariant::Muted),
-            s.grid(
-                Breakpoints::new().sm(1).md(3),
-                [
-                    stat_total,
-                    s.stat("Published")
-                        .value(published_count)
-                        .delta("+12%", DeltaDirection::Up)
-                        .icon("check"),
-                    s.stat("Drafts")
-                        .value(posts.len().saturating_sub(published_count))
-                        .icon("pencil"),
-                ],
-            ),
-            s.section(
-                SectionOpts::new()
-                    .title("Traffic overview")
-                    .description("Monthly page views across published posts."),
-                chart_views,
-            ),
-            s.section(
-                SectionOpts::new().title("Recent posts"),
-                s.list("recentPosts").items(posts.iter().take(5).map(|p| {
+            s.grid(Breakpoints::new().sm(1).md(3)).schema([
+                stat_total,
+                s.stat("Published")
+                    .value(published_count)
+                    .delta("+12%", DeltaDirection::Up)
+                    .icon("check"),
+                s.stat("Drafts")
+                    .value(posts.len().saturating_sub(published_count))
+                    .icon("pencil"),
+            ]),
+            s.section()
+                .title("Traffic overview")
+                .description("Monthly page views across published posts.")
+                .schema(chart_views),
+            s.section()
+                .title("Recent posts")
+                .schema(s.list("recentPosts").items(posts.iter().take(5).map(|p| {
                     let id = p.get("id").and_then(Value::as_i64).unwrap_or(1);
                     let title = p.get("title").and_then(Value::as_str).unwrap_or("Untitled");
                     let status = p.get("status").and_then(Value::as_str).unwrap_or("draft");
@@ -240,8 +224,7 @@ impl Page for DashboardPage {
                             ListItemColor::Warning
                         })
                         .url(format!("/admin/posts/{id}"))
-                })),
-            ),
+                }))),
         )))
     }
 }
@@ -625,30 +608,24 @@ impl Page for PostDetailPage {
             ]),
             s.heading(&post.title),
             s.display_text(&post.intro).variant(TextVariant::Muted),
-            s.section(
-                SectionOpts::new().title("Summary"),
-                (
-                    s.display_value(json!(post.status)).badge([
-                        ("published", BadgeSpec::new("Published", Color::Success)),
-                        ("draft", BadgeSpec::new("Draft", Color::Warning)),
-                    ]),
-                    s.display_value(json!(post.published))
-                        .boolean(Some("success"), Some("gray")),
-                    s.display_value(json!(post.amount)).money("USD"),
-                    s.display_value(json!(published_at)),
-                    s.display_value(json!(post.slug))
-                        .copyable(Some("Slug copied")),
-                ),
-            ),
-            s.section(SectionOpts::new().title("Body"), s.display_richtext(body)),
-            s.section(
-                SectionOpts::new().title("Metadata"),
-                s.display_key_value([
-                    ("ID", json!(format!("#{id}"))),
-                    ("Author", json!(post.author)),
-                    ("Views", json!(post.views.to_string())),
+            s.section().title("Summary").schema((
+                s.display_value(json!(post.status)).badge([
+                    ("published", BadgeSpec::new("Published", Color::Success)),
+                    ("draft", BadgeSpec::new("Draft", Color::Warning)),
                 ]),
-            ),
+                s.display_value(json!(post.published))
+                    .boolean(Some("success"), Some("gray")),
+                s.display_value(json!(post.amount)).money("USD"),
+                s.display_value(json!(published_at)),
+                s.display_value(json!(post.slug))
+                    .copyable(Some("Slug copied")),
+            )),
+            s.section().title("Body").schema(s.display_richtext(body)),
+            s.section().title("Metadata").schema(s.display_key_value([
+                ("ID", json!(format!("#{id}"))),
+                ("Author", json!(post.author)),
+                ("Views", json!(post.views.to_string())),
+            ])),
         )))
     }
 }

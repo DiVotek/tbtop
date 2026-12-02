@@ -40,7 +40,10 @@ pub use fields::{
     OptionDisplay, kind as field_kind,
 };
 pub use form::{FormBuilder, FormChild, FormSubmitCtx, IntoFormChildren, rule_entries_of};
-pub use layout::{FlexOpts, LayoutOpts, SectionOpts, TabSpec};
+pub use layout::{
+    CollapsibleBuilder, FlexBuilder, GridBuilder, RowBuilder, SectionBuilder, StackBuilder,
+    TabPanel, TabsBuilder,
+};
 pub use node::{Breakpoints, ColumnsSpec, Icon, IconPosition, IntoNode, IntoNodes, Node};
 pub use rules::{
     IntoRuleStrings, IntoRules, Pattern, PatternError, Rule, RuleError, cond_to_required_rule,

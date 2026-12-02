@@ -10,9 +10,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
-use crate::dsl::{
-    AuthUser, Color, Effects, FormSubmitCtx, IntoNode, Node, Rule, S, SectionOpts, TextVariant,
-};
+use crate::dsl::{AuthUser, Color, Effects, FormSubmitCtx, IntoNode, Node, Rule, S, TextVariant};
 use crate::error::AdminError;
 use crate::server::Page;
 use crate::validation::ValidationErrors;
@@ -530,7 +528,10 @@ impl Page for ProfilePage {
 
         let mut children: Vec<Node> = vec![
             s.heading("Profile").into_node(),
-            s.section(SectionOpts::new().title("Account"), profile_form),
+            s.section()
+                .title("Account")
+                .schema(profile_form)
+                .into_node(),
         ];
 
         if let Some(ref pw_handler) = self.on_update_password {
@@ -563,7 +564,7 @@ impl Page for ProfilePage {
                     "password_confirmation": "",
                 }))
                 .on_submit(move |ctx| pw_handler(ctx));
-            children.push(s.section(SectionOpts::new().title("Password"), pw_form));
+            children.push(s.section().title("Password").schema(pw_form).into_node());
         }
 
         Ok(s.stack(children))

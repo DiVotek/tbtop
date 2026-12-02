@@ -82,7 +82,8 @@ fn the_page_walk_finds_builders_nested_in_tables_and_modals() {
 
     let edit_form = s.form(
         "editPost",
-        s.grid(2, [s.select("author").query(|_, _| Vec::new()).into_node()]),
+        s.grid(2)
+            .schema([s.select("author").query(|_, _| Vec::new()).into_node()]),
     );
     let page = s.stack((
         s.table("posts").row_actions([
@@ -124,10 +125,7 @@ fn form_rules_include_fields_nested_in_layout() {
         "profile",
         (
             s.text("name").required(),
-            s.section(
-                SectionOpts::new().title("Contact"),
-                s.text("email").email().into_node(),
-            ),
+            s.section().title("Contact").schema(s.text("email").email()),
             s.repeater("links").fields(fields![s.text("url").url()]),
         ),
     );

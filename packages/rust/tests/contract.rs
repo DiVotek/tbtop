@@ -886,51 +886,48 @@ impl Page for ErgonomicsAndAuditPage {
             .form(
                 "nestedForm",
                 (
-                    s.section(
-                        SectionOpts::new().title("Nested section"),
-                        (
-                            s.text("title")
-                                .label("Title")
-                                .required()
-                                .rules([Rule::min(3), Rule::regex(r"^[A-Za-z0-9 ]+$")]),
-                            s.upload("contract")
-                                .directory("contracts")
-                                .visibility(Visibility::Private),
-                            s.select("author")
-                                .label("Author")
-                                .searchable()
-                                .query_async(|search, _deps| async move {
-                                    let all = vec![
-                                        FieldOption::new("1", "Alice"),
-                                        FieldOption::new("2", "Bob"),
-                                    ];
-                                    Ok(all
-                                        .into_iter()
-                                        .filter(|o| {
-                                            o.label.to_lowercase().contains(&search.to_lowercase())
-                                        })
-                                        .collect())
-                                })
-                                .on_load(|vals, _| {
-                                    vals.iter()
-                                        .filter_map(|v| v.as_str())
-                                        .map(|id| match id {
-                                            "1" => FieldOption::new("1", "Alice"),
-                                            "2" => FieldOption::new("2", "Bob"),
-                                            other => FieldOption::new(other, other),
-                                        })
-                                        .collect()
-                                }),
-                            s.live_region("viewsPreview")
-                                .depends_on(["views"])
-                                .render(|deps| {
-                                    S::new().display_text(format!(
-                                        "Views: {}",
-                                        deps.get("views").unwrap_or(&Value::Null)
-                                    ))
-                                }),
-                        ),
-                    ),
+                    s.section().title("Nested section").schema((
+                        s.text("title")
+                            .label("Title")
+                            .required()
+                            .rules([Rule::min(3), Rule::regex(r"^[A-Za-z0-9 ]+$")]),
+                        s.upload("contract")
+                            .directory("contracts")
+                            .visibility(Visibility::Private),
+                        s.select("author")
+                            .label("Author")
+                            .searchable()
+                            .query_async(|search, _deps| async move {
+                                let all = vec![
+                                    FieldOption::new("1", "Alice"),
+                                    FieldOption::new("2", "Bob"),
+                                ];
+                                Ok(all
+                                    .into_iter()
+                                    .filter(|o| {
+                                        o.label.to_lowercase().contains(&search.to_lowercase())
+                                    })
+                                    .collect())
+                            })
+                            .on_load(|vals, _| {
+                                vals.iter()
+                                    .filter_map(|v| v.as_str())
+                                    .map(|id| match id {
+                                        "1" => FieldOption::new("1", "Alice"),
+                                        "2" => FieldOption::new("2", "Bob"),
+                                        other => FieldOption::new(other, other),
+                                    })
+                                    .collect()
+                            }),
+                        s.live_region("viewsPreview")
+                            .depends_on(["views"])
+                            .render(|deps| {
+                                S::new().display_text(format!(
+                                    "Views: {}",
+                                    deps.get("views").unwrap_or(&Value::Null)
+                                ))
+                            }),
+                    )),
                     s.actions_row([
                         s.action("save")
                             .label("Save")

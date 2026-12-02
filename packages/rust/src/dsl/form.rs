@@ -17,6 +17,10 @@ use super::callback::{Callback, from_async, from_sync};
 use super::context::AuthUser;
 use super::effects::Effects;
 use super::fields::FieldBuilder;
+use super::layout::{
+    CollapsibleBuilder, FlexBuilder, GridBuilder, RowBuilder, SectionBuilder, StackBuilder,
+    TabsBuilder,
+};
 use super::node::{Embedded, IntoNode, Node};
 use super::rules::Rule;
 use super::table::TableBuilder;
@@ -92,6 +96,13 @@ macro_rules! impl_form_child_from_node_builder {
 }
 
 impl_form_child_from_node_builder!(
+    CollapsibleBuilder,
+    FlexBuilder,
+    GridBuilder,
+    RowBuilder,
+    SectionBuilder,
+    StackBuilder,
+    TabsBuilder,
     TextBlock,
     HtmlBlock,
     MarkdownBlock,
@@ -150,6 +161,13 @@ impl<K> IntoFormChildren for FieldBuilder<K> {
 }
 
 impl_single_form_child!(
+    CollapsibleBuilder,
+    FlexBuilder,
+    GridBuilder,
+    RowBuilder,
+    SectionBuilder,
+    StackBuilder,
+    TabsBuilder,
     FormChild,
     LiveRegion,
     ActionBuilder,

@@ -35,13 +35,17 @@ pub mod prelude {
         ChartBuilder, ChartType, CmpOp, Color, Column, ColumnAlign, ColumnsSpec, Cond,
         DeltaDirection, Density, DisabledRange, DisplayImageBlock, DisplayKeyValueBlock,
         DisplayRichtextBlock, DisplayValueBlock, Dynamic, Effect, Effects, Embed, FieldBuilder,
-        FieldOption, FiltersFormWidth, FiltersLayout, FlexDirection, FlexOpts, FormBuilder,
-        FormChild, FormSubmitCtx, HtmlBlock, Icon, IconMapSpec, IconPosition, ImageFormat,
-        InputMode, IntoFormChildren, IntoNode, IntoNodes, IntoRuleStrings, IntoRules, Justify,
-        LayoutOpts, ListBuilder, ListItem, ListItemColor, LiveRegion, MarkdownBlock, MaxWidth,
-        MenuStyle, ModalSize, Need, Node, NotifyLevel, OptionDisplay, PageRegistry, RenderContext,
-        Rule, S, SectionOpts, SectionVariant, SortDir, Stat, StylePreset, Summary, SummaryKind,
-        Tab, TabSpec, TableBuilder, TextBlock, TextVariant, ThemeMode, Visibility, export_action,
+        FieldOption, FiltersFormWidth, FiltersLayout, FlexDirection, FormBuilder, FormChild,
+        FormSubmitCtx, HtmlBlock, Icon, IconMapSpec, IconPosition, ImageFormat, InputMode,
+        IntoFormChildren, IntoNode, IntoNodes, IntoRuleStrings, IntoRules, Justify, ListBuilder,
+        ListItem, ListItemColor, LiveRegion, MarkdownBlock, MaxWidth, MenuStyle, ModalSize, Need,
+        Node, NotifyLevel, OptionDisplay, PageRegistry, RenderContext, Rule, S, SectionVariant,
+        SortDir, Stat, StylePreset, Summary, SummaryKind, Tab, TableBuilder, TextBlock,
+        TextVariant, ThemeMode, Visibility, export_action,
+    };
+    pub use crate::dsl::{
+        CollapsibleBuilder, FlexBuilder, GridBuilder, RowBuilder, SectionBuilder, StackBuilder,
+        TabPanel, TabsBuilder,
     };
     pub use crate::error::{AdminError, DriverError, StorageError};
     pub use crate::provider::{

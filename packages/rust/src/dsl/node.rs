@@ -223,7 +223,7 @@ impl IntoNode for Node {
 
 /// Converts a single builder, array, `Vec`, or heterogeneous tuple of [`IntoNode`] builders into `Vec<Node>`.
 ///
-/// This lets container calls like `s.stack((heading, grid, section))` or `s.section(opts, table)`
+/// This lets container calls like `s.stack((heading, grid, section))` or `s.section().schema(table)`
 /// omit `.into_node()` boilerplate completely.
 pub trait IntoNodes {
     /// Finalizes every builder into its wire node.
