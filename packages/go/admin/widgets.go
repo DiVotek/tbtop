@@ -30,7 +30,7 @@ func (s *S) Stat(label string) *StatBuilder {
 	st.Meta.bind(st)
 	st.Gate.bind(st)
 
-	return register(s, s.stats, label, st)
+	return register(s, kindStat, s.stats, label, st)
 }
 
 // Value is the headline value: a scalar, or a StatValue resolved per render, poll and params change.
@@ -246,7 +246,7 @@ func (s *S) Chart(name, chartType string) *ChartBuilder {
 	c.Meta.bind(c)
 	c.Gate.bind(c)
 
-	return register(s, s.charts, name, c)
+	return register(s, kindChart, s.charts, name, c)
 }
 
 // Set writes a key straight into the chart options.

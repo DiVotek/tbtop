@@ -189,6 +189,7 @@ func (p *Panel) resolve(r *web.Request, page *Page, params map[string]string) (*
 	if page.HeaderActions != nil {
 		header = page.HeaderActions(s, ctx)
 	}
+	s.checkNames(ctx.Ctx)
 
 	return &resolved{page: page, ctx: ctx, s: s, tree: tree, headerActions: header}, nil
 }

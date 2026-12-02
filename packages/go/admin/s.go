@@ -6,6 +6,15 @@ import (
 	"sync"
 )
 
+// Registry kinds: a name is unique per kind on one page.
+const (
+	kindForm   = "form"
+	kindTable  = "table"
+	kindChart  = "chart"
+	kindStat   = "stat"
+	kindAction = "action"
+)
+
 // S is the authoring surface, one per request: data builders register by name so
 // endpoints resolve their closures without serializing them.
 type S struct {
@@ -16,6 +25,9 @@ type S struct {
 	charts  map[string]*ChartBuilder
 	stats   map[string]*StatBuilder
 	order   []*FormBuilder
+	// named is every registration under "kind:name", in order; duplicates are
+	// checked once the page is built (checkNames).
+	named map[string][]includer
 }
 
 // NewS starts an empty authoring surface for one request; nil ctx means the defaults.
@@ -31,6 +43,7 @@ func NewS(ctx *Ctx) *S {
 		tables:  map[string]*TableBuilder{},
 		charts:  map[string]*ChartBuilder{},
 		stats:   map[string]*StatBuilder{},
+		named:   map[string][]includer{},
 	}
 }
 
@@ -39,8 +52,10 @@ func (s *S) Ctx() *Ctx { return s.ctx }
 
 func (s *S) trans(key string, replace ...string) string { return s.ctx.Trans(key, replace...) }
 
-func register[T any](_ *S, registry map[string]T, name string, builder T) T {
+func register[T includer](s *S, kind string, registry map[string]T, name string, builder T) T {
 	registry[name] = builder
+	key := kind + ":" + name
+	s.named[key] = append(s.named[key], builder)
 
 	return builder
 }
@@ -86,40 +101,42 @@ func NewCustomField(kind, name string) *CustomField {
 }
 
 // reachable is an entity that exists for this request: registered and not when(false).
-func reachable[T includer](ctx *Ctx, registry map[string]T, name string) (T, bool) {
-	entity, ok := registry[name]
-	if !ok || !entity.included(ctx) {
-		var zero T
-
-		return zero, false
+// Of same-named registrations the included one wins, whatever the registration
+// order; checkNames keeps two included ones off a page.
+func reachable[T includer](s *S, ctx *Ctx, kind, name string) (T, bool) {
+	var zero T
+	for _, entity := range s.named[kind+":"+name] {
+		if typed, ok := entity.(T); ok && entity.included(ctx) {
+			return typed, true
+		}
 	}
 
-	return entity, true
+	return zero, false
 }
 
 // ReachableForm is a registered, included form.
 func (s *S) ReachableForm(ctx *Ctx, name string) (*FormBuilder, bool) {
-	return reachable(ctx, s.forms, name)
+	return reachable[*FormBuilder](s, ctx, kindForm, name)
 }
 
 // ReachableTable is a registered, included table.
 func (s *S) ReachableTable(ctx *Ctx, name string) (*TableBuilder, bool) {
-	return reachable(ctx, s.tables, name)
+	return reachable[*TableBuilder](s, ctx, kindTable, name)
 }
 
 // ReachableChart is a registered, included chart.
 func (s *S) ReachableChart(ctx *Ctx, name string) (*ChartBuilder, bool) {
-	return reachable(ctx, s.charts, name)
+	return reachable[*ChartBuilder](s, ctx, kindChart, name)
 }
 
 // ReachableStat is a registered, included stat.
 func (s *S) ReachableStat(ctx *Ctx, name string) (*StatBuilder, bool) {
-	return reachable(ctx, s.stats, name)
+	return reachable[*StatBuilder](s, ctx, kindStat, name)
 }
 
 // ReachableAction is a registered, included action that passes its Authorize check.
 func (s *S) ReachableAction(ctx *Ctx, name string) (*ActionBuilder, bool) {
-	action, ok := reachable(ctx, s.actions, name)
+	action, ok := reachable[*ActionBuilder](s, ctx, kindAction, name)
 	if !ok || !action.IsAuthorized(ctx) {
 		return nil, false
 	}

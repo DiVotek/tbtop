@@ -99,7 +99,7 @@ type ActionBuilder struct {
 
 // Action is an action, registered by name.
 func (s *S) Action(name string) *ActionBuilder {
-	return register(s, s.actions, name, NewAction(name))
+	return register(s, kindAction, s.actions, name, NewAction(name))
 }
 
 // NewAction is an unregistered action (a page registers it through S.Action).

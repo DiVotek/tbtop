@@ -123,7 +123,7 @@ func (s *S) Table(name string) *TableBuilder {
 	t := &TableBuilder{name: name, opts: map[string]any{}, perPage: 25, perPageOptions: []int{10, 25, 50, 100}}
 	t.Gate.bind(t)
 
-	return register(s, s.tables, name, t)
+	return register(s, kindTable, s.tables, name, t)
 }
 
 // Name is the table's name.

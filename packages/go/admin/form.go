@@ -22,7 +22,7 @@ func (s *S) Form(name string, children ...any) *FormBuilder {
 	f.Gate.bind(f)
 	s.order = append(s.order, f)
 
-	return register(s, s.forms, name, f)
+	return register(s, kindForm, s.forms, name, f)
 }
 
 // Name is the form's name.
