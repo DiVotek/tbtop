@@ -104,6 +104,9 @@ let admin = TabletopAdmin::new(panel).driver(Arc::new(driver));
   fields), sorting, `limit`/`offset` pagination, `COUNT(*)` and `SUM`/`AVG`/`MIN`/`MAX` summaries run
   in SQL. Reorder writes all positions in one transaction. `unique`/`exists` rules query it through
   `Validator::driver(&driver)`.
+- `SqlSource::scope(condition)` limits a source to matching rows for every query and write, the
+  way a PHP table's `query(fn () => Post::query())` carries model scopes (soft deletes:
+  `SqlSource::model::<Post>().scope(Post::deleted_at.is_null())`).
 - Column names are checked before any SQL is built: each must be a plain identifier and one of the
   table's real columns (read once from the schema and cached; `forget_schemas()` after a runtime
   migration), and one of the source's declared columns when it declares them. Anything else fails

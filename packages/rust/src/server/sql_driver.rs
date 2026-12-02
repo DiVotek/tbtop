@@ -56,6 +56,7 @@ pub struct SqlSource {
     key: Option<String>,
     columns: Option<Vec<String>>,
     connection: Option<ConnectionRef>,
+    scope: Option<Condition>,
 }
 
 impl SqlSource {
@@ -66,6 +67,7 @@ impl SqlSource {
             key: None,
             columns: None,
             connection: None,
+            scope: None,
         }
     }
 
@@ -102,6 +104,18 @@ impl SqlSource {
     /// Runs this source's queries on the named connection.
     pub fn connection(mut self, name: impl Into<String>) -> Self {
         self.connection = Some(ConnectionRef::Named(name.into()));
+        self
+    }
+
+    /// Limits the source to the rows matching `condition`, as a PHP table's
+    /// `query(fn () => Post::query())` carries the model's scopes: listing, counts, summaries,
+    /// inline edits and reorder see only those rows (e.g. `Post::deleted_at.is_null()` for a
+    /// soft-deleting model). Calling it again adds to the condition.
+    pub fn scope(mut self, condition: Condition) -> Self {
+        self.scope = Some(match self.scope.take() {
+            Some(existing) => existing & condition,
+            None => condition,
+        });
         self
     }
 }
@@ -269,6 +283,7 @@ impl SqlDriver {
             key,
             driver: connection.driver(),
             columns,
+            scope: spec.scope.clone(),
         })
     }
 
@@ -278,7 +293,7 @@ impl SqlDriver {
         schema: &TableSchema,
         query: &TableQuery,
     ) -> Result<Builder, DriverError> {
-        let mut builder = connection.table(schema.table.as_str());
+        let mut builder = schema.scoped(connection);
         for clause in &query.clauses {
             if let Some(condition) = condition(schema, clause)? {
                 builder = builder.filter(condition);
@@ -309,9 +324,7 @@ impl SqlDriver {
         let kind = schema.column(&schema.key)?;
         let key = coerce(kind, schema.driver, id)
             .ok_or_else(|| DriverError::record_not_found(&schema.source, id))?;
-        Ok(connection
-            .table(schema.table.as_str())
-            .filter(col(&schema.key).eq(key)))
+        Ok(schema.scoped(connection).filter(col(&schema.key).eq(key)))
     }
 
     async fn write(

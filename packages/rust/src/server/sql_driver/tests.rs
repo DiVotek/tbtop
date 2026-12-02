@@ -434,3 +434,35 @@ async fn a_model_registers_its_table_key_and_columns() {
         Err(DriverError::Unsupported(_))
     ));
 }
+
+#[tokio::test]
+async fn a_scope_limits_every_query_and_write_of_its_source() {
+    let driver = SqlDriver::on(database().await).source(
+        "published",
+        SqlSource::table("posts")
+            .scope(col("published").eq(true))
+            .scope(col("views").gt(10)),
+    );
+    let mut query = TableQuery::new();
+    query.sort_field = Some("id".into());
+    let result = driver.query("published", &query).await.unwrap();
+    assert_eq!(ids(&result), [3]);
+    assert_eq!(driver.count("published", &query).await.unwrap(), 1);
+    assert_eq!(
+        driver
+            .aggregate("published", &query, Aggregate::Sum, "views")
+            .await
+            .unwrap(),
+        json!(30)
+    );
+    // A row outside the scope is not found for an inline edit.
+    let patch: Map<String, Value> = serde_json::from_value(json!({ "title": "T" })).unwrap();
+    assert!(matches!(
+        driver.update_row("published", &json!(1), &patch).await,
+        Err(DriverError::RecordNotFound { .. })
+    ));
+    driver
+        .update_row("published", &json!(3), &patch)
+        .await
+        .unwrap();
+}

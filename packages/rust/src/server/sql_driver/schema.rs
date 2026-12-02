@@ -3,7 +3,7 @@
 //! values bind.
 
 use indexmap::IndexMap;
-use laravel::db::Driver;
+use laravel::db::{AnyConnection, Builder, Condition, Driver};
 
 use crate::error::DriverError;
 
@@ -76,9 +76,20 @@ pub(super) struct TableSchema {
     pub(super) driver: Driver,
     /// The columns queries may name, in table order.
     pub(super) columns: IndexMap<String, ColumnKind>,
+    /// The source's [`scope`](super::SqlSource::scope): every query starts from it.
+    pub(super) scope: Option<Condition>,
 }
 
 impl TableSchema {
+    /// The source's table on `connection`, narrowed to its scope.
+    pub(super) fn scoped(&self, connection: &AnyConnection) -> Builder {
+        let table = connection.table(self.table.as_str());
+        match &self.scope {
+            Some(scope) => table.filter(scope.clone()),
+            None => table,
+        }
+    }
+
     /// The kind of `column`, or [`DriverError::Unsupported`] when the source doesn't allow it.
     ///
     /// This is the injection guard: every column name that reaches SQL — a sort, a filter, a
