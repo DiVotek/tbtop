@@ -65,7 +65,7 @@ func applyClause(q *db.Query, column, op string, value any) *db.Query {
 	case "<=":
 		return q.WhereLe(column, value)
 	case "contains":
-		return q.WhereLike(column, "%"+fmt.Sprint(value)+"%", false)
+		return whereContains(q, column, fmt.Sprint(value))
 	case "dateLte":
 		return q.WhereDate(column, "<=", value)
 	case "in":
@@ -103,28 +103,28 @@ func (d SQLDriver) SearchAny(query any, targets []Target, text string) (any, err
 	if err != nil {
 		return nil, err
 	}
-	pattern := "%" + text + "%"
-	subs := map[int]*db.Query{}
+	related := map[int]bool{}
 	for i, target := range targets {
 		if target.Related == nil {
 			continue
 		}
-		sub, err := d.relatedMatch(q, target, func(sub *db.Query, column string) *db.Query {
-			return sub.WhereLike(column, pattern, false)
-		})
-		if err != nil {
-			return nil, err
+		if target.Table == "" {
+			return nil, fmt.Errorf("admin: related column %q: set Table.Source so the driver knows the table", target.Field)
 		}
-		subs[i] = sub
+		related[i] = true
 	}
 
-	return q.WhereGroup(func(g *db.Query) *db.Query {
+	return q.WhereGroupOn(func(conn *db.DB, g *db.Query) *db.Query {
 		for i, target := range targets {
-			if sub, ok := subs[i]; ok {
-				g = g.OrWhereGroup(func(e *db.Query) *db.Query { return e.WhereExists(sub) })
-			} else {
-				g = g.OrWhereLike(target.Field, pattern, false)
+			if !related[i] {
+				g = containsOn(conn, g, true, target.Field, text)
+
+				continue
 			}
+			sub, _ := d.relatedMatch(q, target, func(sub *db.Query, column string) *db.Query {
+				return containsOn(conn, sub, false, column, text)
+			})
+			g = g.OrWhereGroup(func(e *db.Query) *db.Query { return e.WhereExists(sub) })
 		}
 
 		return g

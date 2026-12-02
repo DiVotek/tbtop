@@ -124,3 +124,24 @@ func firstPostID(t *testing.T, client *laraveltest.Client, published bool) int64
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// A search term's % and _ are literal, as in the PHP ContainsMatch: "%" alone
+// must not match every row, on own columns and through a related column.
+func TestSearchWildcardsAreLiteral(t *testing.T) {
+	client := signedIn(t)
+	for _, path := range []string{
+		"/admin/posts/tables/posts?search=%25",
+		"/admin/posts/tables/posts?search=_",
+		"/admin/users/tables/users?search=%25",
+		"/admin/users/tables/users?search=_",
+	} {
+		client.GetJSON(path).AssertOK().AssertJSONMatches(func(j *webtest.JSON) {
+			j.Count("data.data", 0)
+			j.Etc()
+		})
+	}
+	client.GetJSON("/admin/users/tables/users?search=kyiv").AssertOK().AssertJSONMatches(func(j *webtest.JSON) {
+		j.Count("data.data", 2)
+		j.Etc()
+	})
+}
