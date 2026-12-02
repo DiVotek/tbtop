@@ -407,6 +407,11 @@ func (t *TableBuilder) Wire(ctx *Ctx) (any, error) {
 		pagination["simple"] = true
 	}
 	options["pagination"] = pagination
+	// The client shows the search input only for the table-level list, so a
+	// column's Searchable joins it here: the input appears for what the server searches.
+	if fields := t.SearchableFields(ctx); len(fields) > 0 {
+		options["searchable"] = fields
+	}
 	options["name"] = t.name
 	options["columns"] = columns
 
