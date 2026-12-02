@@ -13,7 +13,7 @@ type Row = map[string]any
 type RowFunc func(row Row) any
 
 // SortUsing is full control over ORDER BY: (query, "asc"|"desc") → query.
-type SortUsing func(query any, direction string) any
+type SortUsing func(ctx *Ctx, query any, direction string) (any, error)
 
 // SaveCell saves an inline edit; nil Effects means the default refreshTable.
 type SaveCell func(ctx *ActionCtx, row Row, value any) (*Effects, error)

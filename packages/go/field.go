@@ -32,9 +32,9 @@ type fieldCore struct {
 	ruleHook func(rules []string) []string
 }
 
-// FilterFunc narrows a table query by a filter field's value: (query, value) → query.
+// FilterFunc narrows a table query by a filter field's value.
 // The query is whatever the table's driver works with.
-type FilterFunc func(query any, value any) any
+type FilterFunc func(ctx *Ctx, query any, value any) (any, error)
 
 func (c *fieldCore) core() *fieldCore { return c }
 

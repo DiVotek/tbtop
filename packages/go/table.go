@@ -13,6 +13,9 @@ var (
 // TableQuery builds the table's base query; the panel's driver runs it.
 type TableQuery func(ctx *Ctx) (any, error)
 
+// TabQuery scopes a table query to a tab.
+type TabQuery func(ctx *Ctx, query any) (any, error)
+
 // ReorderUsing replaces the default reorder write: the ids in their new order, the scoped query.
 type ReorderUsing func(ctx *ActionCtx, ids []any, query any) (*Effects, error)
 
@@ -21,7 +24,7 @@ type Tab struct {
 	name, label, description string
 	count                    bool
 	tail                     map[string]any
-	queryFn                  func(query any) any
+	queryFn                  TabQuery
 }
 
 // NewTab starts a table tab.
@@ -52,7 +55,7 @@ func (t *Tab) Count(state ...bool) *Tab {
 }
 
 // Query narrows the table query.
-func (t *Tab) Query(fn func(query any) any) *Tab {
+func (t *Tab) Query(fn TabQuery) *Tab {
 	t.queryFn = fn
 
 	return t
@@ -76,7 +79,7 @@ func (t *Tab) Tooltip(text string) *Tab {
 func (t *Tab) HasCount() bool { return t.count }
 
 // QueryClosure is the scope, nil for none.
-func (t *Tab) QueryClosure() func(query any) any { return t.queryFn }
+func (t *Tab) QueryClosure() TabQuery { return t.queryFn }
 
 // Wire implements Wirer.
 func (t *Tab) Wire(*Ctx) (any, error) {
@@ -112,6 +115,7 @@ type TableBuilder struct {
 	simple         bool
 	source         *TableSource
 	driver         any
+	selects        []string
 }
 
 // Table is a table, registered by name.
@@ -680,3 +684,14 @@ func (t *TableBuilder) Source(src TableSource) *TableBuilder {
 
 // SourceSpec is the bound model source, nil when the query closure decides alone.
 func (t *TableBuilder) SourceSpec() *TableSource { return t.source }
+
+// Selects adds columns the projection reads for closures (RecordURL, FormatUsing,
+// TooltipUsing) without showing them; they never reach the browser.
+func (t *TableBuilder) Selects(columns ...string) *TableBuilder {
+	t.selects = append(t.selects, columns...)
+
+	return t
+}
+
+// ExtraSelects are the Selects columns.
+func (t *TableBuilder) ExtraSelects() []string { return t.selects }

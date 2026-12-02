@@ -244,7 +244,7 @@ func postsTable(s *admin.S) *admin.TableBuilder {
 		Tabs(
 			admin.NewTab("all"),
 			admin.NewTab("published").Label("Published").Icon("check").Tooltip("Published posts").
-				Description("Live posts visible to readers").Query(func(q any) any { return q }).Count(),
+				Description("Live posts visible to readers").Query(func(_ *admin.Ctx, q any) (any, error) { return q, nil }).Count(),
 		).
 		RowActions(
 			s.Action("edit").Label("Edit").Icon("pencil").Tooltip("Edit this record").

@@ -1,6 +1,9 @@
 package admin
 
-import "fmt"
+import (
+	"fmt"
+	"sync"
+)
 
 // S is the authoring surface, one per request: data builders register by name so
 // endpoints resolve their closures without serializing them.
@@ -43,7 +46,9 @@ func register[T any](_ *S, registry map[string]T, name string, builder T) T {
 
 // Field instantiates a registered custom kind (RegisterField), e.g. s.Field("rating", "score").
 func (s *S) Field(kind, name string) Field {
+	customMu.RLock()
 	factory, ok := customKinds[kind]
+	customMu.RUnlock()
 	if !ok {
 		panic(fmt.Sprintf("admin: unknown field kind %q", kind))
 	}
@@ -51,10 +56,19 @@ func (s *S) Field(kind, name string) Field {
 	return factory(name)
 }
 
-var customKinds = map[string]func(name string) Field{}
+var (
+	customMu    sync.RWMutex
+	customKinds = map[string]func(name string) Field{}
+)
 
-// RegisterField registers a custom field kind; the client half is defineFieldClient.
+// RegisterField registers a custom field kind (from init or startup); the client
+// half is defineFieldClient. Registering a kind twice panics.
 func RegisterField(kind string, factory func(name string) Field) {
+	customMu.Lock()
+	defer customMu.Unlock()
+	if _, taken := customKinds[kind]; taken {
+		panic(fmt.Sprintf("admin: field kind %q is already registered", kind))
+	}
 	customKinds[kind] = factory
 }
 

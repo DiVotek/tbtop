@@ -1,0 +1,285 @@
+package admin
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"reflect"
+	"strings"
+
+	"go.laravel.com/routing"
+	"go.laravel.com/web"
+)
+
+// HTTPError is an error the endpoint layer answers with its status (abort() in Laravel).
+type HTTPError struct {
+	Status  int
+	Message string
+	Body    map[string]any
+}
+
+func (e *HTTPError) Error() string { return e.Message }
+
+func notFound(message string) error { return &HTTPError{Status: http.StatusNotFound, Message: message} }
+
+func unprocessable(message string) error {
+	return &HTTPError{Status: http.StatusUnprocessableEntity, Message: message}
+}
+
+func invalid(errs ValidationErrors) error {
+	return &HTTPError{Status: http.StatusUnprocessableEntity, Message: "The given data was invalid.", Body: map[string]any{"errors": errs}}
+}
+
+// Routes registers the panel under its prefix: pages, the endpoint cluster,
+// logout and the locale switch. Mount it inside the host's web group (session,
+// CSRF, auth.Session and inertia.Middleware).
+func (p *Panel) Routes(route *routing.Router) {
+	if err := p.check(); err != nil {
+		panic(err)
+	}
+	prefix := p.prefix()
+	route.Any(prefix+"/{tbtopPath...}", p.Handle)
+	if prefix != "" {
+		route.Any(prefix, p.Handle)
+	}
+}
+
+func (p *Panel) prefix() string { return strings.TrimRight(p.Prefix, "/") }
+
+func (p *Panel) id() string {
+	if p.ID == "" {
+		return "admin"
+	}
+
+	return p.ID
+}
+
+func (p *Panel) driver(table *TableBuilder) QueryDriver {
+	if table != nil {
+		if d, ok := table.DriverOverride().(QueryDriver); ok && d != nil {
+			return d
+		}
+	}
+	if p.Driver != nil {
+		return p.Driver
+	}
+
+	return DefaultDriver
+}
+
+// Handle answers one request under the panel prefix.
+func (p *Panel) Handle(r *web.Request) *web.Response {
+	path, ok := stripPrefix(r.URL.Path, p.prefix())
+	if !ok {
+		return web.Abort(http.StatusNotFound)
+	}
+	if res := p.panelRoute(r, path); res != nil {
+		return res
+	}
+	if res := p.endpoint(r, path); res != nil {
+		return res
+	}
+	if res := p.page(r, path); res != nil {
+		return res
+	}
+
+	return p.fallback(r, path)
+}
+
+func stripPrefix(pathname, prefix string) (string, bool) {
+	if pathname != prefix && !strings.HasPrefix(pathname, prefix+"/") {
+		return "", false
+	}
+
+	return strings.Trim(pathname[len(prefix):], "/"), true
+}
+
+// user is the signed-in user, nil for a guest (a typed nil counts as a guest).
+func (p *Panel) user(r *web.Request) any {
+	if p.User == nil {
+		return nil
+	}
+	u := p.User(r)
+	if u == nil {
+		return nil
+	}
+	if v := reflect.ValueOf(u); (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) && v.IsNil() {
+		return nil
+	}
+
+	return u
+}
+
+// denyGuest is the auth middleware: a guest on a non-public page goes to the login
+// page; the JSON endpoints answer 401.
+func (p *Panel) denyGuest(r *web.Request, page *Page, jsonOnly bool) *web.Response {
+	if page.Public || p.user(r) != nil {
+		return nil
+	}
+	if p.LoginPath == "" {
+		if p.AllowGuests {
+			return nil
+		}
+
+		return jsonStatus(http.StatusUnauthorized, "Unauthenticated.")
+	}
+	if jsonOnly && r.Header.Get("X-Inertia") == "" {
+		return jsonStatus(http.StatusUnauthorized, "Unauthenticated.")
+	}
+
+	return redirectVisit(p.LoginPath)
+}
+
+func jsonStatus(status int, message string) *web.Response {
+	return web.JSON(map[string]any{"message": message}).WithStatus(status)
+}
+
+// errorResponse answers an HTTPError with its JSON body; anything else fails the request.
+func errorResponse(err error) *web.Response {
+	var httpErr *HTTPError
+	if errors.As(err, &httpErr) {
+		body := map[string]any{"message": httpErr.Message}
+		for k, v := range httpErr.Body {
+			body[k] = v
+		}
+
+		return web.JSON(body).WithStatus(httpErr.Status)
+	}
+
+	return web.Fail(err)
+}
+
+// resolved is one page rebuilt for one request: handlers are found by name in s.
+type resolved struct {
+	page          *Page
+	ctx           *PageCtx
+	s             *S
+	tree          any
+	headerActions []any
+}
+
+func (p *Panel) resolve(r *web.Request, page *Page, params map[string]string) (*resolved, error) {
+	ctx := &PageCtx{Ctx: p.requestCtx(r), Params: params, Request: r}
+	if page.Authorize != nil && !page.Authorize(ctx) {
+		return nil, &HTTPError{Status: http.StatusForbidden, Message: "This action is unauthorized."}
+	}
+	s := NewS(ctx.Ctx)
+	var tree any
+	if page.View != nil {
+		var err error
+		if tree, err = page.View(s, ctx); err != nil {
+			return nil, err
+		}
+	}
+	var header []any
+	if page.HeaderActions != nil {
+		header = page.HeaderActions(s, ctx)
+	}
+
+	return &resolved{page: page, ctx: ctx, s: s, tree: tree, headerActions: header}, nil
+}
+
+// readInput is the JSON body, trimmed like Laravel's TrimStrings; only a JSON body
+// is read, since a cross-site form cannot post application/json.
+func (p *Panel) readInput(r *web.Request) map[string]any {
+	if !strings.Contains(r.Header.Get("Content-Type"), "json") || r.Body == nil {
+		return map[string]any{}
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
+	if err != nil {
+		return map[string]any{}
+	}
+	var body map[string]any
+	if json.Unmarshal(raw, &body) != nil || body == nil {
+		return map[string]any{}
+	}
+
+	return p.trim(body)
+}
+
+func (p *Panel) trim(body map[string]any) map[string]any {
+	if p.DisableTrim {
+		return body
+	}
+	trimmed, _ := TrimStrings(body, p.TrimExcept).(map[string]any)
+
+	return trimmed
+}
+
+// phpQuery parses a query string PHP-style: filters[status][]=a → {filters: {status: [a]}}.
+func phpQuery(values url.Values) map[string]any {
+	out := map[string]any{}
+	for raw, list := range values {
+		path := strings.Split(raw, "[")
+		for i := range path {
+			path[i] = strings.TrimSuffix(path[i], "]")
+		}
+		if !safeKeys(path) {
+			continue
+		}
+		for _, value := range list {
+			assignPath(out, path, value)
+		}
+	}
+
+	return out
+}
+
+func safeKeys(path []string) bool {
+	for _, key := range path {
+		if key == "__proto__" || key == "constructor" || key == "prototype" {
+			return false
+		}
+	}
+
+	return true
+}
+
+func assignPath(target map[string]any, path []string, value string) {
+	key, rest := path[0], path[1:]
+	if len(rest) == 0 {
+		target[key] = value
+
+		return
+	}
+	if rest[0] == "" {
+		list, _ := target[key].([]any)
+		if len(rest) == 1 {
+			target[key] = append(list, value)
+
+			return
+		}
+		child := map[string]any{}
+		target[key] = append(list, child)
+		assignPath(child, rest[1:], value)
+
+		return
+	}
+	child, ok := target[key].(map[string]any)
+	if !ok {
+		child = map[string]any{}
+		target[key] = child
+	}
+	assignPath(child, rest, value)
+}
+
+func bag(value any) map[string]any {
+	if m, ok := value.(map[string]any); ok {
+		return m
+	}
+
+	return map[string]any{}
+}
+
+func scalarString(value any) (string, bool) {
+	switch v := value.(type) {
+	case string:
+		return v, true
+	case float64, int, int64, bool:
+		return PHPString(v), true
+	}
+
+	return "", false
+}

@@ -203,9 +203,9 @@ func (s *S) ExportAction(opts ExportOpts) *ActionBuilder {
 
 // SoftDeleteDriver is what soft deletes need from the host: the three scopes and restore/forceDelete by key.
 type SoftDeleteDriver interface {
-	Active(query any) any
-	Trashed(query any) any
-	WithTrashed(query any) any
+	Active(ctx *Ctx, query any) (any, error)
+	Trashed(ctx *Ctx, query any) (any, error)
+	WithTrashed(ctx *Ctx, query any) (any, error)
 	Restore(ctx *Ctx, keys []any) error
 	ForceDelete(ctx *Ctx, keys []any) error
 }

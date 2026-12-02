@@ -1,0 +1,330 @@
+package admin
+
+import (
+	"fmt"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	"go.laravel.com/web"
+)
+
+// Page is one admin page. View runs on every request with a fresh S: closures are
+// found again by name, never serialized.
+type Page struct {
+	// Path is relative to the panel prefix, with {name} params: "posts/{post}/edit".
+	Path       string
+	Title      string
+	TitleFn    func(ctx *PageCtx) string
+	Subtitle   string
+	SubtitleFn func(ctx *PageCtx) string
+	// Layout is "admin" (default) or "center".
+	Layout string
+	Nav    *NavEntry
+	// Authorize returning false answers 403.
+	Authorize func(ctx *PageCtx) bool
+	// Breadcrumbs overrides the crumbs built from Nav (group, then the page title).
+	Breadcrumbs func(ctx *PageCtx) []Crumb
+	// Public pages are reachable without a user when the panel has a LoginPath.
+	Public        bool
+	View          func(s *S, ctx *PageCtx) (any, error)
+	HeaderActions func(s *S, ctx *PageCtx) []any
+}
+
+// PageCtx is what a page's closures read: the request context, the route params
+// and the HTTP request.
+type PageCtx struct {
+	*Ctx
+	Params  map[string]string
+	Request *web.Request
+}
+
+// NavEntry is a page's sidebar entry.
+type NavEntry struct {
+	Label   string
+	LabelFn func(ctx *Ctx) string
+	// Group is the key of a sidebar group; declare its label and icon in Panel.NavigationGroups.
+	Group string
+	// Section is a section key within the group.
+	Section string
+	// Parent is the path of the page this one nests under.
+	Parent string
+	Icon   string
+	Order  int
+	Badge  string
+	// BadgeFn resolves the badge per request (a count query); it wins over Badge.
+	BadgeFn    func(ctx *Ctx) (string, error)
+	BadgeColor string
+}
+
+// Crumb is one breadcrumb; the current page has no URL.
+type Crumb struct {
+	Label string `json:"label"`
+	URL   string `json:"url,omitempty"`
+}
+
+// NavGroup is the meta of a sidebar group that pages name in NavEntry.Group.
+type NavGroup struct {
+	Key         string
+	Label       string
+	LabelFn     func(ctx *Ctx) string
+	Description string
+	Icon        string
+	Collapsible bool
+	Collapsed   bool
+	// Sections are the group's named sections in order: key, label pairs.
+	Sections [][2]string
+}
+
+// NavLink is a sidebar or profile-menu link with no page.
+type NavLink struct {
+	Label   string
+	LabelFn func(ctx *Ctx) string
+	URL     string
+	// Authorize hides the link when it returns false.
+	Authorize func(ctx *PageCtx) bool
+	Icon      string
+	NewTab    bool
+	Group     string
+	Section   string
+	Sort      int
+}
+
+// Appearance is what CSS alone can't say about the shell.
+type Appearance struct {
+	DisableDarkMode bool
+	// DefaultThemeMode is light, dark or system (default).
+	DefaultThemeMode string
+	MaxContentWidth  string
+	// Density is default or compact.
+	Density     string
+	StylePreset string
+}
+
+// PaletteCommand is a ⌘K palette entry: a URL, or a client handler.
+type PaletteCommand struct {
+	Label    string
+	URL      string
+	Handler  string
+	Icon     string
+	Group    string
+	NewTab   bool
+	Keywords []string
+}
+
+// Palette configures the ⌘K command palette.
+type Palette struct {
+	Disabled    bool
+	Placeholder string
+	Hotkey      string
+	ExcludeNav  bool
+	Commands    []PaletteCommand
+}
+
+// EnvironmentBadge is the header's environment indicator.
+type EnvironmentBadge struct {
+	Label string `json:"label"`
+	Color string `json:"color"`
+}
+
+// Chrome is the shell in the DSL; nil areas keep the stock shell.
+type Chrome struct {
+	Header       func(s *S) any
+	Sidebar      func(s *S) any
+	Footer       func(s *S) any
+	HeaderItems  func(s *S, defaults []any) []any
+	SidebarItems func(s *S, defaults []any) []any
+}
+
+// Panel is one admin panel: its prefix, pages, auth, locales and shell.
+type Panel struct {
+	// ID is unique among the host's panels; default "admin".
+	ID     string
+	Prefix string
+	Brand  string
+	Pages  []*Page
+	// User reads the signed-in user; nil (or a nil result) is a guest.
+	User func(r *web.Request) any
+	// LoginPath is where guests visiting a non-public page go.
+	LoginPath string
+	// AllowGuests opens the panel to guests when there is no LoginPath.
+	AllowGuests bool
+	// Logout runs on POST {prefix}/logout before the redirect to LoginPath.
+	Logout func(r *web.Request) error
+	// Driver runs table, relation and reorder queries; DefaultDriver when nil.
+	Driver QueryDriver
+	// HostRules are rules only the host can check (unique, exists).
+	HostRules map[string]HostRule
+	// TrimExcept names more keys TrimStrings leaves alone; DisableTrim turns trimming off.
+	TrimExcept  []string
+	DisableTrim bool
+
+	Locales              []string
+	Locale               string
+	Messages             map[string]map[string]string
+	ValidationMessages   map[string]map[string]string
+	ContentLocales       []string
+	DefaultContentLocale string
+	UserLocale           func(user any) string
+	OnLocaleChange       func(r *web.Request, user any, locale string) error
+	Timezone             *time.Location
+	// Can answers authorize() checks; nil falls back to DefineAbility.
+	Can                func(user any, ability string, args ...any) bool
+	DisableUnsavedGuard bool
+
+	// Navigation is sidebar (default), topbar, topbar-sidebar or rail-sidebar.
+	Navigation         string
+	NavigationGroups   []NavGroup
+	NavigationItems    []NavLink
+	UserMenuItems      []NavLink
+	Chrome             *Chrome
+	Appearance         Appearance
+	CommandPalette     Palette
+	DisableBreadcrumbs bool
+	// Environment names the app environment; EnvironmentIndicator decides the badge.
+	Environment          string
+	EnvironmentIndicator func(r *web.Request, environment string) *EnvironmentBadge
+	BrandLogo            string
+	DarkModeBrandLogo    string
+	BrandLogoHeight      string
+	Favicon              string
+
+	Uploads Uploads
+}
+
+var pathParam = regexp.MustCompile(`^\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
+
+// matchPath matches "posts/{post}/edit" against "posts/7/edit".
+func matchPath(pattern, path string) (map[string]string, bool) {
+	want := splitPath(pattern)
+	got := splitPath(path)
+	if len(want) != len(got) {
+		return nil, false
+	}
+	params := map[string]string{}
+	for i, segment := range want {
+		if m := pathParam.FindStringSubmatch(segment); m != nil {
+			value, err := url.PathUnescape(got[i])
+			if err != nil {
+				return nil, false
+			}
+			params[m[1]] = value
+		} else if segment != got[i] {
+			return nil, false
+		}
+	}
+
+	return params, true
+}
+
+func splitPath(path string) []string {
+	out := []string{}
+	for _, part := range strings.Split(path, "/") {
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+
+	return out
+}
+
+func findPage(pages []*Page, path string) (*Page, map[string]string) {
+	for _, page := range pages {
+		if params, ok := matchPath(page.Path, path); ok {
+			return page, params
+		}
+	}
+
+	return nil, nil
+}
+
+func (p *Page) title(ctx *PageCtx) string {
+	if p.TitleFn != nil {
+		return p.TitleFn(ctx)
+	}
+
+	return p.Title
+}
+
+func (p *Page) subtitle(ctx *PageCtx) string {
+	if p.SubtitleFn != nil {
+		return p.SubtitleFn(ctx)
+	}
+
+	return p.Subtitle
+}
+
+func (p *Page) hasParams() bool { return strings.Contains(p.Path, "{") }
+
+func labelText(ctx *Ctx, label string, fn func(*Ctx) string) string {
+	if fn != nil {
+		return fn(ctx)
+	}
+
+	return label
+}
+
+var (
+	navigations  = []string{"sidebar", "topbar", "topbar-sidebar", "rail-sidebar"}
+	maxWidths    = []string{"sm", "md", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl", "7xl", "full", "prose"}
+	stylePresets = []string{"vega", "nova", "maia", "lyra", "mira", "luma", "sera", "rhea"}
+	logoHeight   = regexp.MustCompile(`^\d+(\.\d+)?(px|rem|em)$`)
+)
+
+// check fails at startup on a panel the client cannot render.
+func (p *Panel) check() error {
+	allowed := func(value string, list []string, what string) error {
+		if value == "" || contains(list, value) {
+			return nil
+		}
+
+		return fmt.Errorf("admin: unknown %s %q; expected one of: %s", what, value, strings.Join(list, ", "))
+	}
+	a := p.Appearance
+	for _, err := range []error{
+		allowed(p.Navigation, navigations, "navigation"),
+		allowed(a.DefaultThemeMode, []string{"light", "dark", "system"}, "theme mode"),
+		allowed(a.MaxContentWidth, maxWidths, "max content width"),
+		allowed(a.Density, []string{"default", "compact"}, "density"),
+		allowed(a.StylePreset, stylePresets, "style preset"),
+	} {
+		if err != nil {
+			return err
+		}
+	}
+	if p.BrandLogoHeight != "" && !logoHeight.MatchString(p.BrandLogoHeight) {
+		return fmt.Errorf("admin: invalid brand logo height %q; expected a px, rem or em length", p.BrandLogoHeight)
+	}
+	if (p.UserLocale == nil) != (p.OnLocaleChange == nil) {
+		return fmt.Errorf("admin: UserLocale and OnLocaleChange go together: pass both or neither")
+	}
+
+	return p.checkNav()
+}
+
+func (p *Panel) checkNav() error {
+	eligible := map[string]*NavEntry{}
+	for _, page := range p.Pages {
+		if page.Nav != nil && !page.hasParams() {
+			eligible[page.Path] = page.Nav
+		}
+	}
+	for path, nav := range eligible {
+		if nav.Parent == "" {
+			continue
+		}
+		if _, ok := eligible[nav.Parent]; !ok {
+			return fmt.Errorf("admin: page %q declares nav parent %q, which is not a nav-eligible page in this panel", path, nav.Parent)
+		}
+		seen := map[string]bool{path: true}
+		for at := nav.Parent; at != ""; at = eligible[at].Parent {
+			if seen[at] {
+				return fmt.Errorf("admin: nav parent cycle: %q is its own ancestor via %q", at, path)
+			}
+			seen[at] = true
+		}
+	}
+
+	return nil
+}
