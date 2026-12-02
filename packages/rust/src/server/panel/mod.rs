@@ -1,0 +1,103 @@
+//! A panel's pages and configuration: the [`Page`] trait, [`PanelConfig`] and its parts,
+//! notifications, upload storage and the client bundle's tags.
+
+use std::any::Any;
+use std::fmt::Display;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use serde_json::{Map, Value};
+
+use crate::dsl::{Node, RenderContext, S};
+use crate::error::AdminError;
+
+use super::page_url::PageUrlError;
+
+mod config;
+mod notifications;
+mod storage;
+mod vite;
+
+pub use config::{
+    Appearance, Brand, Chrome, DefaultChrome, EnvironmentIndicator, NavItem, PanelConfig,
+    UserMenuItem,
+};
+pub use notifications::{InMemoryNotificationStore, Notification, NotificationStore};
+pub use storage::{Disk, InMemoryDisk, StoredFile, ensure_relative_path};
+pub use vite::{vite_dev_tags, vite_manifest_tags};
+
+/// A single admin page authored in the Tabletop Rust DSL.
+#[async_trait]
+pub trait Page: Any + Send + Sync {
+    /// Route slug under the panel prefix (e.g. `""` for dashboard, `"posts"` for `/admin/posts`).
+    fn path(&self) -> &str;
+
+    /// Page title shown in the browser tab and header.
+    fn title(&self) -> &str;
+
+    /// Optional navigation group name.
+    fn nav_group(&self) -> Option<&str> {
+        None
+    }
+
+    /// Optional Lucide icon name for navigation.
+    fn icon(&self) -> Option<&str> {
+        None
+    }
+
+    /// Optional navigation sort weight (lower comes first).
+    fn nav_sort(&self) -> i32 {
+        0
+    }
+
+    /// Whether this page appears in navigation (defaults to `true` for static paths, `false` for parameterized paths like `posts/{post}/edit`).
+    fn in_nav(&self) -> bool {
+        !self.path().contains('{')
+    }
+
+    /// Optional badge text rendered beside the navigation item (e.g. row count).
+    fn nav_badge(&self) -> Option<String> {
+        None
+    }
+
+    /// Shell layout name sent to `@tbtop/inertia-admin` (`"admin"` or `"auth"`).
+    fn layout(&self) -> &str {
+        "admin"
+    }
+
+    /// Whether unauthenticated visitors may access this page even when `PanelConfig::require_auth` is enabled.
+    fn is_public(&self) -> bool {
+        false
+    }
+
+    /// Whether the current user may access this page (defaults to `true`).
+    fn can_view(&self, _ctx: &RenderContext) -> bool {
+        true
+    }
+
+    /// Builds the page's StructureNode tree using `s`.
+    async fn structure(&self, s: &S) -> Result<Node, AdminError>;
+
+    /// This page's URL in the request's panel, e.g.
+    /// `PostEditPage::url(&s.ctx, &[("post", &5)])` → `/admin/posts/5/edit`. Each
+    /// `{param}` of [`Page::path`] must get a non-empty value (percent-encoded); other
+    /// params go to the query string. PHP: `Page::url()`.
+    fn url(ctx: &RenderContext, params: &[(&str, &dyn Display)]) -> Result<String, PageUrlError>
+    where
+        Self: Sized,
+    {
+        ctx.page_url::<Self>(params)
+    }
+}
+
+/// Ability registration callback invoked per request on `RenderContext`.
+pub type AbilityConfigurer = Arc<dyn Fn(&RenderContext) + Send + Sync>;
+
+/// Helper to build a JSON object from `(key, value)` pairs.
+pub fn json_map(pairs: impl IntoIterator<Item = (impl Into<String>, Value)>) -> Map<String, Value> {
+    let mut m = Map::new();
+    for (k, v) in pairs {
+        m.insert(k.into(), v);
+    }
+    m
+}

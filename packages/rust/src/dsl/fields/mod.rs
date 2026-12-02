@@ -1,0 +1,416 @@
+//! Field builders for the 26 wire field kinds, typed by kind marker.
+//!
+//! `s.<kind>(name)` returns [`FieldBuilder<K>`] with `K` a marker from [`kind`].
+//! Methods every field shares live on `impl<K> FieldBuilder<K>`; kind-specific
+//! methods sit on capability traits (`impl<K: HasOptions> ...`) or on the one kind
+//! that has them (`impl FieldBuilder<kind::Upload>`), so calling `crop_circle()` on a
+//! text field does not compile. Custom fields use the untyped
+//! [`FieldBuilder<Dynamic>`](Dynamic) (the default type parameter): the shared methods
+//! plus [`FieldBuilder::set`] for any wire option. Typed builders convert into it with
+//! `.into()`; pages, forms, and the server only ever store the untyped form.
+//!
+//! ```
+//! use tbtop_admin::prelude::*;
+//!
+//! let s = S::new();
+//! let avatar = s.upload("avatar").accept("image/*").crop_circle();
+//! let volume = s.slider("volume").min(0).max(11); // numeric bounds
+//! let title = s.text("title").min(3); // `min:3` rule
+//! let fields = fields![avatar, volume, title];
+//! assert_eq!(fields[0].kind(), "upload");
+//! ```
+//!
+//! Kind-specific methods do not exist on other kinds:
+//!
+//! ```compile_fail
+//! use tbtop_admin::prelude::*;
+//!
+//! let _ = S::new().text("title").crop_circle();
+//! ```
+
+use std::marker::PhantomData;
+
+use serde_json::{Map, Number, Value};
+
+use super::blocks::TextBlock;
+use super::cond::Cond;
+use super::node::{ColumnsSpec, IntoNode, Node};
+use super::rules::{IntoRules, Rule, append_rules, cond_to_required_rule, to_constraints};
+use super::walk::Interactive;
+
+mod capabilities;
+mod kinds;
+mod options;
+
+pub use capabilities::{
+    HasAsyncOptions, HasFiles, HasInputMode, HasMask, HasMultiple, HasNumericBounds, HasOptions,
+    HasTranslatable,
+};
+pub use options::{
+    CreatableFn, DisabledRange, DisabledRangesFn, Embed, FieldOption, OptionDisplay, OptionsLoadFn,
+    OptionsQueryFn,
+};
+
+/// All 26 wire field kinds defined in `packages/contracts/structure.schema.json`.
+pub const FIELD_KINDS: &[&str] = &[
+    "text",
+    "textarea",
+    "password",
+    "otp",
+    "number",
+    "date",
+    "datetime",
+    "time",
+    "daterange",
+    "boolean",
+    "checkbox",
+    "checkboxlist",
+    "radio",
+    "togglebuttons",
+    "slider",
+    "select",
+    "tags",
+    "colorpicker",
+    "keyvalue",
+    "slug",
+    "upload",
+    "media",
+    "relation",
+    "repeater",
+    "richtext",
+    "in",
+];
+
+/// Kind markers for [`FieldBuilder<K>`], one per wire field kind.
+pub mod kind;
+
+use kind::FieldKind;
+
+/// The untyped field kind: custom fields (`S::custom_field`) and the stored form of every field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dynamic;
+
+/// Fluent builder for a field node. See the [module docs](self).
+#[must_use]
+pub struct FieldBuilder<K = Dynamic> {
+    kind: String,
+    name: String,
+    options: Map<String, Value>,
+    meta: Map<String, Value>,
+    rules: Vec<Rule>,
+    image_opts: Map<String, Value>,
+    crop_opts: Map<String, Value>,
+    included: bool,
+    /// Async option search (`select`/`relation`).
+    pub options_query: Option<OptionsQueryFn>,
+    /// Option hydration for stored values.
+    pub options_load: Option<OptionsLoadFn>,
+    /// Creatable mini-form handler.
+    pub create_handler: Option<CreatableFn>,
+    /// Creatable mini-form fields.
+    pub create_fields: Vec<FieldBuilder>,
+    /// Dynamic disabled ranges (`daterange`).
+    pub disabled_ranges_fn: Option<DisabledRangesFn>,
+    /// Item fields (`repeater`).
+    pub nested_fields: Vec<FieldBuilder>,
+    _kind: PhantomData<fn() -> K>,
+}
+
+// Manual impl: a derive would require `K: Clone`, which markers need not be.
+impl<K> Clone for FieldBuilder<K> {
+    fn clone(&self) -> Self {
+        Self {
+            kind: self.kind.clone(),
+            name: self.name.clone(),
+            options: self.options.clone(),
+            meta: self.meta.clone(),
+            rules: self.rules.clone(),
+            image_opts: self.image_opts.clone(),
+            crop_opts: self.crop_opts.clone(),
+            included: self.included,
+            options_query: self.options_query.clone(),
+            options_load: self.options_load.clone(),
+            create_handler: self.create_handler.clone(),
+            create_fields: self.create_fields.clone(),
+            disabled_ranges_fn: self.disabled_ranges_fn.clone(),
+            nested_fields: self.nested_fields.clone(),
+            _kind: PhantomData,
+        }
+    }
+}
+
+impl<K> std::fmt::Debug for FieldBuilder<K> {
+    // Callbacks are not `Debug`; show the wire-facing state.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FieldBuilder")
+            .field("kind", &self.kind)
+            .field("name", &self.name)
+            .field("options", &self.options)
+            .field("meta", &self.meta)
+            .field("rules", &self.rules)
+            .field("included", &self.included)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<K: FieldKind> FieldBuilder<K> {
+    /// A field of kind `K` named `name`.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self::with_kind(K::WIRE, name)
+    }
+}
+
+impl FieldBuilder<Dynamic> {
+    /// An untyped field of any wire `kind` (custom fields registered on the client).
+    pub fn custom(kind: impl Into<String>, name: impl Into<String>) -> Self {
+        Self::with_kind(kind, name)
+    }
+}
+
+impl<K: FieldKind> From<FieldBuilder<K>> for FieldBuilder<Dynamic> {
+    fn from(f: FieldBuilder<K>) -> Self {
+        f.retype()
+    }
+}
+
+impl<K> FieldBuilder<K> {
+    fn with_kind(kind: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            kind: kind.into(),
+            name: name.into(),
+            options: Map::new(),
+            meta: Map::new(),
+            rules: Vec::new(),
+            image_opts: Map::new(),
+            crop_opts: Map::new(),
+            included: true,
+            options_query: None,
+            options_load: None,
+            create_handler: None,
+            create_fields: Vec::new(),
+            disabled_ranges_fn: None,
+            nested_fields: Vec::new(),
+            _kind: PhantomData,
+        }
+    }
+
+    fn retype<T>(self) -> FieldBuilder<T> {
+        FieldBuilder {
+            kind: self.kind,
+            name: self.name,
+            options: self.options,
+            meta: self.meta,
+            rules: self.rules,
+            image_opts: self.image_opts,
+            crop_opts: self.crop_opts,
+            included: self.included,
+            options_query: self.options_query,
+            options_load: self.options_load,
+            create_handler: self.create_handler,
+            create_fields: self.create_fields,
+            disabled_ranges_fn: self.disabled_ranges_fn,
+            nested_fields: self.nested_fields,
+            _kind: PhantomData,
+        }
+    }
+
+    /// Drops the kind marker (what forms and the server store).
+    pub fn erase(self) -> FieldBuilder {
+        self.retype()
+    }
+
+    /// Wire kind (`text`, `select`, a custom kind, ...).
+    #[must_use]
+    pub fn kind(&self) -> &str {
+        &self.kind
+    }
+
+    /// Field name (the form data key).
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Validation rules collected for the server.
+    #[must_use]
+    pub fn field_rules(&self) -> &[Rule] {
+        &self.rules
+    }
+
+    fn put(mut self, key: &str, value: impl Into<Value>) -> Self {
+        self.options.insert(key.into(), value.into());
+        self
+    }
+
+    fn push_rule(mut self, rule: Rule) -> Self {
+        append_rules(&mut self.rules, vec![rule]);
+        self
+    }
+
+    /// Visible label.
+    pub fn label(self, label: impl Into<String>) -> Self {
+        self.put("label", label.into())
+    }
+
+    /// Placeholder: a string, or a `{ locale: text }` map for translatable fields.
+    ///
+    /// # Panics
+    /// When a map value is not a string.
+    pub fn placeholder(self, placeholder: impl Into<Value>) -> Self {
+        let v = placeholder.into();
+        if let Value::Object(ref map) = v {
+            assert!(
+                map.values().all(Value::is_string),
+                "placeholder map must have locale keys and string values"
+            );
+        }
+        self.put("placeholder", v)
+    }
+
+    /// Help text under the input.
+    pub fn helper_text(self, text: impl Into<String>) -> Self {
+        self.put("helperText", text.into())
+    }
+
+    /// Tooltip next to the label.
+    pub fn tooltip(self, text: impl Into<String>) -> Self {
+        self.put("tooltip", text.into())
+    }
+
+    /// Initial value when the record has none.
+    pub fn default_value(self, value: impl Into<Value>) -> Self {
+        self.put("default", value.into())
+    }
+
+    /// Text before the input.
+    pub fn prefix(self, text: impl Into<String>) -> Self {
+        self.put("prefix", TextBlock::new(text).into_node().to_value())
+    }
+
+    /// Text after the input.
+    pub fn suffix(self, text: impl Into<String>) -> Self {
+        self.put("suffix", TextBlock::new(text).into_node().to_value())
+    }
+
+    /// Marks the field required (client hint + `required` rule).
+    pub fn required(self) -> Self {
+        self.put("required", true).push_rule(Rule::Required)
+    }
+
+    /// Adds the `nullable` rule.
+    pub fn nullable(self) -> Self {
+        self.push_rule(Rule::Nullable)
+    }
+
+    /// Adds a single [`Rule`].
+    pub fn rule(mut self, rule: Rule) -> Self {
+        let parsed = rule.into_rules(&self.name);
+        append_rules(&mut self.rules, parsed);
+        self
+    }
+
+    /// Adds typed [`Rule`]s, arrays of rules, or pipe-delimited Laravel rule strings.
+    pub fn rules(mut self, rules: impl IntoRules) -> Self {
+        let parsed = rules.into_rules(&self.name);
+        append_rules(&mut self.rules, parsed);
+        self
+    }
+
+    /// Grid column span.
+    pub fn column_span(self, span: impl Into<ColumnsSpec>) -> Self {
+        self.put("colSpan", span.into().to_value())
+    }
+
+    /// Grid start column.
+    pub fn column_start(self, start: impl Into<ColumnsSpec>) -> Self {
+        self.put("colStart", start.into().to_value())
+    }
+
+    /// Hides the field while `cond` holds.
+    pub fn hidden_if(mut self, cond: Cond) -> Self {
+        self.meta.insert("hiddenIf".into(), cond.into_value());
+        self
+    }
+
+    /// Disables the field while `cond` holds.
+    pub fn disabled_if(mut self, cond: Cond) -> Self {
+        self.meta.insert("disabledIf".into(), cond.into_value());
+        self
+    }
+
+    /// Requires the field while `cond` holds (client hint + matching `required_*` rule).
+    pub fn required_if(mut self, cond: Cond) -> Self {
+        let server_rule = cond_to_required_rule(&cond);
+        append_rules(&mut self.rules, vec![server_rule]);
+        self.meta.insert("requiredIf".into(), cond.into_value());
+        self
+    }
+
+    /// Conditional existence: when `false`, the parent drops this field.
+    pub fn when(mut self, cond: bool) -> Self {
+        self.included = cond;
+        self
+    }
+
+    /// Evaluates dynamic `disabledRanges` against a record (called by the form).
+    pub(crate) fn materialize_with_record(mut self, record: &Map<String, Value>) -> Node {
+        if let Some(ref f) = self.disabled_ranges_fn {
+            let ranges = f(record);
+            self.options.insert(
+                "disabledRanges".into(),
+                serde_json::to_value(ranges).expect("DisabledRange serialization is infallible"),
+            );
+        }
+        self.into_node()
+    }
+}
+
+impl FieldBuilder<Dynamic> {
+    /// Sets any wire option (custom fields).
+    pub fn set(self, key: impl Into<String>, value: impl Into<Value>) -> Self {
+        let key = key.into();
+        self.put(&key, value)
+    }
+}
+
+fn put_depends_on<K>(
+    builder: FieldBuilder<K>,
+    fields: impl IntoIterator<Item = impl Into<String>>,
+) -> FieldBuilder<K> {
+    let list: Vec<Value> = fields
+        .into_iter()
+        .map(|f| Value::String(f.into()))
+        .collect();
+    builder.put("dependsOn", Value::Array(list))
+}
+
+impl<K> IntoNode for FieldBuilder<K> {
+    fn into_node(mut self) -> Node {
+        let snapshot: FieldBuilder = self.clone().retype();
+        if !self.crop_opts.is_empty() {
+            let crop = std::mem::take(&mut self.crop_opts);
+            self.image_opts.insert("crop".into(), Value::Object(crop));
+        }
+        if !self.image_opts.is_empty() {
+            let image = std::mem::take(&mut self.image_opts);
+            self.options.insert("image".into(), Value::Object(image));
+        }
+        let constraints = to_constraints(&self.rules);
+        if !constraints.is_empty() {
+            self.options
+                .insert("constraints".into(), Value::Object(constraints));
+        }
+        Node::with_parts(self.kind, self.options, Some(self.name), self.meta)
+            .when(self.included)
+            .with_interactive(Interactive::Field(Box::new(snapshot)))
+    }
+}
+
+/// Whole floats serialize as JSON integers (`2`, not `2.0`), like PHP's `json_encode`.
+pub(crate) fn num_value(v: f64) -> Value {
+    // `f64`'s `Display` prints whole numbers without a fraction, and `Number`
+    // parses such text as an integer; non-finite input has no JSON form.
+    v.to_string()
+        .parse::<Number>()
+        .map_or(Value::Null, Value::Number)
+}
