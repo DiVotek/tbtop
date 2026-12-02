@@ -329,6 +329,27 @@ async fn unique_and_exists_validate_through_the_driver() {
 }
 
 #[tokio::test]
+async fn unique_ignores_by_the_source_key() {
+    let driver = driver()
+        .await
+        .source("posts", SqlSource::table("posts").key("views"));
+    assert_eq!(driver.key_name_for("posts"), "views");
+    assert_eq!(driver.key_name_for("other"), "id");
+    let validator = Validator::new().driver(&driver);
+    let data: Map<String, Value> = serde_json::from_value(json!({ "title": "Alpha" })).unwrap();
+    let entries = |rules: &str| vec![("title".to_string(), rules.into_rules("title"))];
+    // Alpha's key is its `views` (10), not its `id` (1).
+    let own = validator
+        .validate(&data, &entries("unique:posts,title,10"))
+        .await;
+    assert!(own.is_ok(), "{own:?}");
+    let by_id = validator
+        .validate(&data, &entries("unique:posts,title,1"))
+        .await;
+    assert!(matches!(by_id, Err(ValidationFailure::Invalid(_))));
+}
+
+#[tokio::test]
 async fn column_names_outside_the_table_are_rejected() {
     let driver = driver().await;
     let attempts = [
