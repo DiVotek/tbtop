@@ -68,8 +68,11 @@ fn all_26_field_kinds_validate_against_structure_schema() {
         s.colorpicker("f_colorpicker"),
         s.keyvalue("f_keyvalue"),
         s.slug("f_slug").from_field("f_text"),
-        s.upload("f_upload").disk("public").directory("uploads"),
-        s.media("f_media"),
+        s.upload("f_upload")
+            .disk("public")
+            .directory("uploads")
+            .accept("image/*,.pdf"),
+        s.media("f_media").accept(["image/*", "application/pdf"]),
         s.relation("f_relation").label_key("name"),
         s.repeater("f_repeater").fields([s.text("item").required()]),
         s.richtext("f_richtext"),

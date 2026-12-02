@@ -83,6 +83,11 @@ impl FieldBuilder<kind::Slug> {
 }
 
 impl FieldBuilder<kind::Upload> {
+    /// Accepted MIME types / extensions as one DOM `accept` string (`image/*,.pdf`).
+    pub fn accept(self, accept: impl Into<String>) -> Self {
+        self.put("accept", accept.into())
+    }
+
     /// Storage disk.
     pub fn disk(self, disk: impl Into<String>) -> Self {
         self.put("disk", disk.into())
@@ -139,6 +144,15 @@ impl FieldBuilder<kind::Upload> {
     pub fn crop_circle(mut self) -> Self {
         self.crop_opts.insert("shape".into(), "round".into());
         self
+    }
+}
+
+impl FieldBuilder<kind::Media> {
+    /// The MIME patterns the picker shows and uploads (`["image/*", "application/pdf"]`);
+    /// the wire carries a list (PHP `MediaPicker::accept(array)`).
+    pub fn accept(self, mimes: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        let list: Vec<Value> = mimes.into_iter().map(|m| Value::String(m.into())).collect();
+        self.put("accept", list)
     }
 }
 
