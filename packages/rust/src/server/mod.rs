@@ -20,6 +20,9 @@ mod respond;
 pub(crate) mod routes;
 mod session;
 pub mod signing;
+// Unit tests build it too: the dev-dependency enables laravel-rust's SQLite backend.
+#[cfg(any(feature = "database", test))]
+pub mod sql_driver;
 mod tables;
 mod uploads;
 
@@ -39,3 +42,5 @@ pub use panel::{
     StoredFile, UserMenuItem, json_map, vite_dev_tags, vite_manifest_tags,
 };
 pub use signing::{SignatureError, UrlSigner};
+#[cfg(any(feature = "database", test))]
+pub use sql_driver::{SqlDriver, SqlSource};
