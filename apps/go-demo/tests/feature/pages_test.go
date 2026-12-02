@@ -53,3 +53,14 @@ func TestTheNewFieldKindsEchoTheirValues(t *testing.T) {
 	panel.Page("new-features").Form("newFields").Submit().
 		AssertNotified("channels=[email] plan=pro tags=[new] volume=40")
 }
+
+func TestTheDashboardWidgetsAnswer(t *testing.T) {
+	client := signedIn(t)
+
+	client.GetJSON("/admin/data/byInterval?interval=day").AssertOK()
+	client.GetJSON("/admin/data/byStatus").AssertOK()
+	client.GetJSON("/admin/tables/latestPosts").AssertOK().AssertJSONPath("data.perPage", float64(5))
+
+	panel, _ := panelFor(t)
+	panel.Page("").CallAction("send-test-notification", admintest.Call{}).AssertNotified("Test notification sent")
+}

@@ -74,8 +74,14 @@ func (p *Panel) routeEndpoints(path string) []endpointMatch {
 	out := []endpointMatch{}
 	for i := range endpoints {
 		e := &endpoints[i]
-		if len(segments) <= len(e.pattern) {
+		if len(segments) < len(e.pattern) {
 			continue
+		}
+		// The home page ("") owns endpoints too, unless a page has that exact path.
+		if len(segments) == len(e.pattern) {
+			if page, _ := findPage(p.Pages, path); page != nil {
+				continue
+			}
 		}
 		tail := segments[len(segments)-len(e.pattern):]
 		args := []string{}
