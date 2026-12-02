@@ -19,7 +19,7 @@ var Notifications = admin.SQLNotifications{}
 
 // Admin is the demo panel served under /admin.
 func Admin() *admin.Panel {
-	return &admin.Panel{
+	p := &admin.Panel{
 		ID:        "admin",
 		Prefix:    "/admin",
 		Brand:     "Tabletop Go",
@@ -50,7 +50,7 @@ func Admin() *admin.Panel {
 		Appearance: admin.Appearance{MaxContentWidth: "7xl"},
 		Chrome: &admin.Chrome{
 			HeaderItems: func(s *admin.S, defaults []any) []any {
-				return append([]any{s.Notifications()}, defaults...)
+				return append(append([]any{s.Notifications()}, switchers(s)...), defaults...)
 			},
 			Footer: func(s *admin.S) any {
 				return s.Row(s.DisplayText("Tabletop Go demo — shell authored by Panel.Chrome").Variant("muted"))
@@ -84,6 +84,9 @@ func Admin() *admin.Panel {
 			apiTokensPage(),
 		},
 	}
+	p.Middleware = []web.Middleware{shellSwitch{panel: p}}
+
+	return p
 }
 
 // MCP is the panel's MCP server: agents reach it at POST /api/admin/mcp with a

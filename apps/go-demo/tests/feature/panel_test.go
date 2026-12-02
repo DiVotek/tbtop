@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"strings"
 	"testing"
 
 	"go.laravel.com/db"
@@ -86,4 +87,22 @@ func TestEveryPageOfThePanelRenders(t *testing.T) {
 		"posts/{post}/edit":      {"post": id},
 		"posts/{post}/documents": {"post": id},
 	})
+}
+
+// The demo's switchers keep a visitor's style preset and layout for the session.
+func TestTheStyleAndLayoutPicksStickForTheSession(t *testing.T) {
+	client := signedIn(t)
+	visit := func(path string) string {
+		return client.WithHeader("X-Inertia", "true").Get(path).AssertOK().Body
+	}
+
+	first := visit("/admin/posts?style=mira&nav=rail-sidebar")
+	for _, body := range []string{first, visit("/admin/users")} {
+		if !strings.Contains(body, `"stylePreset":"mira"`) || !strings.Contains(body, `"navigation":"rail-sidebar"`) {
+			t.Fatalf("pick not applied: %.300s", body)
+		}
+	}
+	if body := visit("/admin/users?style=nope"); !strings.Contains(body, `"stylePreset":"mira"`) {
+		t.Fatal("an unknown style must keep the earlier pick")
+	}
 }

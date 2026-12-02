@@ -123,11 +123,6 @@ func (p *Panel) sharedProps(r *web.Request, ctx *Ctx) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	navigation := p.Navigation
-	if navigation == "" {
-		navigation = "sidebar"
-	}
-
 	return map[string]any{
 		"panel":                p.id(),
 		"user":                 userProp(ctx.User),
@@ -137,8 +132,8 @@ func (p *Panel) sharedProps(r *web.Request, ctx *Ctx) (map[string]any, error) {
 		"brand":                nullString(p.Brand),
 		"brandLogo":            p.brandLogoProp(),
 		"favicon":              nullString(p.Favicon),
-		"navigation":           navigation,
-		"appearance":           p.appearanceProp(),
+		"navigation":           p.navigationFor(r),
+		"appearance":           appearanceProp(p.appearanceFor(r)),
 		"environment":          p.environmentProp(r),
 		"prefix":               p.prefix(),
 		"apiBase":              p.prefix() + "/api",
@@ -171,8 +166,7 @@ func (p *Panel) brandLogoProp() any {
 	return out
 }
 
-func (p *Panel) appearanceProp() any {
-	a := p.Appearance
+func appearanceProp(a Appearance) any {
 	out := map[string]any{}
 	if a.DisableDarkMode {
 		out["darkMode"] = false

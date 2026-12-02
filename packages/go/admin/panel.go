@@ -300,18 +300,17 @@ var (
 	logoHeight   = regexp.MustCompile(`^\d+(\.\d+)?(px|rem|em)$`)
 )
 
-// check fails at startup on a panel the client cannot render.
-func (p *Panel) check() error {
-	allowed := func(value string, list []string, what string) error {
-		if value == "" || contains(list, value) {
-			return nil
-		}
-
-		return fmt.Errorf("admin: unknown %s %q; expected one of: %s", what, value, strings.Join(list, ", "))
+func allowed(value string, list []string, what string) error {
+	if value == "" || contains(list, value) {
+		return nil
 	}
-	a := p.Appearance
+
+	return fmt.Errorf("admin: unknown %s %q; expected one of: %s", what, value, strings.Join(list, ", "))
+}
+
+// check fails on an appearance the client cannot render.
+func (a Appearance) check() error {
 	for _, err := range []error{
-		allowed(p.Navigation, navigations, "navigation"),
 		allowed(a.DefaultThemeMode, []string{"light", "dark", "system"}, "theme mode"),
 		allowed(a.MaxContentWidth, maxWidths, "max content width"),
 		allowed(a.Density, []string{"default", "compact"}, "density"),
@@ -320,6 +319,18 @@ func (p *Panel) check() error {
 		if err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+// check fails at startup on a panel the client cannot render.
+func (p *Panel) check() error {
+	if err := allowed(p.Navigation, navigations, "navigation"); err != nil {
+		return err
+	}
+	if err := p.Appearance.check(); err != nil {
+		return err
 	}
 	if p.BrandLogoHeight != "" && !logoHeight.MatchString(p.BrandLogoHeight) {
 		return fmt.Errorf("admin: invalid brand logo height %q; expected a px, rem or em length", p.BrandLogoHeight)
