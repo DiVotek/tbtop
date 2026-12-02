@@ -317,10 +317,16 @@ impl MediaLibrary for SqlMediaLibrary {
         };
         match self.get(id).await {
             Some(item) => item,
-            None => self.item(Map::from_iter([
-                ("name".into(), json!(name)),
-                ("mime".into(), json!(mime)),
-            ])),
+            None => {
+                // Inserted but unreadable: drop the row so no fileless item is listed.
+                if id != 0 {
+                    self.delete_item(id).await;
+                }
+                self.item(Map::from_iter([
+                    ("name".into(), json!(name)),
+                    ("mime".into(), json!(mime)),
+                ]))
+            }
         }
     }
 
@@ -360,9 +366,11 @@ impl MediaLibrary for SqlMediaLibrary {
             return None;
         }
         let (width, height) = super::dimensions::of(&bytes).unzip();
+        // The new file is on this library's disk, whichever disk held the old one.
         let values = Values::new()
             .set("name", name)
             .set("mime", mime)
+            .set("disk", self.disk_name.clone())
             .set("path", path)
             .set("size", bytes.len() as i64)
             .set("width", width.map(i64::from))
@@ -373,7 +381,7 @@ impl MediaLibrary for SqlMediaLibrary {
     }
 
     async fn store_bytes(&self, id: i64, bytes: Vec<u8>) -> bool {
-        let Some(row) = self.row(id).await else {
+        let Some(row) = self.row(id).await.filter(|row| self.owns(row)) else {
             return false;
         };
         let Some(path) = row.get("path").and_then(Value::as_str) else {
@@ -593,6 +601,18 @@ mod tests {
 
         assert_eq!(media.get(item.id).await.expect("row").url, "");
         assert_eq!(media.get_bytes(item.id).await, None);
+        assert!(
+            !media.store_bytes(item.id, png(2, 2)).await,
+            "not this library's file"
+        );
+
+        // A replacement lands on this library's disk and the row follows it.
+        let replaced = media
+            .replace_item(item.id, "b.png".into(), "image/png".into(), png(3, 3))
+            .await
+            .expect("replaced");
+        assert!(replaced.url.starts_with("/storage/"), "{}", replaced.url);
+        assert_eq!(media.get_bytes(item.id).await, Some(png(3, 3)));
     }
 
     #[tokio::test]
