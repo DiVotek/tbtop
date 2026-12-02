@@ -137,7 +137,9 @@ fn throttled(error: &rate_limit::TooManyAttempts) -> AdminError {
 /// [`LoginPage::max_attempts`] failures a minute (default 5) the page answers "Too many login
 /// attempts" with the seconds to wait, without checking the password; a successful sign-in
 /// clears the count. The counter lives in the app's cache store (`laravel::rate_limit`), so
-/// production wants a shared store (database or Redis), not the in-memory one.
+/// production wants a shared store (database or Redis), not the in-memory one. Behind a
+/// reverse proxy, trust it (`trust_proxies`): otherwise every client has the proxy's IP and
+/// five wrong passwords lock an email out for everyone.
 pub struct LoginPage {
     path: String,
     forgot_password_url: Option<String>,
@@ -207,19 +209,19 @@ async fn sign_in(
     let email = field("email");
     let key = format!("tbtop-login|{}|{}", email.to_lowercase(), client_ip());
     let limit = rate_limit::Limit::per_minute(max_attempts);
-    if let Err(error) = rate_limit::check(&key, limit).await? {
+    // Every attempt takes its slot before the password is checked (a success gives the count
+    // back below), so parallel submissions cannot all slip past one check.
+    if let Err(error) = rate_limit::attempt(&key, limit).await? {
         return Err(throttled(&error));
     }
     let Some(user) = auth.attempt(email, field("password"), remember).await? else {
-        rate_limit::hit(&key, limit).await?;
         return Err(email_error(FAILED_LOGIN.to_string()));
     };
     // A user the panel's gate refuses is signed straight out and told the credentials don't
-    // match (and counted as a failure), so the sign-in page reveals nothing about who may use
+    // match (the attempt stays counted), so the sign-in page reveals nothing about who may use
     // the panel.
     if !gate_allows(&user).await? {
         auth.logout().await?;
-        rate_limit::hit(&key, limit).await?;
         return Err(email_error(FAILED_LOGIN.to_string()));
     }
     rate_limit::clear(&key).await?;
