@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"io"
+	stdmime "mime"
 	"net/http"
 	"net/url"
 	"path"
@@ -107,16 +108,19 @@ func uploadFile(c *endpointCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	file, header, err := c.r.FormFile("file")
+	data, name, claimed, err := c.uploadedFile()
 	if err != nil {
-		return nil, invalid(ValidationErrors{"file": {"The file field is required."}})
+		return nil, err
 	}
-	defer file.Close()
 	var stored StoredFile
 	if saver := field.SaveClosure(); saver != nil {
+		header, herr := memoryFileHeader(name, sniffMime(data, claimed), data)
+		if herr != nil {
+			return nil, herr
+		}
 		stored, err = saver(c.ctx(), header, map[string]any{"disk": cfg.disk, "directory": cfg.directory, "visibility": cfg.visibility, "maxSize": cfg.maxSize, "accept": cfg.accept})
 	} else {
-		stored, err = c.storeUpload(file, header.Filename, header.Header.Get("Content-Type"), header.Size, cfg)
+		stored, err = c.storeUpload(bytes.NewReader(data), name, claimed, int64(len(data)), cfg)
 	}
 	if err != nil {
 		return nil, err
@@ -129,6 +133,30 @@ func uploadFile(c *endpointCtx) (any, error) {
 	}
 
 	return map[string]any{"data": stored}, nil
+}
+
+// uploadedFile is the request's "file" part: the router has already parsed the
+// multipart body into uploads, so it is read through Bind, not FormFile. The
+// claimed type comes from the extension; the content decides in sniffMime.
+func (c *endpointCtx) uploadedFile() ([]byte, string, string, error) {
+	required := invalid(ValidationErrors{"file": {"The file field is required."}})
+	input, err := c.r.Bind[struct {
+		File *web.Upload `json:"file"`
+	}]()
+	if err != nil || input.File == nil {
+		return nil, "", "", required
+	}
+	file, err := input.File.Open()
+	if err != nil {
+		return nil, "", "", err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return nil, "", "", err
+	}
+
+	return data, input.File.Name, stdmime.TypeByExtension(path.Ext(input.File.Name)), nil
 }
 
 func (c *endpointCtx) storeUpload(file io.Reader, name, claimed string, size int64, cfg uploadConfig) (StoredFile, error) {
