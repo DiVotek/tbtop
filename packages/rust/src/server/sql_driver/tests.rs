@@ -405,6 +405,16 @@ async fn declared_columns_narrow_what_a_source_exposes() {
         driver.query("drafts", &query).await,
         Err(DriverError::Unsupported(_))
     ));
+    // Rows carry only the declared columns and the key.
+    let rows = driver
+        .query("drafts", &TableQuery::new())
+        .await
+        .unwrap()
+        .rows;
+    assert_eq!(
+        Value::Object(rows[0].clone()),
+        json!({ "id": 1, "title": "Alpha" })
+    );
     // The key stays addressable for edits.
     let patch: Map<String, Value> = serde_json::from_value(json!({ "title": "T" })).unwrap();
     driver
