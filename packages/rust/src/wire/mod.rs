@@ -94,6 +94,14 @@ fn first_difference(a: &Value, b: &Value, path: String) -> Option<String> {
     }
 }
 
+/// Deserializes a present key as `Some`, even when its value is JSON `null`, so an
+/// optional any-typed key keeps `"value": null` instead of dropping it.
+pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: serde::Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
 /// Serde helpers for an optional, nullable key: absent is `None`, `null` is `Some(None)`.
 pub(crate) mod double_option {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};

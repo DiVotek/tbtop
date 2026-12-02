@@ -822,7 +822,7 @@ pub enum StatOptionsSparklineColor {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StatOptions {
     pub label: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::wire::present")]
     pub value: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -1920,7 +1920,7 @@ pub enum ConditionCompareOp {
 pub struct ConditionCompare {
     pub op: ConditionCompareOp,
     pub field: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::wire::present")]
     pub value: Option<serde_json::Value>,
 }
 

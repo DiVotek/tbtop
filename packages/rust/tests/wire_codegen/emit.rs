@@ -111,6 +111,12 @@ fn structure(
                 ),
                 format!("Option<{ty}>"),
             ),
+            (Ty::Any, false) => (
+                format!(
+                    "{rename}default, skip_serializing_if = \"Option::is_none\", deserialize_with = \"crate::wire::present\""
+                ),
+                format!("Option<{ty}>"),
+            ),
             (_, false) => (
                 format!("{rename}default, skip_serializing_if = \"Option::is_none\""),
                 format!("Option<{ty}>"),
