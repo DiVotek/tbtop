@@ -133,9 +133,10 @@ func (m *MarkdownBlock) Wire(ctx *Ctx) (any, error) {
 	return newNode("displayHtml", map[string]any{"html": buf.String()}, "", nil).Wire(ctx)
 }
 
-// AlertBlock is an inline alert/callout.
+// AlertBlock is an inline alert/callout; HiddenIf shows it only for some form state.
 type AlertBlock struct {
 	Gate[*AlertBlock]
+	Meta[*AlertBlock]
 	message, color, title string
 }
 
@@ -143,6 +144,7 @@ type AlertBlock struct {
 func (s *S) DisplayAlert(message string) *AlertBlock {
 	a := &AlertBlock{message: message, color: "info"}
 	a.Gate.bind(a)
+	a.Meta.bind(a)
 
 	return a
 }
@@ -168,7 +170,7 @@ func (a *AlertBlock) Wire(ctx *Ctx) (any, error) {
 		options["title"] = a.title
 	}
 
-	return newNode("displayAlert", options, "", nil).Wire(ctx)
+	return newNode("displayAlert", options, "", a.bag.resolved(ctx)).Wire(ctx)
 }
 
 // DisplayImageBlock is a read-only image, or a download link via AsLink.
