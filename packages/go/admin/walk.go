@@ -140,3 +140,33 @@ func isField(value any) bool {
 
 	return ok
 }
+
+// findPath is the field at a dotted path of field names (items.product: the
+// product field of the items repeater), layouts walked through: a field not
+// on the path is not descended into, so a same-named field of another
+// container never answers.
+func findPath(root any, path []string, matches func(any) bool) any {
+	if !includes(nil, root) {
+		return nil
+	}
+	if f, ok := root.(Field); ok {
+		if f.FieldName() != path[0] {
+			return nil
+		}
+		if len(path) == 1 {
+			if matches(root) {
+				return root
+			}
+
+			return nil
+		}
+		path = path[1:]
+	}
+	for _, child := range children(root) {
+		if found := findPath(child, path, matches); found != nil {
+			return found
+		}
+	}
+
+	return nil
+}

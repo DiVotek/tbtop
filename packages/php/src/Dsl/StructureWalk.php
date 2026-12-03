@@ -113,6 +113,39 @@ final class StructureWalk
     }
 
     /**
+     * The field at a dotted path of field names (`rows.product`: the product
+     * field of the rows repeater), layouts walked through. A field off the
+     * path is not descended into, so a same-named field of another container
+     * never answers. Same exclusion rule as find().
+     *
+     * @param  non-empty-list<string>  $path
+     * @param  callable(Field): bool  $matches
+     */
+    public static function findPath(mixed $root, array $path, callable $matches): ?Field
+    {
+        if (! ChildInclusion::isConditionMet($root)) {
+            return null;
+        }
+        if ($root instanceof Field) {
+            if ($root->name !== $path[0]) {
+                return null;
+            }
+            if (count($path) === 1) {
+                return $matches($root) ? $root : null;
+            }
+            $path = array_slice($path, 1);
+        }
+        foreach (self::descendants($root) as $child) {
+            $found = self::findPath($child, $path, $matches);
+            if ($found !== null) {
+                return $found;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Depth-first collect of every descendant (starting with $root itself)
      * that $matches accepts. Same exclusion rule as find(): an excluded
      * subtree contributes nothing.

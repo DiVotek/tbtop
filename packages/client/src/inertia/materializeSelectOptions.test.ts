@@ -153,3 +153,57 @@ describe("Materialize: select-options endpoint", () => {
 		expect(opts.onLoad).toBeUndefined();
 	});
 });
+
+describe("field endpoints inside a repeater", () => {
+	const rowField = (kind: string, name: string, options: Record<string, unknown> = {}) =>
+		node(kind, { label: name, ...options }, name);
+	const tree = (repeater: string) =>
+		node(
+			"repeater",
+			{
+				fields: [
+					rowField("select", "products", { async: true, multiple: true }),
+					rowField("relation", "author"),
+					rowField("upload", "file"),
+				],
+			},
+			repeater,
+		);
+
+	function rowFields(root: StructureNode): [StructureNode, StructureNode, StructureNode] {
+		return (root.options as { fields: [StructureNode, StructureNode, StructureNode] }).fields;
+	}
+
+	it("name the field by its path below the repeater, so same-named fields of two repeaters stay apart", async () => {
+		const calls: PostCall[] = [];
+		const ctx = ctxPosting({ options: [] }, calls);
+		const [first] = rowFields(materialize(tree("block_a_rows"), BASE));
+		const [second] = rowFields(materialize(tree("block_b_rows"), BASE));
+		await ((first.options as Record<string, unknown>).query as QueryFn)(ctx, "");
+		await ((second.options as Record<string, unknown>).query as QueryFn)(ctx, "");
+		expect(calls.map((c) => c.url)).toEqual([
+			"/admin/posts/select-options/block_a_rows.products",
+			"/admin/posts/select-options/block_b_rows.products",
+		]);
+		expect(first.name).toBe("products");
+	});
+
+	it("keep the path through nested repeaters, for a relation search and an upload too", async () => {
+		const calls: PostCall[] = [];
+		const ctx = ctxPosting({ options: [] }, calls);
+		const outer = node("repeater", { fields: [tree("inner")] }, "outer");
+		const [inner] = rowFields(materialize(outer, BASE)) as unknown as [StructureNode];
+		const [, relation, upload] = rowFields(inner);
+		await ((relation.options as Record<string, unknown>).query as QueryFn)(ctx, "");
+		expect(calls[0]?.url).toBe("/admin/posts/relation-search/outer.inner.author");
+		expect(relation.name).toBe("author");
+		expect(upload.name).toBe("file");
+	});
+
+	it("leave a top-level field's endpoint at its bare name", async () => {
+		const calls: PostCall[] = [];
+		const opts = selectOpts(true);
+		await (opts.query as QueryFn)(ctxPosting({ options: [] }, calls), "");
+		expect(calls[0]?.url).toBe("/admin/posts/select-options/author_id");
+	});
+});

@@ -293,3 +293,21 @@ it('Table filter options: panel authentication still protects the scoped endpoin
     $this->postJson('/admin/select-query-page/tables/primary/filters/country/options', ['search' => ''])
         ->assertUnauthorized();
 });
+
+// ---------------------------------------------------------------------------
+// Fields inside a repeater
+// ---------------------------------------------------------------------------
+
+it('Select options: a repeater row field is found by its path, not by the first field so named', function (string $path, string $label): void {
+    $this->postJson("/admin/select-query-page/select-options/{$path}", ['search' => ''])
+        ->assertOk()
+        ->assertJsonPath('options.0.label', $label);
+})->with([
+    'first repeater' => ['grid.products', 'Phone'],
+    'second repeater' => ['extras.products', 'Case'],
+    'nested repeater' => ['extras.nested.products', 'Cable'],
+]);
+
+it('Select options: a path no field answers is a 404', function (): void {
+    $this->postJson('/admin/select-query-page/select-options/extras.missing', ['search' => ''])->assertNotFound();
+});

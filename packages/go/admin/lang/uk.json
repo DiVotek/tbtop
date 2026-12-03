@@ -86,6 +86,7 @@
 	"validation.url": "Невірне посилання",
 	"validation.regex": "Невірний формат",
 	"validation.in": "Невірний вибір",
+	"validation.source": "Вибране значення поля :attribute недійсне.",
 	"entity.create.success": "Створено",
 	"entity.update.success": "Збережено",
 	"entity.delete.success": "Видалено",
