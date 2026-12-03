@@ -3,11 +3,13 @@ module github.com/DiVotek/tbtop/packages/go
 go 1.27
 
 require (
+	github.com/HugoSmits86/nativewebp v1.3.0
 	github.com/dlclark/regexp2 v1.12.0
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/yuin/goldmark v1.8.7
 	go.laravel.com v0.1.0
+	golang.org/x/image v0.48.0
 )
 
 require (

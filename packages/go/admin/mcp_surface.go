@@ -67,6 +67,10 @@ func (c *endpointCtx) describeSurface(withValues bool) (map[string]any, error) {
 		}
 		executables = append(executables, entry)
 	}
+	isLibrary := func(v any) bool { n, ok := v.(*RawNode); return ok && n.Kind == "mediaLibrary" }
+	if find(c.res.tree, isLibrary) != nil {
+		excluded = append(excluded, map[string]any{"id": c.res.page.Path + ":mediaLibrary", "reason": "client-only media library: it runs in the browser"})
+	}
 	tables := []any{}
 	for _, name := range sortedKeys(c.res.s.Tables()) {
 		table, ok := c.res.s.ReachableTable(c.ctx(), name)

@@ -220,6 +220,9 @@ type Panel struct {
 	Favicon              string
 
 	Uploads Uploads
+	// Media turns on the media library API under {prefix}/api/media (MediaLibraryPage,
+	// the media picker field).
+	Media *Media
 }
 
 var pathParam = regexp.MustCompile(`^\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
@@ -342,6 +345,11 @@ func (p *Panel) check() error {
 
 	if err := p.checkPages(); err != nil {
 		return err
+	}
+	if p.Media != nil {
+		if err := p.Media.validate(); err != nil {
+			return err
+		}
 	}
 
 	return p.checkNav()

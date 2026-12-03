@@ -14,15 +14,16 @@ import (
 
 // PostInput is what the post form submits.
 type PostInput struct {
-	Title       models.Translations `json:"title"`
-	Slug        string              `json:"slug"`
-	Intro       models.Translations `json:"intro"`
-	Published   bool                `json:"published"`
-	PublishedAt *time.Time          `json:"published_at"`
-	Views       int64               `json:"views"`
-	AuthorID    *int64              `json:"author_id"`
-	Color       *string             `json:"color"`
-	Sections    []models.Section    `json:"sections"`
+	Title        models.Translations `json:"title"`
+	Slug         string              `json:"slug"`
+	Intro        models.Translations `json:"intro"`
+	Published    bool                `json:"published"`
+	PublishedAt  *time.Time          `json:"published_at"`
+	Views        int64               `json:"views"`
+	AuthorID     *int64              `json:"author_id"`
+	Color        *string             `json:"color"`
+	CoverMediaID *int64              `json:"cover_media_id"`
+	Sections     []models.Section    `json:"sections"`
 }
 
 // values are the input as columns; JSON columns are encoded.
@@ -30,7 +31,7 @@ func (in PostInput) values() db.Values {
 	return db.Values{
 		"title": db.NewJSON(in.Title), "intro": nullableJSON(in.Intro), "slug": in.Slug,
 		"published": in.Published, "published_at": in.PublishedAt, "views": in.Views,
-		"author_id": in.AuthorID, "color": in.Color, "sections": nullableJSON(in.Sections),
+		"author_id": in.AuthorID, "color": in.Color, "cover_media_id": in.CoverMediaID, "sections": nullableJSON(in.Sections),
 	}
 }
 
@@ -96,6 +97,7 @@ func postForm(s *admin.S, id any) *admin.FormBuilder {
 			s.Number("views").Label("Views").Rules("integer", "min:0"),
 			s.Relation("author_id").Label("Author").Searchable().From(model.Query[models.User](), "name"),
 			s.Colorpicker("color").Label("Color"),
+			s.Media("cover_media_id").Label("Cover image").Accept("image/*").Rules("nullable", "integer"),
 		).Title("Publishing").Columns(admin.Cols(2)),
 		s.Repeater("sections").Label("Sections").Collapsible().Summary("heading").
 			Set("fields", []any{s.Text("heading").Label("Heading").Required(), s.Textarea("body").Label("Body")}),

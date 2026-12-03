@@ -91,6 +91,9 @@ func (p *Panel) serve(r *web.Request, path string) *web.Response {
 	if res := p.notificationsRoute(r, path); res != nil {
 		return res
 	}
+	if res := p.mediaRoute(r, path); res != nil {
+		return res
+	}
 	if res := p.endpoint(r, path); res != nil {
 		return res
 	}

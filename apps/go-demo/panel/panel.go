@@ -17,6 +17,10 @@ import (
 // Notifications is the bell's store, on Laravel's notifications table.
 var Notifications = admin.SQLNotifications{}
 
+// MediaLibrary configures the media library: the defaults (public disk, PHP's
+// accept list and profiles, public-only URL import). Tests swap its Fetch.
+var MediaLibrary = &admin.Media{}
+
 // Admin is the demo panel served under /admin.
 func Admin() *admin.Panel {
 	p := &admin.Panel{
@@ -59,6 +63,9 @@ func Admin() *admin.Panel {
 		Driver:        admin.SQLDriver{},
 		HostRules:     admin.DatabaseHostRules(),
 		Notifications: &admin.Notifications{Store: Notifications},
+		// The media library at /admin/media-library and the media picker fields.
+		// SVG stays refused: the demo sets no Uploads.SanitizeSVG.
+		Media: MediaLibrary,
 		Pages: []*admin.Page{
 			dashboardPage(),
 			postsPage(),
@@ -82,6 +89,10 @@ func Admin() *admin.Panel {
 			playgroundPage(),
 			uploadDemoPage(),
 			apiTokensPage(),
+			admin.MediaLibraryPage(),
+			mediaPage(),
+			mediaNewPage(),
+			mediaEditPage(),
 		},
 	}
 	p.Middleware = []web.Middleware{shellSwitch{panel: p}}

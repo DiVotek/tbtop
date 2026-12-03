@@ -5,7 +5,7 @@ import "github.com/DiVotek/tbtop/packages/go/admin"
 const maxImage = 5 * 1024 * 1024
 
 // uploadDemoPage is the inline-config upload path: disk, directory, visibility and
-// image conversion live on the field. The media library is not in the Go port.
+// image conversion live on the field; the multi media picker browses the media library.
 func uploadDemoPage() *admin.Page {
 	return &admin.Page{
 		Path:  "upload-demo",
@@ -41,6 +41,13 @@ func uploadDemoPage() *admin.Page {
 					"doc": "docs/sample.webp", "secret": "private-docs/sample.webp",
 					"gallery": []any{}, "cover": nil, "avatar": nil,
 				}).OnSubmit(back),
+				s.DisplayText("Multi media picker").Variant("heading"),
+				s.DisplayText("Browse the media library and pick several images at once.").Variant("muted"),
+				s.Form("gallery",
+					s.Media("gallery_media_ids").Label("Gallery images").Multiple().Reorderable().
+						Accept("image/*").Rules("nullable", "array"),
+					s.ActionsRow(s.SaveAction()),
+				).OnSubmit(back),
 				s.DisplayText("Upload inside a repeater").Variant("heading"),
 				s.Form("slides",
 					// Over MCP the row image is excluded: an agent may resend a row's

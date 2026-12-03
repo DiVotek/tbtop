@@ -3,6 +3,7 @@ package feature_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"go.laravel.com/db"
 
@@ -80,12 +81,21 @@ func TestAnInlineCellSavesThroughTheTester(t *testing.T) {
 // Every page of the panel renders and every table on it loads, so a DSL
 // mistake in any View fails here rather than on someone's first visit.
 func TestEveryPageOfThePanelRenders(t *testing.T) {
-	tester, postID := panelFor(t)
-	id := postID(true)
+	client := signedIn(t)
+	tester := admintest.New(t, client.Client, "/admin")
+	id := firstPostID(t, client, true)
+	media, err := db.Table("media").InsertGetID(client.Context(), db.Values{
+		"path": "uploads/a.png", "filename": "a.png", "url": "/storage/uploads/a.png", "mime_type": "image/png", "filesize": 1,
+		"created_at": time.Now(), "updated_at": time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	tester.CheckPages(panel.Admin(), map[string]admintest.Params{
 		"posts/{post}/edit":      {"post": id},
 		"posts/{post}/documents": {"post": id},
+		"media/{media}/edit":     {"media": media},
 	})
 }
 
