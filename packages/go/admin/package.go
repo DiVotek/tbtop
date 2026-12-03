@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -28,6 +29,8 @@ import (
 type Admin struct {
 	panels []*Panel
 	err    error
+	// zone is APP_TIMEZONE, the zone of a panel without Timezone.
+	zone *time.Location
 }
 
 // New returns the package with its panels, each extended by its
@@ -75,6 +78,7 @@ func (a *Admin) Register(app *laravel.Registrar) error {
 	if err := checkPanels(a.panels); err != nil {
 		return err
 	}
+	a.zone = app.Env().Value("APP_TIMEZONE", time.UTC, time.LoadLocation)
 	app.Services(a)
 	app.Web(func(route *routing.Router, _ *config.Config) {
 		for _, p := range a.panels {

@@ -188,7 +188,10 @@ type Panel struct {
 	DefaultContentLocale string
 	UserLocale           func(user any) string
 	OnLocaleChange       func(r *web.Request, user any, locale string) error
-	Timezone             *time.Location
+	// Timezone is the app's zone: dates are formatted in it, and submitted
+	// datetimes are read as its wall clock. Unset, it is APP_TIMEZONE (an IANA
+	// name, as Laravel's config('app.timezone')), else UTC.
+	Timezone *time.Location
 	// Abilities answer the authorize() checks of builders by name, like Laravel's
 	// Gate::define: Abilities{"edit-post": func(user any, args ...any) bool {…}}.
 	// An ability the map lacks is denied.
