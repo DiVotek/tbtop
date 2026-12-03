@@ -114,6 +114,9 @@ func (s *Server) serve(r *web.Request) *web.Response {
 	if isNil(user) {
 		return rpcError(nil, -32001, "Unauthenticated.", http.StatusUnauthorized)
 	}
+	if err := s.panel.Admits(r, user); err != nil {
+		return rpcError(nil, -32001, "This action is unauthorized.", http.StatusForbidden)
+	}
 	settings := &agent.Settings{FetchRemote: s.config.FetchRemote, Report: s.report}
 	ctx := agent.WithCall(r.Context(), user, settings)
 	if s.config.WithUser != nil {

@@ -27,11 +27,22 @@ import (
 // stay one catch-all route under the prefix.
 type Admin struct {
 	panels []*Panel
+	err    error
 }
 
-// New returns the package with its panels.
+// New returns the package with its panels, each extended by its
+// Panel.Packages first.
 func New(panels ...*Panel) *Admin {
-	return &Admin{panels: panels}
+	a := &Admin{panels: panels}
+	for _, p := range panels {
+		if err := p.extend(); err != nil {
+			a.err = fmt.Errorf("panel %q: %w", p.id(), err)
+
+			break
+		}
+	}
+
+	return a
 }
 
 // From returns the Admin the context's application installed.
@@ -57,6 +68,9 @@ func (a *Admin) Panels() []*Panel { return a.panels }
 func (a *Admin) Register(app *laravel.Registrar) error {
 	if len(a.panels) == 0 {
 		return errors.New("admin: New needs at least one panel")
+	}
+	if a.err != nil {
+		return a.err
 	}
 	if err := checkPanels(a.panels); err != nil {
 		return err

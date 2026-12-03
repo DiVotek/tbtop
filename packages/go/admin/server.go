@@ -85,6 +85,9 @@ func (p *Panel) owner(r *web.Request, path string) *Page {
 }
 
 func (p *Panel) serve(r *web.Request, path string) *web.Response {
+	if res := p.gate(r, path); res != nil {
+		return res
+	}
 	if res := p.panelRoute(r, path); res != nil {
 		return res
 	}
