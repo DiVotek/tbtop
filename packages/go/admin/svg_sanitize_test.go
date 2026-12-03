@@ -55,3 +55,37 @@ func TestSanitizeSVGRefusesWhatItCannotTrust(t *testing.T) {
 		}
 	}
 }
+
+func TestSanitizeSVGSeesThroughCSSEscapesCommentsAndSplitText(t *testing.T) {
+	for name, style := range map[string]string{
+		"hex escape url":   `rect{background:u\72l(https://evil.example/x)}`,
+		"escaped import":   `@\69mport "https://evil.example/x.css";`,
+		"comment in url":   `rect{background:ur/**/l(https://evil.example/x)}`,
+		"escaped js":       `rect{background:url(\6a avascript:alert(1))}`,
+		"split by comment": `@im<!-- -->port url(https://evil.example/x.css);`,
+		"split by cdata":   `@im<![CDATA[port]]> "https://evil.example/x.css";`,
+	} {
+		rect := ""
+		if !strings.Contains(style, "<") {
+			rect = `<rect style="` + strings.ReplaceAll(style, `"`, "'") + `"/>`
+		}
+		svg := `<svg xmlns="http://www.w3.org/2000/svg"><style>` + style + `</style>` + rect + `</svg>`
+		clean, err := SanitizeSVG([]byte(svg))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if strings.Contains(string(clean), "evil") || strings.Contains(string(clean), "alert") {
+			t.Errorf("%s survived: %s", name, clean)
+		}
+	}
+	clean, _ := SanitizeSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><style>a<!-- x -->b{fill:red}</style></svg>`))
+	if !strings.Contains(string(clean), "ab{fill:red}") {
+		t.Errorf("safe split style lost: %s", clean)
+	}
+}
+
+func TestAnSVGNameOnOtherContentIsRefused(t *testing.T) {
+	if !svgNamed("logo.SVG") || !svgNamed("a.svgz") || svgNamed("a.png") {
+		t.Error("svgNamed misreads extensions")
+	}
+}

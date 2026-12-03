@@ -5,7 +5,9 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"path"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -31,10 +33,11 @@ func init() {
 }
 
 var (
-	// cssDanger is CSS that loads or runs something: scripts, imports, behaviours.
-	cssDanger = regexp.MustCompile(`(?i)javascript:|vbscript:|expression\s*\(|@import|behavior\s*:|-moz-binding`)
-	// cssRemote is a url() that is not a same-document #reference.
-	cssRemote = regexp.MustCompile(`(?i)url\s*\(\s*['"]?\s*[^#'"\s)]`)
+	// cssDanger is CSS that loads or runs something, checked on normalized CSS
+	// (no comments, escapes decoded, lowercase, no whitespace): scripts, imports,
+	// behaviours, and a url() that is not a same-document #reference.
+	cssDanger  = regexp.MustCompile(`javascript:|vbscript:|expression\(|@import|behavior:|-moz-binding|url\(['"]?[^#'"]`)
+	cssComment = regexp.MustCompile(`(?s)/\*.*?(\*/|$)`)
 	// rasterData is the one data: URI an image may embed.
 	rasterData = regexp.MustCompile(`(?i)^data:image/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]*$`)
 	squash     = strings.NewReplacer(" ", "", "\t", "", "\n", "", "\r", "", "\x00", "")
@@ -53,6 +56,9 @@ func SanitizeSVG(svg []byte) ([]byte, error) {
 	stack := []string{}
 	skipping := 0
 	root := false
+	// style collects a style element's text (split by comments and CDATA) to
+	// check it whole when the element closes.
+	var style *strings.Builder
 	for {
 		token, err := d.RawToken()
 		if errors.Is(err, io.EOF) {
@@ -87,13 +93,23 @@ func SanitizeSVG(svg []byte) ([]byte, error) {
 
 				continue
 			}
+			if style != nil {
+				if !unsafeCSS(style.String()) {
+					_ = xml.EscapeText(&out, []byte(style.String()))
+				}
+				style = nil
+			}
 			out.WriteString("</" + qualified(t.Name) + ">")
 		case xml.CharData:
 			if skipping > 0 || len(stack) == 0 {
 				continue
 			}
-			inStyle := strings.EqualFold(localOf(stack[len(stack)-1]), "style")
-			if inStyle && (cssDanger.MatchString(string(t)) || cssRemote.MatchString(string(t))) {
+			if strings.EqualFold(localOf(stack[len(stack)-1]), "style") {
+				if style == nil {
+					style = &strings.Builder{}
+				}
+				style.Write(t)
+
 				continue
 			}
 			_ = xml.EscapeText(&out, t)
@@ -154,9 +170,64 @@ func safeAttr(a xml.Attr, element string) bool {
 	if local == "href" || local == "src" {
 		return strings.HasPrefix(value, "#") || (element == "image" && rasterData.MatchString(strings.TrimSpace(a.Value)))
 	}
-	if cssDanger.MatchString(value) || cssRemote.MatchString(a.Value) {
+	if unsafeCSS(a.Value) {
 		return false
 	}
 
 	return !strings.Contains(value, "javascript:") && !strings.Contains(value, "vbscript:") && !strings.Contains(value, "data:")
+}
+
+// unsafeCSS reads CSS the way a browser would before matching cssDanger:
+// comments removed, backslash escapes decoded ("u\72l(", "@\69mport").
+func unsafeCSS(css string) bool {
+	plain := cssUnescape(cssComment.ReplaceAllString(css, ""))
+
+	return cssDanger.MatchString(strings.ToLower(squash.Replace(plain)))
+}
+
+func cssUnescape(css string) string {
+	var b strings.Builder
+	for i := 0; i < len(css); i++ {
+		if css[i] != '\\' || i+1 >= len(css) {
+			b.WriteByte(css[i])
+
+			continue
+		}
+		j := i + 1
+		for j < len(css) && j-i <= 6 && isHex(css[j]) {
+			j++
+		}
+		if j == i+1 {
+			if css[j] != '\n' {
+				b.WriteByte(css[j])
+			}
+			i = j
+
+			continue
+		}
+		code, _ := strconv.ParseUint(css[i+1:j], 16, 32)
+		if code == 0 || code > 0x10FFFF {
+			code = 0xFFFD
+		}
+		b.WriteRune(rune(code))
+		if j < len(css) && (css[j] == ' ' || css[j] == '\t' || css[j] == '\n') {
+			j++
+		}
+		i = j - 1
+	}
+
+	return b.String()
+}
+
+func isHex(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+// svgNamed is a file named .svg or .svgz. Content that does not sniff as SVG
+// under such a name is refused (PHP rejects it as an unparseable SVG), rather
+// than stored as whatever its signature says.
+func svgNamed(name string) bool {
+	ext := strings.ToLower(path.Ext(name))
+
+	return ext == ".svg" || ext == ".svgz"
 }

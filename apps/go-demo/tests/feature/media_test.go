@@ -443,5 +443,8 @@ func TestMediaUploadSanitizesSVGAndRefusesABrokenOne(t *testing.T) {
 	client.Upload("/admin/api/media/upload", nil, webtest.File{Field: "file", Name: "broken.svg", Content: []byte(`<svg xmlns="http://www.w3.org/2000/svg"><g>`)}).
 		AssertUnprocessable().AssertJSONPath("message", "This file is corrupted or is not a valid SVG.")
 	client.Upload("/admin/upload-demo/uploads/doc", nil, webtest.File{Field: "file", Name: "logo.svg", Content: []byte(dirty)}).AssertOK()
+	client.Upload("/admin/api/media/upload", nil, webtest.File{Field: "file", Name: "fake.svg", Content: pixel}).
+		AssertUnprocessable().AssertJSONPath("message", "This file is corrupted or is not a valid SVG.")
+	client.Upload("/admin/upload-demo/uploads/doc", nil, webtest.File{Field: "file", Name: "fake.svg", Content: pixel}).AssertUnprocessable()
 	client.AssertDatabaseCount("tbtop_media", 1)
 }
