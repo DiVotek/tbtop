@@ -41,6 +41,8 @@ func (e *MediaRefusal) Unwrap() error { return e.cause }
 // MaxSize and Accept, variants), for a package's own endpoint such as the
 // cms pages API. A refused file is a *MediaRefusal; a store that failed is
 // reported as download_failed, as the URL import does. It needs Panel.Media.
+// It checks no permission: the caller authorizes the request first, as the
+// library's own routes do (the cms API asks for its media ability).
 func (p *Panel) ImportMedia(ctx context.Context, in MediaImport) (MediaItem, error) {
 	if p.Media == nil {
 		return MediaItem{}, errors.New("admin: ImportMedia needs Panel.Media")

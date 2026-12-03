@@ -362,6 +362,9 @@ func (p *Panel) check() error {
 	if err := p.checkPages(); err != nil {
 		return err
 	}
+	if err := p.checkHome(); err != nil {
+		return err
+	}
 	if p.Media != nil {
 		if err := p.Media.validate(); err != nil {
 			return err
@@ -404,4 +407,19 @@ func (p *Panel) pageURL(pagePath string) string {
 	}
 
 	return p.prefix() + "/" + pagePath
+}
+
+// checkHome fails on a Home that names no page the bare prefix could open.
+func (p *Panel) checkHome() error {
+	home := strings.Trim(p.Home, "/")
+	if home == "" {
+		return nil
+	}
+	for _, page := range p.Pages {
+		if strings.Trim(page.Path, "/") == home && !page.hasParams() {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("admin: Panel.Home %q names no page without params", p.Home)
 }

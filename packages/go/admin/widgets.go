@@ -197,7 +197,7 @@ func statResult(value any) (any, map[string]any) {
 	if r.Description != "" {
 		fresh["description"] = r.Description
 	}
-	if r.Sparkline != nil {
+	if len(r.Sparkline) > 0 {
 		fresh["sparkline"] = r.Sparkline
 	}
 
