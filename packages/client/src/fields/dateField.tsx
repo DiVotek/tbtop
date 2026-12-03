@@ -3,7 +3,7 @@ import { Input } from "../ui/input";
 import { nullableCell } from "./cellHelpers";
 import { parseDay } from "./daterangeDisabled";
 import { toIsoDay } from "./daterangeValue";
-import { formatDateTime, formatDay } from "./dateValue";
+import { formatDateTime, formatDayNumeric } from "./dateValue";
 import { type FieldCellProps, type FieldFormProps, fieldId } from "./fieldProps";
 
 export { DateForm } from "./dateForm";
@@ -14,13 +14,13 @@ export function DateCell({ value }: FieldCellProps<string>) {
 		// new Date("2026-03-05") is UTC midnight — the day before west of UTC.
 		const day = parseDay(String(v));
 		if (day) {
-			return <time dateTime={toIsoDay(day)}>{formatDay(day, locale)}</time>;
+			return <time dateTime={toIsoDay(day)}>{formatDayNumeric(day, locale)}</time>;
 		}
 		const date = new Date(String(v));
 		if (Number.isNaN(date.getTime())) {
 			return <span>{String(v)}</span>;
 		}
-		return <time dateTime={date.toISOString()}>{formatDay(date, locale)}</time>;
+		return <time dateTime={date.toISOString()}>{formatDayNumeric(date, locale)}</time>;
 	});
 }
 

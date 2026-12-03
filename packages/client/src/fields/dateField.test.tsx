@@ -95,7 +95,9 @@ describe("DatetimeCell", () => {
 		);
 		const local = new Date(ISO);
 		const hhmm = `${String(local.getHours()).padStart(2, "0")}:${String(local.getMinutes()).padStart(2, "0")}`;
-		await waitFor(() => expect(container.querySelector("time")?.textContent).toContain("трав"));
+		await waitFor(() =>
+			expect(container.querySelector("time")?.textContent).toContain(".05.2026"),
+		);
 		const time = container.querySelector("time");
 		expect(time?.getAttribute("dateTime")).toBe(ISO);
 		expect(time?.textContent).toContain("2026");
@@ -126,7 +128,7 @@ describe("DateCell", () => {
 		const { container } = render(<DateCell value="2026-03-05" />);
 		const time = container.querySelector("time");
 		expect(time?.getAttribute("dateTime")).toBe("2026-03-05");
-		expect(time?.textContent).toBe("Mar 5, 2026");
+		expect(time?.textContent).toBe("3/5/2026");
 	});
 
 	test("the day is written in the admin locale, not the browser's", async () => {
@@ -136,7 +138,7 @@ describe("DateCell", () => {
 			</I18nProvider>,
 		);
 		await waitFor(() =>
-			expect(container.querySelector("time")?.textContent).toBe("5 бер. 2026 р."),
+			expect(container.querySelector("time")?.textContent).toBe("05.03.2026"),
 		);
 	});
 });

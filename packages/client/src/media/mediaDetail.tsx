@@ -6,7 +6,7 @@ import { Trash2Icon, UploadIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { isTabletopError } from "../data/envelope";
-import { formatDay } from "../fields/dateValue";
+import { formatDayNumeric } from "../fields/dateValue";
 import { OpenTagsForm } from "../fields/tagsOpen";
 import { type Translate, useLocale, useTranslation } from "../i18n/i18n";
 import { Button } from "../ui/button";
@@ -254,7 +254,7 @@ function DetailShell({
 				<dt className="text-muted-foreground">{t("media.detail.size")}</dt>
 				<dd>{formatBytes(item.size)}</dd>
 				<dt className="text-muted-foreground">{t("media.detail.created")}</dt>
-				<dd>{formatDay(new Date(item.createdAt), locale)}</dd>
+				<dd>{formatDayNumeric(new Date(item.createdAt), locale)}</dd>
 			</dl>
 
 			{/* Name */}

@@ -925,7 +925,7 @@ describe("MediaDetail: delete confirm stays inside the dialog", () => {
 });
 
 describe("MediaDetail: the created date follows the admin locale", () => {
-	test("a uk panel shows the date in Ukrainian whatever the browser locale", async () => {
+	test("a uk panel shows the date in the uk format whatever the browser locale", async () => {
 		const Wrap = wrap(() => new Response("{}"));
 		const { getByTestId } = render(
 			<I18nProvider locale="uk" languages={{ uk: async () => ({}) }}>
@@ -941,11 +941,11 @@ describe("MediaDetail: the created date follows the admin locale", () => {
 			</I18nProvider>,
 		);
 		await waitFor(() =>
-			expect(getByTestId("media-detail").textContent).toContain("15 січ. 2024"),
+			expect(getByTestId("media-detail").textContent).toContain("15.01.2024"),
 		);
 	});
 
-	test("an en panel shows it in English", async () => {
+	test("an en panel shows it in the en format", async () => {
 		const Wrap = wrap(() => new Response("{}"));
 		const { getByTestId } = render(
 			<I18nProvider locale="en" languages={{ en: async () => ({}), uk: async () => ({}) }}>
@@ -960,9 +960,7 @@ describe("MediaDetail: the created date follows the admin locale", () => {
 				</Wrap>
 			</I18nProvider>,
 		);
-		await waitFor(() =>
-			expect(getByTestId("media-detail").textContent).toContain("Jan 15, 2024"),
-		);
+		await waitFor(() => expect(getByTestId("media-detail").textContent).toContain("1/15/2024"));
 	});
 });
 

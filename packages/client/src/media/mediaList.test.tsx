@@ -145,7 +145,7 @@ describe("MediaList", () => {
 				/>
 			</I18nProvider>,
 		);
-		await findByText(/15 січ\. 2024/);
+		await findByText("15.01.2024");
 		expect(getByTestId("media-list-row-img1").textContent).not.toContain("1/15/2024");
 	});
 });

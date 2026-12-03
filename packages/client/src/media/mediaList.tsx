@@ -5,7 +5,7 @@
  */
 import { ChevronDownIcon, ChevronUpIcon, FolderIcon } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
-import { formatDay } from "../fields/dateValue";
+import { formatDayNumeric } from "../fields/dateValue";
 import { useLocale, useTranslation } from "../i18n/i18n";
 import { cn } from "../lib/cn";
 import { Badge } from "../ui/badge";
@@ -214,7 +214,7 @@ function FileRow({
 				)}
 			</td>
 			<td className={cn(CELL, "whitespace-nowrap text-muted-foreground")}>
-				{formatDay(new Date(item.createdAt), locale)}
+				{formatDayNumeric(new Date(item.createdAt), locale)}
 			</td>
 		</tr>
 	);
