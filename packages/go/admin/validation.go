@@ -94,13 +94,50 @@ func validatedValue(value any, pattern string, list, patterns, locales []string)
 	out := map[string]any{}
 	if m, ok := value.(map[string]any); ok && translatableContainer(pattern, patterns, locales) {
 		for key, v := range m {
-			if !contains(locales, key) && localeKeyRe.MatchString(key) {
+			if !contains(locales, key) && localeKeyRe.MatchString(key) && sameShape(v, m, locales) {
 				out[key] = v
 			}
 		}
 	}
 
 	return out
+}
+
+// sameShape: an inactive locale's value is null or of the kind an active
+// locale of the field sent (a string when none did), so a kept translation
+// is never a shape the field could not hold.
+func sameShape(value any, translations map[string]any, locales []string) bool {
+	if value == nil {
+		return true
+	}
+	want := ""
+	for _, locale := range locales {
+		if v := translations[locale]; v != nil {
+			want = jsonKind(v)
+
+			break
+		}
+	}
+	if want == "" {
+		want = "string"
+	}
+
+	return jsonKind(value) == want
+}
+
+func jsonKind(v any) string {
+	switch v.(type) {
+	case string:
+		return "string"
+	case map[string]any:
+		return "object"
+	case []any:
+		return "array"
+	case bool:
+		return "bool"
+	}
+
+	return "number"
 }
 
 // localeKeyRe is a locale code: en, uk, pt_BR, zh-Hant.

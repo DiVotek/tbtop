@@ -52,7 +52,7 @@ func TestAnInactiveLocaleIsAcceptedAndKept(t *testing.T) {
 		s.Keyvalue("meta"),
 	})
 	out, errs, err := Validate(ctx, map[string]any{
-		"title": map[string]any{"en": "Home", "uk": "Головна", "<b>": "junk"},
+		"title": map[string]any{"en": "Home", "uk": "Головна", "<b>": "junk", "fr": map[string]any{"x": "an object"}},
 		"rows":  []any{map[string]any{"h": map[string]any{"en": "Hi", "uk": "Привіт"}}},
 		"meta":  map[string]any{"a": "1"},
 	}, rules, ValidateOptions{})
