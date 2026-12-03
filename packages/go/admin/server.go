@@ -31,6 +31,24 @@ func unprocessable(message string) error {
 	return &HTTPError{Status: http.StatusUnprocessableEntity, Message: message}
 }
 
+// Invalid is a handler's refusal field by field, as a failed rule: a form
+// submit or an action answers 422 and the client shows each message under its
+// field (keys are field names, dotted for a nested one: "rows.0.title").
+//
+//	return nil, admin.Invalid(admin.ValidationErrors{"slug": {"This slug is taken."}})
+func Invalid(errs ValidationErrors) error { return invalid(errs) }
+
+// fieldErrors are the errors of an Invalid refusal; false for any other error.
+func fieldErrors(err error) (ValidationErrors, bool) {
+	var refusal *HTTPError
+	if !errors.As(err, &refusal) || refusal.Status != http.StatusUnprocessableEntity {
+		return nil, false
+	}
+	errs, ok := refusal.Body["errors"].(ValidationErrors)
+
+	return errs, ok && len(errs) > 0
+}
+
 func invalid(errs ValidationErrors) error {
 	return &HTTPError{Status: http.StatusUnprocessableEntity, Message: "The given data was invalid.", Body: map[string]any{"errors": errs}}
 }

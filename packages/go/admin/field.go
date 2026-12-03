@@ -582,6 +582,28 @@ type fluentField[F any] interface {
 	Rules(rules ...string) F
 }
 
+// InitField initializes a field kind defined outside the package, so its own
+// methods and the FieldBase ones (Label, Required…) all return it, in any order:
+//
+//	type Picker struct{ admin.FieldBase[*Picker] }
+//
+//	func NewPicker(name string) *Picker {
+//		p := &Picker{}
+//		return admin.InitField(p, &p.FieldBase, "picker", name)
+//	}
+//
+//	func (p *Picker) Single() *Picker { return p.Set("single", true) }
+//
+// The kind needs its client half (defineFieldClient), as a CustomField does.
+func InitField[F any](self F, base *FieldBase[F], kind, name string) F {
+	if name == "" {
+		panic("admin: a " + kind + " field needs a name")
+	}
+	base.init(self, kind, name)
+
+	return self
+}
+
 // build initializes a field kind and binds its rule mixins.
 func build[F fluentField[F]](self F, base *FieldBase[F], kind, name string, mixins ...binder[F]) F {
 	if name == "" {

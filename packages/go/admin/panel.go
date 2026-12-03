@@ -166,6 +166,9 @@ type Panel struct {
 	User func(r *web.Request) any
 	// LoginPath is where guests visiting a non-public page go.
 	LoginPath string
+	// Home is the page path the bare prefix opens ("dashboard" → /admin/dashboard)
+	// when no page sits at the root; empty opens the first sidebar link.
+	Home string
 	// AllowGuests opens the panel to guests when there is no LoginPath.
 	AllowGuests bool
 	// Logout runs on POST {prefix}/logout before the redirect to LoginPath.
@@ -359,6 +362,9 @@ func (p *Panel) check() error {
 	if err := p.checkPages(); err != nil {
 		return err
 	}
+	if err := p.checkHome(); err != nil {
+		return err
+	}
 	if p.Media != nil {
 		if err := p.Media.validate(); err != nil {
 			return err
@@ -401,4 +407,19 @@ func (p *Panel) pageURL(pagePath string) string {
 	}
 
 	return p.prefix() + "/" + pagePath
+}
+
+// checkHome fails on a Home that names no page the bare prefix could open.
+func (p *Panel) checkHome() error {
+	home := strings.Trim(p.Home, "/")
+	if home == "" {
+		return nil
+	}
+	for _, page := range p.Pages {
+		if strings.Trim(page.Path, "/") == home && !page.hasParams() {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("admin: Panel.Home %q names no page without params", p.Home)
 }
