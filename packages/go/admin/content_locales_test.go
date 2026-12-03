@@ -28,7 +28,7 @@ func TestContentLocalesAreReadPerRequest(t *testing.T) {
 				return s.Form("post",
 					s.Text("title").Translatable().Required(),
 					s.Action("save").Handle(func(a *admin.ActionCtx) (admin.Outcome, error) {
-						return admin.NewEffects().Notify(strings.Join(a.ContentLocales, ",") + "/" + a.DefaultLocale()), nil
+						return admin.NewEffects().Notify(strings.Join(a.ContentLocales, ",") + "/" + a.DefaultContentLocale), nil
 					}, admin.NeedForm),
 				), nil
 			},
@@ -53,6 +53,13 @@ func TestContentLocalesAreReadPerRequest(t *testing.T) {
 
 	locales, def = nil, ""
 	save(admintest.Bag{"en": "Home", "uk": "Головна"}).AssertNotified("en/en")
+
+	// Without an answer the static config stands as it always did, a
+	// DefaultContentLocale outside ContentLocales included.
+	panel.DefaultContentLocale = "de"
+	save(admintest.Bag{"en": "Home"}).AssertNotified("en/de")
+	panel.ContentLocales = nil
+	save(admintest.Bag{"en": "Home"}).AssertNotified("en/de")
 
 	readErr = errors.New("languages table unreachable")
 	panels.Page("post").AssertStatus(500)

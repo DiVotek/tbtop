@@ -28,9 +28,8 @@ func (p *Panel) requestCtx(r *web.Request) (*Ctx, error) {
 	}
 	if len(locales) > 0 {
 		ctx.ContentLocales = locales
-		ctx.DefaultContentLocale = locales[0]
 	}
-	if def != "" && slices.Contains(locales, def) {
+	if def != "" {
 		ctx.DefaultContentLocale = def
 	}
 	if p.Timezone != nil {
@@ -54,8 +53,9 @@ func (p *Panel) requestCtx(r *web.Request) (*Ctx, error) {
 	return ctx, nil
 }
 
-// contentLocales are ContentLocalesFor's answer, or the static ones when it
-// is unset or gives none.
+// contentLocales are ContentLocalesFor's answer (a default outside it falls
+// to the first), or the static ones, as before, when it is unset or gives
+// none.
 func (p *Panel) contentLocales(r *web.Request) ([]string, string, error) {
 	if p.ContentLocalesFor != nil {
 		locales, def, err := p.ContentLocalesFor(r)
@@ -63,6 +63,10 @@ func (p *Panel) contentLocales(r *web.Request) ([]string, string, error) {
 			return nil, "", fmt.Errorf("admin: content locales: %w", err)
 		}
 		if len(locales) > 0 {
+			if !slices.Contains(locales, def) {
+				def = locales[0]
+			}
+
 			return locales, def, nil
 		}
 	}
