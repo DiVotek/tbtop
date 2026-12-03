@@ -253,11 +253,14 @@ impl<St: Send + Sync> FromRequestParts<St> for PanelRequest {
         let meta = RequestMeta::of(parts);
         let locale = meta.locale.as_deref().or(panel.session_locale.as_deref());
         let ctx = panel.admin.render_context(user, locale);
+        // Only the path and query: an absolute-form request URI must not send the sign-in
+        // off-site. deny_guest stores it for a page visit only, not a JSON fetch.
         let intended = match (
             parts.method == Method::GET,
             parts.extensions.get::<Session>(),
+            parts.uri.path_and_query(),
         ) {
-            (true, Some(session)) => Some((session.clone(), parts.uri.to_string())),
+            (true, Some(session), Some(target)) => Some((session.clone(), target.to_string())),
             _ => None,
         };
         Ok(Self {

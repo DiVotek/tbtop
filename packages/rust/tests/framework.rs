@@ -540,6 +540,11 @@ async fn a_guest_signs_in_back_to_the_page_they_opened() {
     turned_away
         .assert_status(302)
         .assert_header("location", "/admin/login");
+    // A JSON fetch turned away after it does not replace the page to return to.
+    app.get("/admin/dash?fetch=1")
+        .header("accept", "application/json")
+        .with_cookies_from(&turned_away)
+        .await;
     let signed_in = app
         .post("/admin/login/forms/login")
         .header("x-inertia", "true")
@@ -549,7 +554,7 @@ async fn a_guest_signs_in_back_to_the_page_they_opened() {
         .await;
     signed_in
         .assert_status(303)
-        .assert_header("location", "http://localhost/admin/dash?tab=2");
+        .assert_header("location", "/admin/dash?tab=2");
 
     // Without a page to return to, the sign-in goes to its redirect_to.
     let fresh = app
