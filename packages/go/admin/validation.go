@@ -61,7 +61,7 @@ func Validate(ctx *Ctx, data map[string]any, rules map[string][]string, opts Val
 			if len(messages) > 0 {
 				errs[key] = messages
 			} else if present {
-				DataSet(validated, key, DataGet(data, key))
+				DataSet(validated, key, validatedValue(DataGet(data, key), pattern, list, patterns))
 			}
 		}
 	}
@@ -71,6 +71,28 @@ func Validate(ctx *Ctx, data map[string]any, rules map[string][]string, opts Val
 	out, _ := finishLists(validated, any(data)).(map[string]any)
 
 	return out, nil, nil
+}
+
+// validatedValue is Laravel's excludeUnvalidatedArrayKeys: an array whose
+// members have rules of their own is only a container, rebuilt from those
+// members, so an undeclared key (a translatable field's locale the site no
+// longer has) passes validation but is not handed on.
+func validatedValue(value any, pattern string, list, patterns []string) any {
+	if !contains(list, "array") {
+		return value
+	}
+	switch value.(type) {
+	case map[string]any, []any:
+	default:
+		return value
+	}
+	for _, other := range patterns {
+		if strings.HasPrefix(other, pattern+".") {
+			return map[string]any{}
+		}
+	}
+
+	return value
 }
 
 type target struct {

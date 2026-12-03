@@ -117,7 +117,7 @@ func fieldRules(ctx *Ctx, field Field, key string) map[string][]string {
 
 func translatableRules(ctx *Ctx, field Field, key string) map[string][]string {
 	core := field.core()
-	rules := map[string][]string{key: {"nullable", "array:" + strings.Join(ctx.ContentLocales, ",")}}
+	rules := map[string][]string{key: {"nullable", "array"}}
 	fallback := ctx.DefaultLocale()
 	for _, locale := range ctx.ContentLocales {
 		entries, ok := core.localeRules[locale]
@@ -235,5 +235,7 @@ func withOptionsRule(core *fieldCore, rules []string) []string {
 func demandsValue(rule string) bool {
 	name := ruleName(rule)
 
-	return name == "nullable" || name == "filled" || name == "present" || name == "accepted" || strings.HasPrefix(name, "required")
+	// A conditional required_* leaves the field empty when its condition is
+	// off (a hidden subtype's select sends null), so it does not count.
+	return name == "nullable" || name == "filled" || name == "present" || name == "accepted" || name == "required"
 }
