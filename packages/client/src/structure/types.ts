@@ -210,9 +210,25 @@ export type ActionConfig<TBuilder = unknown> =
 	| ActionConfigUrl
 	| ActionConfigModal<TBuilder>;
 
+/** A field error on a field the form currently hides (hiddenIf). */
+export interface HiddenFieldError {
+	name: string;
+	label: string;
+	message: string;
+}
+
+/**
+ * A form's client validator: zod-shaped parse (throws `{ issues }`). The
+ * built-in schema also names errors that sit on hidden fields.
+ */
+export interface FormSchema {
+	parse: (input: unknown) => unknown;
+	hiddenErrors?: (input: unknown, errors: Record<string, string>) => HiddenFieldError[];
+}
+
 export interface FormOptions extends Partial<AsyncBlock> {
 	query?: (ctx: ClientActionContext) => Promise<unknown>;
-	schema?: { parse: (input: unknown) => unknown };
+	schema?: FormSchema;
 	/** Show a confirm dialog when navigating away with unsaved changes. Defaults to true. */
 	guardUnsaved?: boolean;
 }

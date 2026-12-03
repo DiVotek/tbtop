@@ -176,6 +176,7 @@ return [
         ],
         'submit' => [
             'validationError' => 'Виправте виділені поля.',
+            'hiddenFieldErrors' => 'Помилки в прихованих полях: {fields}',
         ],
         'unsaved' => 'Незбережені зміни',
     ],
