@@ -167,7 +167,9 @@ it('translatable subfield inside a repeater emits per-locale validator attribute
     $attributes = $form->collectAttributes();
 
     expect($attributes['items.*.label.en'])->toBe('Label (en)')
-        ->and($attributes['items.*.label.uk'])->toBe('Label (uk)');
+        ->and($attributes['items.*.label.uk'])->toBe('Label (uk)')
+        // the locale map's own key: an "must be an array" error names the label too.
+        ->and($attributes['items.*.label'])->toBe('Label');
 });
 
 it('translatable() on a repeater cascades to sub-fields instead of making the repeater a locale map', function () {

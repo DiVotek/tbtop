@@ -222,6 +222,29 @@ func TestFieldLabelsReachMessages(t *testing.T) {
 	expectErrors(t, errs, admin.ValidationErrors{"title": {"The Post title field is required."}})
 }
 
+// A translatable field's own key (its locale map, in a repeater row too)
+// names the field by its label, not "rows.0.title".
+func TestATranslatableFieldsOwnErrorUsesItsLabel(t *testing.T) {
+	ctx := admin.NewCtx(nil)
+	ctx.ContentLocales = []string{"en", "uk"}
+	s := admin.NewS(ctx)
+	nodes := []any{
+		s.Text("title").Label("Title").Translatable(),
+		s.Repeater("rows").Fields(s.Text("caption").Label("Caption").Translatable()),
+	}
+	input := map[string]any{"title": "plain", "rows": []any{map[string]any{"caption": "plain"}}}
+	_, errs, err := admin.Validate(ctx, input, admin.CollectRules(ctx, nodes),
+		admin.ValidateOptions{Attributes: admin.CollectAttributes(ctx, nodes)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, label := range map[string]string{"title": "Title", "rows.0.caption": "Caption"} {
+		if len(errs[key]) == 0 || !strings.Contains(errs[key][0], "The "+label+" field") {
+			t.Errorf("%s: %v", key, errs)
+		}
+	}
+}
+
 func TestSometimesAndBail(t *testing.T) {
 	validated, errs, err := admin.Validate(admin.NewCtx(nil), map[string]any{}, map[string][]string{"name": {"sometimes", "required", "string"}}, admin.ValidateOptions{})
 	if err != nil || errs != nil || len(validated) != 0 {
