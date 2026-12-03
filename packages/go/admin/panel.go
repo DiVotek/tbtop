@@ -183,10 +183,17 @@ type Panel struct {
 	TrimExcept  []string
 	DisableTrim bool
 
-	Locales              []string
-	Locale               string
-	Messages             map[string]map[string]string
-	ValidationMessages   map[string]map[string]string
+	Locales            []string
+	Locale             string
+	Messages           map[string]map[string]string
+	ValidationMessages map[string]map[string]string
+	// Strings are the host's own texts by UI locale: a label, helper text,
+	// placeholder, title or static option label that equals a key here is
+	// shown translated (Strings["uk"]["blocks.hero"] = "Банер"); any other
+	// text is shown as written. The request's locale is used, else Locale's
+	// dictionary. Unlike Messages they never override package strings and
+	// are not sent to the client.
+	Strings              map[string]map[string]string
 	ContentLocales       []string
 	DefaultContentLocale string
 	UserLocale           func(user any) string
@@ -292,7 +299,7 @@ func (p *Page) title(ctx *PageCtx) string {
 		return p.TitleFn(ctx)
 	}
 
-	return p.Title
+	return ctx.Text(p.Title)
 }
 
 func (p *Page) subtitle(ctx *PageCtx) string {
@@ -300,7 +307,7 @@ func (p *Page) subtitle(ctx *PageCtx) string {
 		return p.SubtitleFn(ctx)
 	}
 
-	return p.Subtitle
+	return ctx.Text(p.Subtitle)
 }
 
 func (p *Page) hasParams() bool { return strings.Contains(p.Path, "{") }
@@ -310,7 +317,7 @@ func labelText(ctx *Ctx, label string, fn func(*Ctx) string) string {
 		return fn(ctx)
 	}
 
-	return label
+	return ctx.Text(label)
 }
 
 var (

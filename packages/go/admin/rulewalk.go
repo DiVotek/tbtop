@@ -40,7 +40,7 @@ func attributesUnder(ctx *Ctx, nodes []any, prefix string) map[string]string {
 
 func attributesOf(ctx *Ctx, field Field, key string) map[string]string {
 	core := field.core()
-	label := core.LabelText()
+	label := ctx.Text(core.LabelText())
 	own := map[string]string{}
 	if label != "" {
 		if core.IsTranslatable() {

@@ -83,16 +83,19 @@ func (t *Tab) HasCount() bool { return t.count }
 func (t *Tab) QueryClosure() TabQuery { return t.queryFn }
 
 // Wire implements Node.
-func (t *Tab) Wire(*Ctx) (any, error) {
+func (t *Tab) Wire(ctx *Ctx) (any, error) {
 	label := t.label
 	if label == "" {
 		label = t.name
 	}
-	out := map[string]any{"name": t.name, "label": label, "count": t.count}
+	out := map[string]any{"name": t.name, "label": ctx.Text(label), "count": t.count}
 	for k, v := range t.tail {
 		out[k] = v
 	}
-	setIf(out, "description", t.description)
+	if tooltip, ok := out["tooltip"].(string); ok {
+		out["tooltip"] = ctx.Text(tooltip)
+	}
+	setIf(out, "description", ctx.Text(t.description))
 
 	return out, nil
 }
