@@ -101,6 +101,23 @@ func Rename(f Field, name string) Field {
 	return f
 }
 
+// ReplaceRules rewrites f's rules, its per-locale rules included, with fn
+// and returns f: a package that places another package's fields in its own
+// form swaps a rule the declaring code could not know about (a page editor
+// turns a subtype section's required into required_if:subtype,{key}, as the
+// section shows only while that subtype is picked). fn gets the field's own
+// rules, before a kind's adjustment, and a copy it may change. Like Rename it
+// changes f in place, so use it on a field built for that form only.
+func ReplaceRules(f Field, fn func(rules []string) []string) Field {
+	c := f.core()
+	c.rules = fn(slices.Clone(c.rules))
+	for locale, rules := range c.localeRules {
+		c.localeRules[locale] = fn(slices.Clone(rules))
+	}
+
+	return f
+}
+
 // IsTranslatable reports a per-locale value: translatable and not a container field.
 func (c *fieldCore) IsTranslatable() bool {
 	return c.translatable != nil && *c.translatable && len(c.childFields()) == 0
