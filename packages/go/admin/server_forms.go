@@ -345,9 +345,10 @@ func searchEnclosing(value any, actionName string, outer enclosing) *enclosing {
 		name, _ := v["name"].(string)
 		spec := bag(bag(v["options"])["spec"])
 		if v["kind"] == "action" && name == actionName {
+			// The materialized needs keep their Need type: compare as such.
 			needs, _ := spec["needs"].([]any)
 			for _, need := range needs {
-				if need == "form" && outer.form != "" {
+				if isFormNeed(need) && outer.form != "" {
 					return &outer
 				}
 			}
@@ -369,6 +370,19 @@ func searchEnclosing(value any, actionName string, outer enclosing) *enclosing {
 	}
 
 	return nil
+}
+
+// isFormNeed reports NeedForm, as a Need or as the plain string a JSON
+// round-trip makes of it.
+func isFormNeed(need any) bool {
+	switch n := need.(type) {
+	case Need:
+		return n == NeedForm
+	case string:
+		return n == string(NeedForm)
+	}
+
+	return false
 }
 
 func (c *endpointCtx) enclosingForm(actionName string) *FormBuilder {
