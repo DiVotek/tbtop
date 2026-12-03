@@ -606,6 +606,8 @@ impl MediaLibrary for SqlMediaLibrary {
     /// (the `nullOnDelete` keys would move it to the root).
     async fn delete_folder(&self, id: i64) -> Result<FolderDeletion, AdminError> {
         let db = self.db()?;
+        // Queries on `db` join the transaction it opened in this task (laravel-rust's
+        // per-handle transaction level); `queries_on_the_handle_join_its_transaction` checks it.
         db.transaction(async |_tx| {
             let exists = db.table(FOLDERS).filter(col("id").eq(id)).count().await? > 0;
             if !exists {

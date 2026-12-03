@@ -378,3 +378,23 @@ async fn folders_list_all_and_only_an_empty_folder_is_deleted() {
         .unwrap();
     assert_eq!((renamed.name.as_str(), renamed.parent_id), ("News", None));
 }
+
+#[tokio::test]
+async fn queries_on_the_handle_join_its_transaction() {
+    let media = library().await;
+    let db = media.db().unwrap();
+    let rolled_back = db
+        .transaction(async |_tx| {
+            db.table(FOLDERS)
+                .insert(Values::new().set("name", "Temp"))
+                .await?;
+            assert_eq!(db.table(FOLDERS).count().await?, 1, "seen inside");
+            Err::<(), _>(laravel::Error::msg("roll back"))
+        })
+        .await;
+    assert!(rolled_back.is_err());
+    assert!(
+        media.folders().await.unwrap().is_empty(),
+        "the insert rolled back"
+    );
+}
