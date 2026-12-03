@@ -8,7 +8,7 @@ import (
 )
 
 // An action that needs its enclosing form gets the form validated and cut to
-// its declared keys; WithoutValidation keeps the keys and stops the rules blocking.
+// its declared keys; WithoutValidation stops the rules blocking.
 func TestAFormActionValidatesItsEnclosingForm(t *testing.T) {
 	var got map[string]any
 	handle := func(ctx *admin.ActionCtx) (admin.Outcome, error) {
