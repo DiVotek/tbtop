@@ -29,12 +29,14 @@ pub mod sql_driver;
 mod tables;
 mod uploads;
 
-pub use admin::{LOCALE_SESSION_KEY, TabletopAdmin};
+pub use admin::{LOCALE_SESSION_KEY, PanelGate, TabletopAdmin};
 pub use driver::{
     Aggregate, Clause, InMemoryDriver, QueryDriver, QueryResult, TablePlan, TableQuery,
     aggregate_in_memory, compute_aggregate,
 };
 pub use forms::EFFECTS_FLASH_KEY;
+#[cfg(any(feature = "database", test))]
+pub use media::SqlMediaLibrary;
 pub use media::{
     InMemoryMediaLibrary, MediaFolder, MediaItem, MediaLibrary, MediaListQuery, MediaListResult,
 };

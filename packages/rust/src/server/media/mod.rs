@@ -1,6 +1,15 @@
 //! Media library trait and default in-memory implementation matching PHP's `/api/media/*` wire contract.
 
 pub(crate) mod api;
+#[cfg(any(feature = "database", test))]
+mod dimensions;
+pub(crate) mod mime;
+#[cfg(any(feature = "database", test))]
+mod sql;
+mod url_import;
+
+#[cfg(any(feature = "database", test))]
+pub use sql::SqlMediaLibrary;
 
 use std::collections::HashMap;
 use std::sync::RwLock;
@@ -100,16 +109,26 @@ pub trait MediaLibrary: Send + Sync {
         let _ = (mime, bytes);
         self.update_item(id, &patch).await
     }
-    async fn store_bytes(&self, _id: i64, _bytes: Vec<u8>) {}
+    /// Writes the item's file; `false` when it could not be stored (no row, a disk error).
+    async fn store_bytes(&self, _id: i64, _bytes: Vec<u8>) -> bool {
+        true
+    }
     async fn get_bytes(&self, _id: i64) -> Option<Vec<u8>> {
         None
     }
     async fn delete_item(&self, id: i64) -> bool;
 
     async fn list_folders(&self, parent_id: Option<i64>) -> Vec<MediaFolder>;
+    /// The new folder; `id` 0 when it could not be stored (the route answers 500).
     async fn create_folder(&self, name: String, parent_id: Option<i64>) -> MediaFolder;
     async fn update_folder(&self, id: i64, name: String) -> Option<MediaFolder>;
     async fn delete_folder(&self, id: i64) -> bool;
+
+    /// Whether this library keeps its data in the package's `tbtop_media` tables, so the
+    /// service provider adds their migrations (only [`SqlMediaLibrary`] does).
+    fn uses_package_tables(&self) -> bool {
+        false
+    }
 }
 
 /// In-memory [`MediaLibrary`] for demos, prototyping, and contract tests.
@@ -267,11 +286,12 @@ impl MediaLibrary for InMemoryMediaLibrary {
         Some(item.clone())
     }
 
-    async fn store_bytes(&self, id: i64, bytes: Vec<u8>) {
+    async fn store_bytes(&self, id: i64, bytes: Vec<u8>) -> bool {
         self.bytes
             .write()
             .expect("media bytes lock")
             .insert(id, bytes);
+        true
     }
 
     async fn get_bytes(&self, id: i64) -> Option<Vec<u8>> {

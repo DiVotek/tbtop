@@ -100,7 +100,7 @@ pub struct Dynamic;
 pub struct FieldBuilder<K = Dynamic> {
     kind: String,
     name: String,
-    options: Map<String, Value>,
+    pub(crate) options: Map<String, Value>,
     meta: Map<String, Value>,
     rules: Vec<Rule>,
     image_opts: Map<String, Value>,
@@ -237,6 +237,11 @@ impl<K> FieldBuilder<K> {
     /// Drops the kind marker (what forms and the server store).
     pub fn erase(self) -> FieldBuilder {
         self.retype()
+    }
+
+    /// Whether the form keeps this field (`false` after [`Self::when`] with `false`).
+    pub(crate) fn is_included(&self) -> bool {
+        self.included
     }
 
     /// Wire kind (`text`, `select`, a custom kind, ...).

@@ -35,7 +35,7 @@ use crate::error::DriverError;
 
 /// Where a query runs.
 #[derive(Debug, Clone)]
-enum ConnectionRef {
+pub(crate) enum ConnectionRef {
     /// The application's default connection, resolved per query (so `db::using_connection`
     /// and open transactions apply).
     Default,
@@ -44,7 +44,7 @@ enum ConnectionRef {
 }
 
 impl ConnectionRef {
-    fn resolve(&self) -> Result<AnyConnection, DriverError> {
+    pub(crate) fn resolve(&self) -> Result<AnyConnection, DriverError> {
         match self {
             Self::Default => db::default_connection().map_err(backend),
             Self::Named(name) => db::connection(name).map_err(backend),

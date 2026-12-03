@@ -229,3 +229,93 @@ async fn a_custom_field_resolves_its_stored_values_on_load() {
         .unwrap();
     assert_eq!(found[0].label, "Home");
 }
+
+#[test]
+fn a_field_default_seeds_a_form_record_that_has_no_value_for_it() {
+    let s = S::new();
+    let form = s
+        .form(
+            "f",
+            s.stack((
+                s.select("status")
+                    .options([FieldOption::new("301", "301")])
+                    .default_value("301"),
+                s.text("from").default_value("x"),
+                s.text("to"),
+            )),
+        )
+        .record(json!({ "from": "kept" }));
+
+    assert_eq!(
+        serde_json::Value::Object(form.seeded_record()),
+        json!({ "from": "kept", "status": "301" })
+    );
+}
+
+#[test]
+fn a_field_dropped_by_when_false_seeds_nothing() {
+    let s = S::new();
+    let form = s.form(
+        "f",
+        (
+            s.text("direct").default_value("x").when(false),
+            s.stack((s.text("nested").default_value("y").when(false),)),
+            s.stack((s.text("hidden_parent").default_value("z"),))
+                .when(false),
+            s.text("kept").default_value("k"),
+        ),
+    );
+
+    assert_eq!(
+        serde_json::Value::Object(form.seeded_record()),
+        json!({ "kept": "k" })
+    );
+}
+
+#[test]
+fn a_repeater_seeds_its_default_rows_padded_to_default_items() {
+    let s = S::new();
+    let form = s.form(
+        "f",
+        (
+            s.repeater("faq")
+                .fields([s.text("q")])
+                .default_value(json!([{ "q": "Why?" }]))
+                .default_items(3),
+            s.repeater("blank").fields([s.text("q")]).default_items(2),
+            s.repeater("none").fields([s.text("q")]),
+        ),
+    );
+
+    assert_eq!(
+        serde_json::Value::Object(form.seeded_record()),
+        json!({ "faq": [{ "q": "Why?" }, {}, {}], "blank": [{}, {}] })
+    );
+}
+
+#[test]
+fn a_live_region_first_renders_from_the_seeded_record() {
+    let s = S::new();
+    let form = s.form(
+        "f",
+        vec![
+            FormChild::from(s.text("title").default_value("Hello")),
+            FormChild::from(
+                s.live_region("preview")
+                    .depends_on(["title"])
+                    .render(|deps| {
+                        let title = deps
+                            .get("title")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("none");
+                        vec![S::new().display_text(title)]
+                    }),
+            ),
+        ],
+    );
+
+    let wire = form.into_node().to_value();
+    let region = &wire["options"]["children"][1]["options"];
+    assert_eq!(region["initialDeps"], json!({ "title": "Hello" }));
+    assert_eq!(region["initial"][0]["options"]["content"], json!("Hello"));
+}

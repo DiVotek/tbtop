@@ -265,6 +265,17 @@ pub struct PanelConfig {
     /// Ability (see `TabletopAdmin::configure_abilities`) every media-library request must
     /// pass; `None` lets every user who passes the panel's auth use the media API.
     pub media_gate: Option<String>,
+    /// MIME patterns (`fnmatch`) the media library stores; empty allows every type. HTML,
+    /// the XML family and SVG are refused whatever this says (PHP `Media\MimePolicy`).
+    pub media_accept: Vec<String>,
+    /// The largest file the media library takes, in bytes, by upload, replace or URL import
+    /// (PHP `tbtop-admin.media.max_size`, 10 MiB).
+    pub media_max_size: u64,
+    /// Host patterns (`fnmatch`, `*.example.com`) a URL import may fetch from; empty allows
+    /// every public host (PHP `tbtop-admin.media.url_import.allowed_hosts`).
+    pub media_import_hosts: Vec<String>,
+    /// Seconds a URL import may take (PHP `tbtop-admin.media.url_import.timeout`, 30).
+    pub media_import_timeout: u64,
 }
 
 impl std::fmt::Debug for PanelConfig {
@@ -279,6 +290,9 @@ impl std::fmt::Debug for PanelConfig {
             .finish()
     }
 }
+
+/// PHP `MediaUploadLimit::DEFAULT_KILOBYTES` (10 MiB), in bytes.
+pub(crate) const DEFAULT_MEDIA_MAX_SIZE: u64 = 10 * 1024 * 1024;
 
 impl Default for PanelConfig {
     fn default() -> Self {
@@ -300,6 +314,13 @@ impl Default for PanelConfig {
             user_menu_items: Vec::new(),
             chrome: None,
             media_gate: None,
+            media_accept: crate::server::media::mime::DEFAULT_ACCEPT
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+            media_max_size: DEFAULT_MEDIA_MAX_SIZE,
+            media_import_hosts: Vec::new(),
+            media_import_timeout: 30,
         }
     }
 }
@@ -421,6 +442,48 @@ impl PanelConfig {
     #[must_use]
     pub fn media_gate(mut self, ability: impl Into<String>) -> Self {
         self.media_gate = Some(ability.into());
+        self
+    }
+
+    /// The MIME patterns (`fnmatch`, e.g. `image/*`) the media library accepts; an empty
+    /// list allows every type but active markup (PHP `tbtop-admin.media.accept`). The
+    /// default is PHP's list: images, PDF, text, Office documents, zip, audio and video.
+    #[must_use]
+    pub fn media_accept<I, P>(mut self, patterns: I) -> Self
+    where
+        I: IntoIterator<Item = P>,
+        P: Into<String>,
+    {
+        self.media_accept = patterns.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The largest file the media library takes, in bytes (PHP `tbtop-admin.media.max_size`,
+    /// which is in kilobytes). The default is 10 MiB. A bigger upload is a `422`, a bigger URL
+    /// import stops downloading at the limit.
+    #[must_use]
+    pub fn media_max_size(mut self, bytes: u64) -> Self {
+        self.media_max_size = bytes;
+        self
+    }
+
+    /// The hosts a media URL import may fetch from, as `fnmatch` patterns (`*.example.com`);
+    /// empty (the default) allows every host that resolves to public addresses only (PHP
+    /// `tbtop-admin.media.url_import.allowed_hosts`).
+    #[must_use]
+    pub fn media_import_hosts<I, P>(mut self, patterns: I) -> Self
+    where
+        I: IntoIterator<Item = P>,
+        P: Into<String>,
+    {
+        self.media_import_hosts = patterns.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Seconds a media URL import may take (PHP `tbtop-admin.media.url_import.timeout`, 30).
+    #[must_use]
+    pub fn media_import_timeout(mut self, seconds: u64) -> Self {
+        self.media_import_timeout = seconds;
         self
     }
 

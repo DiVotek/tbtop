@@ -88,12 +88,25 @@ anything else.
 
 - `TabletopAdmin::new` starts with **no** data backends: add `.driver(..)`, `.notifications(..)`,
   `.disk(..)`, `.media(..)`. `.disk(Arc::new(StorageDisk::public()))` stores uploads on Laravel for
-  Rust's `public` disk (served at `/storage`). `TabletopAdmin::in_memory(..)` wires in-memory ones for tests and
-  prototypes only.
+  Rust's `public` disk (served at `/storage`). `.media(Arc::new(SqlMediaLibrary::new()))` (feature
+  `database`) keeps the media library in PHP's `tbtop_media` tables, with its files on that disk;
+  the provider adds their migrations only for a panel on it. Uploads follow PHP's `MimePolicy`:
+  HTML, the XML family and SVG (no sanitizer yet) are refused, other types must match
+  `PanelConfig::media_accept` (PHP's default list), and the stored extension comes from the
+  type, not the client's file name. A file over `PanelConfig::media_max_size` (10 MiB) is a
+  `422`. `POST {prefix}/api/media/import-url` downloads the file under PHP's `UrlFetcher` guards:
+  public addresses only with the connection pinned to the checked one, no redirects,
+  `media_import_hosts` (`fnmatch`, empty = any public host), `media_import_timeout` and the size
+  and type checks above. The import connects directly (`HTTP(S)_PROXY` is ignored: a proxy would
+  resolve the host again and undo the pinning), so a server without direct egress cannot import. `TabletopAdmin::in_memory(..)` wires in-memory ones for tests
+  and prototypes only.
 - The host owns auth. Register Laravel for Rust's session guard
   (`with_auth(|auth, _| auth.session::<Users>())`) and hand its user type to the provider:
   `TabletopServiceProvider::new(admin).auth(|u: &User| AuthUser::new(u.id.to_string(), &u.name, &u.email))`.
-  `LoginPage` and `POST {prefix}/logout` sign in/out through that guard.
+  `LoginPage` and `POST {prefix}/logout` sign in/out through that guard. `LoginPage` throttles
+  failed sign-ins per email + IP (5 a minute, `max_attempts(n)`) in the cache store, as in PHP:
+  use a shared store (database, Redis) in production, and behind a reverse proxy configure
+  `trust_proxies`, or every client shares the proxy's IP (and one lockout per email).
 - Panel routes run in the `web` group: session, encrypted cookies and CSRF
   (`PreventRequestForgery`; the client sends `X-XSRF-TOKEN`). Flash (effects + errors) lives
   in the session. Private upload previews are temporary signed URLs (HMAC-SHA256 with

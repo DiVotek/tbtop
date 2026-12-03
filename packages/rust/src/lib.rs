@@ -18,7 +18,7 @@ pub use error::AdminError;
 pub use error::{DriverError, StorageError};
 pub use laravel;
 pub use provider::{PanelRegistry, TabletopServiceProvider, serve_vite_asset};
-pub use server::{Page, PanelConfig, TabletopAdmin};
+pub use server::{Page, PanelConfig, PanelGate, TabletopAdmin};
 pub use validation::{
     HostRule, HostRuleInput, HostRules, RuleOutcome, ValidationEngineError, ValidationErrors,
     ValidationFailure, Validator, host_rule_fn, validate, validate_with_driver,
@@ -55,8 +55,9 @@ pub mod prelude {
         Appearance, Brand, Chrome, Clause, DefaultChrome, Disk, EnvironmentIndicator, InMemoryDisk,
         InMemoryDriver, InMemoryMediaLibrary, InMemoryNotificationStore, MediaFolder, MediaItem,
         MediaLibrary, MediaListQuery, MediaListResult, NavBadge, NavItem, Notification,
-        NotificationStore, Page, PageUrlError, PanelConfig, QueryDriver, QueryResult, RelationLink,
-        StorageDisk, StoredFile, TableQuery, TableSource, TabletopAdmin, UserMenuItem, json_map,
+        NotificationStore, Page, PageUrlError, PanelConfig, PanelGate, QueryDriver, QueryResult,
+        RelationLink, StorageDisk, StoredFile, TableQuery, TableSource, TabletopAdmin,
+        UserMenuItem, json_map,
     };
     pub use crate::validation::{
         HostRule, HostRuleInput, HostRules, RuleOutcome, ValidationEngineError, ValidationErrors,

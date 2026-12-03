@@ -1,6 +1,7 @@
 //! The panel inside a real Laravel for Rust application: the `web` stack (session, CSRF),
 //! the host's session guard, and session flash.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
@@ -10,8 +11,8 @@ use laravel::testing::prelude::*;
 use serde_json::json;
 use tbtop_admin::auth::current_auth;
 use tbtop_admin::prelude::{
-    AdminError, AuthUser, Effects, FormSubmitCtx, LoginPage, Node, Page, PanelConfig, ProfilePage,
-    S, TabletopAdmin, TabletopServiceProvider, ValidationErrors,
+    AdminError, AuthUser, Effects, FormSubmitCtx, LoginPage, Node, Page, PanelConfig, PanelGate,
+    ProfilePage, S, TabletopAdmin, TabletopServiceProvider, ValidationErrors,
 };
 
 #[derive(Clone, Debug, Authenticatable)]
@@ -92,6 +93,30 @@ async fn change_password(ctx: FormSubmitCtx) -> Result<Effects, AdminError> {
     Ok(Effects::new().notify("Password updated."))
 }
 
+/// A host route added with `TabletopAdmin::routes`: the signed-in user's email.
+async fn whoami() -> laravel::Result<laravel::http::Response> {
+    use laravel::http::{IntoResponse, Json};
+    let user = current_auth().expect("panel guard").user().await?;
+    Ok(Json(json!({ "email": user.map(|u| u.email) })).into_response())
+}
+
+/// Whether the gate lets the customer in, as if an admin granted them access. Only the
+/// gate test touches the customer.
+static CUSTOMER_GRANTED: AtomicBool = AtomicBool::new(false);
+
+/// The panel's gate: only `@admin.com` addresses may use it, and the customer while
+/// [`CUSTOMER_GRANTED`].
+struct AdminsOnly;
+
+#[async_trait]
+impl PanelGate for AdminsOnly {
+    async fn allows(&self, user: &AuthUser) -> Result<bool, AdminError> {
+        let customer =
+            user.email == "customer@example.com" && CUSTOMER_GRANTED.load(Ordering::SeqCst);
+        Ok(customer || user.email.ends_with("@admin.com"))
+    }
+}
+
 async fn app() -> laravel::Application {
     let users = Arc::new(Users::default());
     let seeded = Arc::clone(&users);
@@ -103,7 +128,11 @@ async fn app() -> laravel::Application {
             .page(
                 ProfilePage::new(|_| async { Ok(Effects::new()) })
                     .on_update_password(change_password),
-            );
+            )
+            .routes(|route| {
+                route.post("/whoami", whoami);
+            })
+            .gate(AdminsOnly);
 
     let app = laravel::Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -122,11 +151,19 @@ async fn app() -> laravel::Application {
         .create();
     app.scope(async || {
         let password = hash::make("password").await.unwrap();
+        let customer = password.clone();
         seeded.all().push(User {
             id: 1,
             name: "Admin".into(),
             email: "admin@admin.com".into(),
             password: Some(password),
+            remember_token: None,
+        });
+        seeded.all().push(User {
+            id: 2,
+            name: "Customer".into(),
+            email: "customer@example.com".into(),
+            password: Some(customer),
             remember_token: None,
         });
     })
@@ -326,4 +363,171 @@ async fn the_guard_checks_and_changes_the_password_keeping_the_session() {
         .json(json!({ "email": "admin@admin.com", "password": "new-password" }))
         .await
         .assert_successful();
+}
+
+#[tokio::test]
+async fn a_host_route_sits_under_the_prefix_behind_the_sign_in() {
+    let app = app().await;
+
+    app.post("/admin/whoami")
+        .header("accept", "application/json")
+        .json(json!({}))
+        .await
+        .assert_status(401);
+
+    let signed_in = app
+        .post("/admin/login/forms/login")
+        .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
+        .json(json!({ "email": "admin@admin.com", "password": "password" }))
+        .await;
+    let res = app
+        .post("/admin/whoami")
+        .header("accept", "application/json")
+        .with_cookies_from(&signed_in)
+        .json(json!({}))
+        .await;
+    res.assert_ok();
+    assert_eq!(res.json()["email"], "admin@admin.com");
+}
+
+#[tokio::test]
+async fn the_gate_refuses_sign_in_and_answers_403_to_a_session_it_no_longer_allows() {
+    let app = app().await;
+    let sign_in = || {
+        app.post("/admin/login/forms/login")
+            .header("x-inertia", "true")
+            .header("x-inertia-version", "1")
+            .header("referer", "/admin/login")
+            .json(json!({ "email": "customer@example.com", "password": "password" }))
+    };
+
+    // Refused at sign-in: the same answer as a wrong password, and no session.
+    let refused = sign_in().await;
+    refused
+        .assert_status(303)
+        .assert_header("location", "/admin/login");
+    let back = app
+        .get("/admin/login")
+        .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
+        .with_cookies_from(&refused)
+        .await;
+    assert_eq!(
+        back.json()["props"]["errors"]["email"],
+        "These credentials do not match our records."
+    );
+    app.get("/admin/dash")
+        .with_cookies_from(&refused)
+        .await
+        .assert_status(302)
+        .assert_header("location", "/admin/login");
+
+    // Signed in while granted, then revoked: every panel route but the public pages is 403.
+    CUSTOMER_GRANTED.store(true, Ordering::SeqCst);
+    let signed_in = sign_in().await;
+    CUSTOMER_GRANTED.store(false, Ordering::SeqCst);
+    signed_in
+        .assert_status(303)
+        .assert_header("location", "/admin/dash");
+    app.get("/admin/dash")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_status(403);
+    app.post("/admin/whoami")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_status(403);
+    app.get("/admin/api/notifications")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_status(403);
+    app.get("/admin/login")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_ok();
+}
+
+#[tokio::test]
+async fn sign_in_is_throttled_per_email_and_ip_after_five_failures_a_minute() {
+    let app = app().await;
+    let attempt = |email: &'static str, password: &'static str, ip: [u8; 4]| {
+        app.post("/admin/login/forms/login")
+            .header("x-inertia", "true")
+            .header("x-inertia-version", "1")
+            .header("referer", "/admin/login")
+            .with_ip(ip)
+            .json(json!({ "email": email, "password": password }))
+    };
+    let email_error = |res: &laravel::testing::TestResponse| {
+        let back = app
+            .get("/admin/login")
+            .header("x-inertia", "true")
+            .header("x-inertia-version", "1")
+            .with_cookies_from(res);
+        async move { back.await.json()["props"]["errors"]["email"].clone() }
+    };
+    let home = [127, 0, 0, 1];
+
+    // A success clears the count: four failures, a sign-in, then five more failures still answer
+    // "do not match".
+    for _ in 0..4 {
+        attempt("admin@admin.com", "wrong", home).await;
+    }
+    attempt("admin@admin.com", "password", home)
+        .await
+        .assert_header("location", "/admin/dash");
+    for _ in 0..5 {
+        // Case and surrounding spaces don't make a new key.
+        let failed = attempt(" Admin@Admin.com ", "wrong", home).await;
+        assert_eq!(
+            email_error(&failed).await,
+            "These credentials do not match our records."
+        );
+    }
+
+    // The sixth is refused before the password is checked, even the right one, with the wait.
+    let locked = attempt("admin@admin.com", "password", home).await;
+    locked.assert_header("location", "/admin/login");
+    let message = email_error(&locked).await;
+    let message = message.as_str().unwrap();
+    assert!(
+        message.starts_with("Too many login attempts. Please try again in ")
+            && message.ends_with(" seconds."),
+        "{message}"
+    );
+    app.get("/admin/dash")
+        .with_cookies_from(&locked)
+        .await
+        .assert_header("location", "/admin/login");
+
+    // The key is email + IP: another address, or another email, still gets its tries.
+    attempt("admin@admin.com", "password", [203, 0, 113, 7])
+        .await
+        .assert_header("location", "/admin/dash");
+    let other = attempt("nobody@admin.com", "wrong", home).await;
+    assert_eq!(
+        email_error(&other).await,
+        "These credentials do not match our records."
+    );
+
+    // A user the gate refuses spends an attempt each time, right password or not.
+    for _ in 0..5 {
+        attempt("customer@example.com", "password", home).await;
+    }
+    let refused = attempt("customer@example.com", "password", home).await;
+    let message = email_error(&refused).await;
+    assert!(
+        message
+            .as_str()
+            .unwrap()
+            .starts_with("Too many login attempts"),
+        "{message}"
+    );
+
+    // The bucket refills: a minute later the right password signs in again.
+    app.travel(1.minutes());
+    attempt("admin@admin.com", "password", home)
+        .await
+        .assert_header("location", "/admin/dash");
 }

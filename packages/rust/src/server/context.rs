@@ -53,6 +53,7 @@ pub(crate) struct CurrentPanel {
 
 impl Middleware for SetCurrentPanel {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        let client_ip = request.ip();
         let (parts, body) = request.into_http().into_parts();
         let auth = match &self.guard {
             Some(resolve) => Some(resolve(&parts).await?),
@@ -80,7 +81,24 @@ impl Middleware for SetCurrentPanel {
             signer,
             session_locale,
         });
-        Ok(crate::auth::with_auth(auth, next.run(request)).await)
+        let gate = self.admin.gate.clone();
+        Ok(crate::auth::with_auth(auth, gate, client_ip, next.run(request)).await)
+    }
+}
+
+/// Middleware of the routes added with [`TabletopAdmin::routes`]: the panel's guest check
+/// ([`PanelRequest::deny_guest`]) before the handler runs.
+#[derive(Clone)]
+pub(crate) struct RequirePanelUser;
+
+impl Middleware for RequirePanelUser {
+    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        let (mut parts, body) = request.into_http().into_parts();
+        if let Err(Rejection(response)) = PanelUser::from_request_parts(&mut parts, &()).await {
+            return Ok(response);
+        }
+        let request = Request::from_http(laravel::axum::http::Request::from_parts(parts, body));
+        Ok(next.run(request).await)
     }
 }
 
@@ -190,6 +208,19 @@ impl PanelRequest {
             _ => unauthenticated(),
         }))
     }
+
+    /// [`deny_guest`](Self::deny_guest), then the panel's [gate](crate::TabletopAdmin::gate):
+    /// a signed-in user it refuses gets a `403`.
+    pub async fn authorize(&self) -> Result<(), Rejection> {
+        self.deny_guest()?;
+        let (Some(gate), Some(user)) = (&self.admin.gate, &self.ctx.user) else {
+            return Ok(());
+        };
+        match gate.allows(user).await? {
+            true => Ok(()),
+            false => Err(AdminError::forbidden("Forbidden.").into()),
+        }
+    }
 }
 
 impl<St: Send + Sync> FromRequestParts<St> for PanelRequest {
@@ -228,7 +259,7 @@ impl<St: Send + Sync> FromRequestParts<St> for PanelUser {
 
     async fn from_request_parts(parts: &mut Parts, state: &St) -> Result<Self, Rejection> {
         let req = PanelRequest::from_request_parts(parts, state).await?;
-        req.deny_guest()?;
+        req.authorize().await?;
         Ok(Self(req))
     }
 }
@@ -267,7 +298,7 @@ impl<St: Send + Sync> FromRequestParts<St> for ResolvedPage {
                 AdminError::internal_message("page route without BindPage middleware")
             })?;
         if !page.is_public() {
-            req.deny_guest()?;
+            req.authorize().await?;
         }
         let route_params = parts
             .extensions

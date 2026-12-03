@@ -1,13 +1,16 @@
 //! Reusable authentication & profile DSL base pages (mirrors `packages/php/src/Auth/`).
 //!
 //! Host applications own authentication guards and password/token verification;
-//! these pages provide the standard Tabletop auth screens (`layout: "auth"` for
+//! these pages provide the standard Tabletop auth screens (`layout: "center"` for
 //! guest flows, `layout: "admin"` for profile) wired to host callbacks.
 
 use std::future::Future;
+use std::net::IpAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
+use laravel::rate_limit;
 use serde_json::{Map, Value, json};
 
 use crate::dsl::callback::from_async;
@@ -15,7 +18,7 @@ use crate::dsl::{
     AuthUser, Callback, Color, Effects, FormSubmitCtx, IntoNode, Node, Rule, S, TextVariant,
 };
 use crate::error::AdminError;
-use crate::server::Page;
+use crate::server::{Page, PanelGate};
 use crate::validation::ValidationErrors;
 
 /// An auth page's submit handler (the form data untyped).
@@ -63,6 +66,8 @@ pub trait RequestAuth: Send + Sync {
 
 tokio::task_local! {
     static CURRENT_AUTH: Arc<dyn RequestAuth>;
+    static CURRENT_GATE: Option<Arc<dyn PanelGate>>;
+    static CURRENT_CLIENT_IP: IpAddr;
 }
 
 /// The request's guard, while a panel request is being handled; `None` outside one or
@@ -73,25 +78,74 @@ pub fn current_auth() -> Option<Arc<dyn RequestAuth>> {
     CURRENT_AUTH.try_with(Arc::clone).ok()
 }
 
-/// Runs `fut` with `auth` as the [`current_auth`] guard.
-pub(crate) async fn with_auth<F: Future>(auth: Option<Arc<dyn RequestAuth>>, fut: F) -> F::Output {
+/// Runs `fut` with `auth` as the [`current_auth`] guard, `gate` as the panel's gate and
+/// `client_ip` as the address sign-in attempts are throttled by.
+pub(crate) async fn with_auth<F: Future>(
+    auth: Option<Arc<dyn RequestAuth>>,
+    gate: Option<Arc<dyn PanelGate>>,
+    client_ip: IpAddr,
+    fut: F,
+) -> F::Output {
+    let fut = CURRENT_CLIENT_IP.scope(client_ip, CURRENT_GATE.scope(gate, fut));
     match auth {
         Some(auth) => CURRENT_AUTH.scope(auth, fut).await,
         None => fut.await,
     }
 }
 
+/// Whether the panel's [gate](crate::TabletopAdmin::gate) lets `user` in (`true` without one).
+async fn gate_allows(user: &AuthUser) -> Result<bool, AdminError> {
+    match CURRENT_GATE.try_with(Clone::clone).ok().flatten() {
+        Some(gate) => gate.allows(user).await,
+        None => Ok(true),
+    }
+}
+
 const FAILED_LOGIN: &str = "These credentials do not match our records.";
 
-/// Email + password sign-in page (`/admin/login`, `layout: "auth"`).
+/// The client's address (behind trusted proxies, the one they report), set for every panel
+/// request. Outside one there is no address to throttle by, so sign-in fails closed rather
+/// than sharing one bucket.
+fn client_ip() -> Result<IpAddr, AdminError> {
+    CURRENT_CLIENT_IP
+        .try_with(|ip| *ip)
+        .map_err(|_| AdminError::internal_message("LoginPage signs in only within a panel request"))
+}
+
+fn email_error(message: String) -> AdminError {
+    AdminError::Validation(ValidationErrors::from([(
+        "email".to_string(),
+        vec![message],
+    )]))
+}
+
+/// The answer once a sign-in key is out of attempts, in whole seconds (at least one).
+fn throttled(error: &rate_limit::TooManyAttempts) -> AdminError {
+    let wait: Duration = error.retry_after().into();
+    let seconds = wait.as_millis().div_ceil(1_000).max(1);
+    email_error(format!(
+        "Too many login attempts. Please try again in {seconds} seconds."
+    ))
+}
+
+/// Email + password sign-in page (`/admin/login`, `layout: "center"`).
 ///
 /// Submitting checks the credentials against the host's guard ([`current_auth`]): a match
 /// signs the user in and redirects to [`LoginPage::redirect_to`] (default: the panel home,
 /// `/admin`); a mismatch answers a validation error on `email`.
+///
+/// Failed attempts are throttled per email and client IP, as in PHP: after
+/// [`LoginPage::max_attempts`] failures a minute (default 5) the page answers "Too many login
+/// attempts" with the seconds to wait, without checking the password; a successful sign-in
+/// clears the count. The counter lives in the app's cache store (`laravel::rate_limit`), so
+/// production wants a shared store (database or Redis), not the in-memory one. Behind a
+/// reverse proxy, trust it (`trust_proxies`): otherwise every client has the proxy's IP and
+/// five wrong passwords lock an email out for everyone.
 pub struct LoginPage {
     path: String,
     forgot_password_url: Option<String>,
     redirect_to: String,
+    max_attempts: u32,
 }
 
 impl Default for LoginPage {
@@ -106,6 +160,7 @@ impl LoginPage {
             path: "login".into(),
             forgot_password_url: None,
             redirect_to: "/admin".into(),
+            max_attempts: 5,
         }
     }
 
@@ -127,9 +182,20 @@ impl LoginPage {
         self.redirect_to = url.into();
         self
     }
+
+    /// Failed sign-ins allowed per email and IP per minute (default 5).
+    #[must_use]
+    pub fn max_attempts(mut self, max: u32) -> Self {
+        self.max_attempts = max.max(1);
+        self
+    }
 }
 
-async fn sign_in(ctx: FormSubmitCtx, redirect_to: String) -> Result<Effects, AdminError> {
+async fn sign_in(
+    ctx: FormSubmitCtx,
+    redirect_to: String,
+    max_attempts: u32,
+) -> Result<Effects, AdminError> {
     let auth = current_auth().ok_or_else(|| {
         AdminError::internal_message(
             "LoginPage needs an auth guard: register one with TabletopServiceProvider::auth::<User>()",
@@ -141,16 +207,30 @@ async fn sign_in(ctx: FormSubmitCtx, redirect_to: String) -> Result<Effects, Adm
         .get("remember")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    match auth
-        .attempt(field("email"), field("password"), remember)
-        .await?
-    {
-        Some(_) => Ok(Effects::new().redirect(redirect_to)),
-        None => Err(AdminError::Validation(ValidationErrors::from([(
-            "email".to_string(),
-            vec![FAILED_LOGIN.to_string()],
-        )]))),
+    let email = field("email");
+    let key = format!(
+        "tbtop-login|{}|{}",
+        email.trim().to_lowercase(),
+        client_ip()?
+    );
+    let limit = rate_limit::Limit::per_minute(max_attempts);
+    // Every attempt takes its slot before the password is checked (a success gives the count
+    // back below), so parallel submissions cannot all slip past one check.
+    if let Err(error) = rate_limit::attempt(&key, limit).await? {
+        return Err(throttled(&error));
     }
+    let Some(user) = auth.attempt(email, field("password"), remember).await? else {
+        return Err(email_error(FAILED_LOGIN.to_string()));
+    };
+    // A user the panel's gate refuses is signed straight out and told the credentials don't
+    // match (the attempt stays counted), so the sign-in page reveals nothing about who may use
+    // the panel.
+    if !gate_allows(&user).await? {
+        auth.logout().await?;
+        return Err(email_error(FAILED_LOGIN.to_string()));
+    }
+    rate_limit::clear(&key).await?;
+    Ok(Effects::new().redirect(redirect_to))
 }
 
 #[async_trait]
@@ -164,7 +244,7 @@ impl Page for LoginPage {
     }
 
     fn layout(&self) -> &str {
-        "auth"
+        "center"
     }
 
     fn in_nav(&self) -> bool {
@@ -186,6 +266,7 @@ impl Page for LoginPage {
             actions.push(s.action("forgot").label("Forgot password?").url(url).link());
         }
         let redirect_to = self.redirect_to.clone();
+        let max_attempts = self.max_attempts;
         let form = s
             .form(
                 "login",
@@ -201,13 +282,13 @@ impl Page for LoginPage {
             )
             .unsaved_guard(false)
             .record(json!({ "email": "", "password": "", "remember": false }))
-            .on_submit(move |ctx: FormSubmitCtx| sign_in(ctx, redirect_to.clone()));
+            .on_submit(move |ctx: FormSubmitCtx| sign_in(ctx, redirect_to.clone(), max_attempts));
 
         Ok(s.stack((s.heading("Sign in"), form)))
     }
 }
 
-/// Password-reset request page (`/admin/forgot-password`, `layout: "auth"`).
+/// Password-reset request page (`/admin/forgot-password`, `layout: "center"`).
 pub struct ForgotPasswordPage {
     path: String,
     login_url: Option<String>,
@@ -243,7 +324,7 @@ impl Page for ForgotPasswordPage {
     }
 
     fn layout(&self) -> &str {
-        "auth"
+        "center"
     }
 
     fn in_nav(&self) -> bool {
@@ -284,7 +365,7 @@ impl Page for ForgotPasswordPage {
     }
 }
 
-/// Password-reset confirmation page (`/admin/reset-password/{token}`, `layout: "auth"`).
+/// Password-reset confirmation page (`/admin/reset-password/{token}`, `layout: "center"`).
 pub struct ResetPasswordPage {
     path: String,
     on_submit: AuthSubmitHandler,
@@ -313,7 +394,7 @@ impl Page for ResetPasswordPage {
     }
 
     fn layout(&self) -> &str {
-        "auth"
+        "center"
     }
 
     fn in_nav(&self) -> bool {
@@ -362,7 +443,7 @@ impl Page for ResetPasswordPage {
     }
 }
 
-/// Email verification prompt page (`/admin/verify-email`, `layout: "auth"`).
+/// Email verification prompt page (`/admin/verify-email`, `layout: "center"`).
 pub struct EmailVerificationPage {
     path: String,
     on_resend: AuthSubmitHandler,
@@ -391,7 +472,7 @@ impl Page for EmailVerificationPage {
     }
 
     fn layout(&self) -> &str {
-        "auth"
+        "center"
     }
 
     fn in_nav(&self) -> bool {
@@ -421,7 +502,7 @@ impl Page for EmailVerificationPage {
     }
 }
 
-/// Two-factor TOTP / recovery-code challenge page (`/admin/two-factor-challenge`, `layout: "auth"`).
+/// Two-factor TOTP / recovery-code challenge page (`/admin/two-factor-challenge`, `layout: "center"`).
 pub struct TwoFactorChallengePage {
     path: String,
     on_verify: AuthSubmitHandler,
@@ -450,7 +531,7 @@ impl Page for TwoFactorChallengePage {
     }
 
     fn layout(&self) -> &str {
-        "auth"
+        "center"
     }
 
     fn in_nav(&self) -> bool {
@@ -565,8 +646,8 @@ impl Page for ProfilePage {
             .record(record)
             .on_submit(move |ctx: FormSubmitCtx| profile_handler(ctx));
 
+        // The shell already shows the page title: no heading of its own (as in PHP).
         let mut children: Vec<Node> = vec![
-            s.heading("Profile").into_node(),
             s.section()
                 .title("Account")
                 .schema(profile_form)

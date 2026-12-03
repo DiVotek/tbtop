@@ -68,8 +68,11 @@ fn all_26_field_kinds_validate_against_structure_schema() {
         s.colorpicker("f_colorpicker"),
         s.keyvalue("f_keyvalue"),
         s.slug("f_slug").from_field("f_text"),
-        s.upload("f_upload").disk("public").directory("uploads"),
-        s.media("f_media"),
+        s.upload("f_upload")
+            .disk("public")
+            .directory("uploads")
+            .accept("image/*,.pdf"),
+        s.media("f_media").accept(["image/*", "application/pdf"]),
         s.relation("f_relation").label_key("name"),
         s.repeater("f_repeater").fields([s.text("item").required()]),
         s.richtext("f_richtext"),
@@ -658,11 +661,11 @@ async fn extended_contracts_table_chrome_multipanel_xlsx_media_and_auth() {
 
     let app = support::app([admin]);
 
-    // Guest can reach public LoginPage even with require_auth enabled; layout == "auth"
+    // Guest can reach public LoginPage even with require_auth enabled; layout == "center", as in PHP
     let login_res = app.get("/admin/login").inertia().await;
     login_res.assert_ok();
     let login_json = login_res.json();
-    assert_eq!(login_json["props"]["layout"], "auth");
+    assert_eq!(login_json["props"]["layout"], "center");
     assert!(schema.validate(&login_json["props"]["structure"]).is_ok());
     assert_typed(&login_json["props"]["structure"]);
     let chrome: tbtop_admin::wire::Chrome =
@@ -1207,6 +1210,41 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
     app.post("/admin/api/media/import-url")
         .acting_as(&viewer)
         .json(json!({ "url": "file:///etc/passwd" }))
+        .await
+        .assert_status(422);
+    // Active markup is refused whatever the header, name or accept list says (MimePolicy).
+    for (bytes, name, mime) in [
+        (
+            &b"<html><script>alert(1)</script>"[..],
+            "x.html",
+            "text/html",
+        ),
+        (b"<svg onload=alert(1)/>", "x.svg", "image/svg+xml"),
+        (b"<?xml version=\"1.0\"?><x/>", "x.png", "image/png"),
+        (b"\x89PNG", "x.xhtml", "image/png"),
+    ] {
+        app.post("/admin/api/media/upload")
+            .acting_as(&viewer)
+            .header("accept", "application/json")
+            .attach(
+                "file",
+                Attachment::from_data(bytes.to_vec(), name).mime(mime),
+            )
+            .await
+            .assert_status(422);
+    }
+    app.post(format!("/admin/api/media/{mid}/replace"))
+        .acting_as(&viewer)
+        .header("accept", "application/json")
+        .attach(
+            "file",
+            Attachment::from_data(b"<html>".to_vec(), "x.html").mime("text/html"),
+        )
+        .await
+        .assert_status(422);
+    app.post("/admin/api/media/import-url")
+        .acting_as(&viewer)
+        .json(json!({ "url": "https://example.com/page.html" }))
         .await
         .assert_status(422);
     // 9. P1 #7: Date/after/before, unique/exists, multi-level wildcard, trimStrings
