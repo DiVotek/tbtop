@@ -126,7 +126,7 @@ func parseMoment(ctx *Ctx, value any) (time.Time, bool) {
 		text := strings.TrimSpace(v)
 		for _, layout := range dateTimeLayouts {
 			if t, err := time.Parse(layout, text); err == nil {
-				return t, true
+				return t.In(loc), true
 			}
 		}
 		for _, layout := range naiveLayouts {
