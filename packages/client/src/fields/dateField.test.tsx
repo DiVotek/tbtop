@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { I18nProvider } from "../i18n/i18n";
 import { renderNode } from "../render/structureRenderer";
 import { s } from "../structure/structure";
 import { wrapForStructure as wrap } from "../structure/testFixtures";
@@ -86,20 +87,21 @@ describe("Datetime field", () => {
 });
 
 describe("DatetimeCell", () => {
-	test("DatetimeCell renders the locale string inside <time dateTime=ISO>", () => {
-		const { container } = render(<DateTimeCell value={ISO} />);
+	test("DatetimeCell renders date and time in the admin locale inside <time dateTime=ISO>", async () => {
+		const { container } = render(
+			<I18nProvider locale="uk" languages={{ uk: async () => ({}) }}>
+				<DateTimeCell value={ISO} />
+			</I18nProvider>,
+		);
+		const local = new Date(ISO);
+		const hhmm = `${String(local.getHours()).padStart(2, "0")}:${String(local.getMinutes()).padStart(2, "0")}`;
+		await waitFor(() =>
+			expect(container.querySelector("time")?.textContent).toContain(".05.2026"),
+		);
 		const time = container.querySelector("time");
-		expect(time).not.toBeNull();
 		expect(time?.getAttribute("dateTime")).toBe(ISO);
-		expect(time?.textContent).toBe(new Date(ISO).toLocaleString());
-	});
-
-	test("DatetimeCell shows both date and time components (locale string)", () => {
-		const { container } = render(<DateTimeCell value={ISO} />);
-		const expected = new Date(ISO).toLocaleString();
-		expect(container.textContent).toBe(expected);
-		const dateOnly = new Date(ISO).toLocaleDateString();
-		expect(expected).not.toBe(dateOnly);
+		expect(time?.textContent).toContain("2026");
+		expect(time?.textContent).toContain(hhmm);
 	});
 
 	test("DatetimeCell renders nothing for null", () => {
@@ -126,6 +128,17 @@ describe("DateCell", () => {
 		const { container } = render(<DateCell value="2026-03-05" />);
 		const time = container.querySelector("time");
 		expect(time?.getAttribute("dateTime")).toBe("2026-03-05");
-		expect(time?.textContent).toBe(new Date(2026, 2, 5).toLocaleDateString());
+		expect(time?.textContent).toBe("3/5/2026");
+	});
+
+	test("the day is written in the admin locale, not the browser's", async () => {
+		const { container } = render(
+			<I18nProvider locale="uk" languages={{ uk: async () => ({}) }}>
+				<DateCell value="2026-03-05" />
+			</I18nProvider>,
+		);
+		await waitFor(() =>
+			expect(container.querySelector("time")?.textContent).toBe("05.03.2026"),
+		);
 	});
 });
