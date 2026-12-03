@@ -114,6 +114,9 @@ func phpLayout(format string) (string, error) {
 		ch := runes[i]
 		if ch == '\\' && i+1 < len(runes) {
 			i++
+			if isASCIILetter(runes[i]) {
+				return "", fmt.Errorf("the escaped letter %q is not supported", runes[i])
+			}
 			out.WriteRune(runes[i])
 			continue
 		}
@@ -121,7 +124,7 @@ func phpLayout(format string) (string, error) {
 			out.WriteString(layout)
 			continue
 		}
-		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') {
+		if isASCIILetter(ch) {
 			return "", fmt.Errorf("the format character %q is not supported", ch)
 		}
 		out.WriteRune(ch)
@@ -149,3 +152,5 @@ func passesDateFormat(ctx *Ctx, in ruleInput) (bool, error) {
 
 	return false, nil
 }
+
+func isASCIILetter(ch rune) bool { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') }

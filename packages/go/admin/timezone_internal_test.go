@@ -38,3 +38,15 @@ func TestADatetimeReadsAsOneInstantInTheTableAndTheForm(t *testing.T) {
 		t.Errorf("saved = %v", got)
 	}
 }
+
+// An editable cell's date rule may name another column: render can't see the
+// row, so it checks the rule's name only.
+func TestAnEditableCellsDateRuleMayNameAnotherColumn(t *testing.T) {
+	ctx := &Ctx{panel: &Panel{}}
+	if err := checkColumnRules(ctx, "ends_at", []string{"nullable", "after:starts_at"}); err != nil {
+		t.Errorf("after another column: %v", err)
+	}
+	if err := checkColumnRules(ctx, "ends_at", []string{"shout"}); err == nil {
+		t.Error("an unknown rule passed")
+	}
+}

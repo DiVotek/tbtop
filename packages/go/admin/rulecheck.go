@@ -6,6 +6,20 @@ import (
 	"strings"
 )
 
+// checkColumnRules is checkRules for an inline-editable cell: a date rule's
+// field parameter reads the row, which render can't see, so only its name is checked.
+func checkColumnRules(ctx *Ctx, name string, rules []string) error {
+	known := map[string][]string{name: rules}
+	for _, rule := range rules {
+		rname, raw, has := strings.Cut(rule, ":")
+		if dateRules[rname] != nil && has {
+			known[raw] = nil
+		}
+	}
+
+	return checkRules(ctx, known)
+}
+
 // checkRules fails a form's render on a rule its submit could not run: an
 // unknown rule name, a bad pattern, or a date rule whose parameter is neither
 // a date nor a key of the form. Laravel only finds these on submit.

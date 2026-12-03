@@ -771,7 +771,7 @@ func (c *Column) editableWire(ctx *Ctx) (map[string]any, error) {
 	if c.related != nil {
 		return nil, fmt.Errorf("column %q: a Related column is read-only", c.name)
 	}
-	if err := checkRules(ctx, map[string][]string{c.name: c.editRules}); err != nil {
+	if err := checkColumnRules(ctx, c.name, c.editRules); err != nil {
 		return nil, err
 	}
 	editable := map[string]any{"as": c.editAs}

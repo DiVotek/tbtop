@@ -62,7 +62,7 @@ func TestDateRulesReadTodayInTheAppTimezone(t *testing.T) {
 
 // A rule the validator can't run fails the page when it renders, not on submit.
 func TestARuleTheValidatorCannotRunFailsThePageRender(t *testing.T) {
-	for _, rule := range []string{"date_format:Y-m-d|starts_with:x|shout", "date_format:Q", "after:next monday", "regex:/[a-z/"} {
+	for _, rule := range []string{"date_format:Y-m-d|starts_with:x|shout", "date_format:Q", `date_format:Y\TH`, "after:next monday", "regex:/[a-z/"} {
 		panel := datesPanel(func(s *admin.S) []admin.Node {
 			return []admin.Node{s.Text("title").Rules(rule)}
 		})
