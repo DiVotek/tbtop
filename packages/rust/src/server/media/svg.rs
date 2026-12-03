@@ -155,10 +155,56 @@ fn squashed(value: &str) -> String {
         .collect()
 }
 
+/// CSS as a browser tokenizes it for these checks: comments dropped and backslash escapes
+/// decoded (`u\\72l(` is `url(`, `@\\69mport` is `@import`).
+fn css_unescaped(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut chars = value.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut prev = '\0';
+                for c in chars.by_ref() {
+                    if prev == '*' && c == '/' {
+                        break;
+                    }
+                    prev = c;
+                }
+            }
+            '\\' => {
+                let mut hex = String::new();
+                while hex.len() < 6 && chars.peek().is_some_and(char::is_ascii_hexdigit) {
+                    hex.extend(chars.next());
+                }
+                if hex.is_empty() {
+                    // `\` + newline is a line continuation; any other character stands for itself.
+                    match chars.next() {
+                        Some('\n' | '\r' | '\x0c') | None => {}
+                        Some(other) => out.push(other),
+                    }
+                    continue;
+                }
+                if chars.peek().is_some_and(|c| c.is_ascii_whitespace()) {
+                    chars.next();
+                }
+                let code = u32::from_str_radix(&hex, 16).unwrap_or(0xFFFD);
+                out.push(
+                    char::from_u32(code)
+                        .filter(|c| *c != '\0')
+                        .unwrap_or('\u{FFFD}'),
+                );
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 /// CSS a browser could load or run code from: imports, legacy script hooks, or a `url()`
 /// that is not a same-document `#fragment`.
 fn unsafe_css(value: &str) -> bool {
-    let css = squashed(value);
+    let css = squashed(&css_unescaped(value));
     if ["@import", "expression(", "behavior:", "-moz-binding"]
         .iter()
         .any(|bad| css.contains(bad))
@@ -341,6 +387,23 @@ mod tests {
         )
         .expect("cleaned");
         assert_eq!(out, r#"<svg><a><rect width="1"/></a></svg>"#);
+    }
+
+    #[test]
+    fn escaped_or_commented_css_is_still_caught() {
+        for css in [
+            r"fill:u\72l(http://evil/x.png)",
+            r"fill:\75 \72 \6c (http://evil/x.png)",
+            r"fill:u\rl(http://evil/x.png)",
+            "@\\69mport 'x.css'",
+            "@im\\\nport 'x.css'",
+            "fill:ur/**/l(http://evil/x.png)",
+            r"width:e\78pression(alert(1))",
+        ] {
+            assert!(unsafe_css(css), "{css}");
+        }
+        assert!(!unsafe_css(r"fill:u\72l(#grad)"));
+        assert!(!unsafe_css(r"content:'\2014'"));
     }
 
     #[test]
