@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"path"
 	"time"
 
@@ -185,23 +186,24 @@ func (p *Panel) replaceMedia(ctx context.Context, row mediaRow, file incoming) (
 	return findMedia(ctx, row.ID)
 }
 
-// deleteMedia removes the row and its files together: a file that cannot be
-// deleted rolls the row back, so no row points at nothing and no file is orphaned.
+// deleteMedia deletes the row first, then its files. A database rollback cannot
+// bring back a deleted file, so the files go only once no row points at them; a
+// file that will not delete is logged and left as a harmless stray.
 func deleteMedia(ctx context.Context, row mediaRow) error {
-	return db.Transaction(ctx, func(ctx context.Context) error {
-		if _, err := mediaQuery().WhereEq("id", row.ID).Delete(ctx); err != nil {
-			return err
-		}
-		d, err := disk(row.Disk)
-		if err != nil {
-			return err
-		}
-		for _, file := range row.files() {
-			if err := d.Delete(ctx, file); err != nil {
-				return err
-			}
-		}
+	if _, err := mediaQuery().WhereEq("id", row.ID).Delete(ctx); err != nil {
+		return err
+	}
+	d, err := disk(row.Disk)
+	if err != nil {
+		slog.WarnContext(ctx, "admin: media files left on an unknown disk", "id", row.ID, "disk", row.Disk, "error", err)
 
 		return nil
-	})
+	}
+	for _, file := range row.files() {
+		if err := d.Delete(ctx, file); err != nil {
+			slog.WarnContext(ctx, "admin: media file not deleted", "id", row.ID, "path", file, "error", err)
+		}
+	}
+
+	return nil
 }

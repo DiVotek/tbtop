@@ -219,6 +219,7 @@ func TestMediaPatchUpdatesDetailsWithPHPsRules(t *testing.T) {
 		AssertOK().AssertJSONMatches(func(j *webtest.JSON) {
 		j.Equals("name", "b.txt").Equals("alt", "Alt").Equals("description", "Desc").Equals("tags", []any{"x", "y"}).Equals("folderId", docs).Etc()
 	})
+	client.PatchJSON(at, map[string]any{"folderId": fmt.Sprint(docs)}).AssertOK().AssertJSONPath("folderId", docs)
 	client.PatchJSON(at, map[string]any{"folderId": nil, "tags": nil}).AssertOK().
 		AssertJSONPath("folderId", nil).AssertJSONPath("tags", []any{}).AssertJSONPath("name", "b.txt")
 	many := make([]string, 31)
