@@ -357,6 +357,12 @@ export class TableBuilder<Q = unknown> {
 			.filter(includes)
 			.map((c) => c.toJSON());
 		opts.pagination = this.paginationSpec();
+		// The client shows the search input from this list only, so a column's
+		// searchable() joins it: the input appears for whatever the server searches.
+		const searchable = this.searchableFields();
+		if (searchable.length > 0) {
+			opts.searchable = searchable;
+		}
 		return new Node("table", { ...opts, name: this.name, columns }, this.name).when(
 			this.isIncluded(),
 		);
