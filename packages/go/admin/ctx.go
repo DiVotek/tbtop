@@ -27,6 +27,9 @@ type Ctx struct {
 	Locale string
 	// Messages override translated server strings by key ("action.save").
 	Messages map[string]string
+	// Strings is the host dictionary of this request's locale (Panel.Strings):
+	// Text translates a string equal to one of its keys.
+	Strings map[string]string
 	// ValidationMessages override validation messages by rule ("required", "max.string").
 	ValidationMessages map[string]string
 	// panel is the panel serving the request; nil outside one.
@@ -95,6 +98,19 @@ func loadCatalogs() {
 			catalogs[locale] = strings
 		}
 	}
+}
+
+// Text is text translated when it equals a key of the host dictionary
+// (Strings), else text as written.
+func (c *Ctx) Text(text string) string {
+	if c == nil {
+		return text
+	}
+	if translated, ok := c.Strings[text]; ok {
+		return translated
+	}
+
+	return text
 }
 
 // Trans translates a server string by key in the request's locale, with

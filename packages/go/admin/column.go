@@ -680,7 +680,7 @@ func (c *Column) DescriptionClosure() RowFunc { return c.descriptionFn }
 // Wire is the sparse wire shape: only what was set.
 func (c *Column) Wire(ctx *Ctx) (any, error) {
 	out := map[string]any{"name": c.name}
-	setIf(out, "label", c.label)
+	setIf(out, "label", ctx.Text(c.label))
 	setIf(out, "kind", c.kind)
 	if c.sortable != nil {
 		out["sortable"] = *c.sortable
@@ -714,8 +714,8 @@ func (c *Column) Wire(ctx *Ctx) (any, error) {
 	if c.lineClamp > 0 {
 		out["lineClamp"] = c.lineClamp
 	}
-	setIf(out, "tooltip", c.tooltip)
-	setIf(out, "description", c.description)
+	setIf(out, "tooltip", ctx.Text(c.tooltip))
+	setIf(out, "description", ctx.Text(c.description))
 	for key, on := range map[string]bool{"emphasized": c.emphasized, "muted": c.muted, "uppercase": c.uppercase, "translatable": c.translatable} {
 		if on {
 			out[key] = true

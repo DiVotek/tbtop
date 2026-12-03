@@ -432,7 +432,7 @@ func (t *Tabs) tabWire(ctx *Ctx, tab *TabSpec) map[string]any {
 	if label == "" {
 		panic("admin: a tab needs a label or a name")
 	}
-	out := map[string]any{"label": label}
+	out := map[string]any{"label": ctx.Text(label)}
 	if tab.name != "" {
 		out["name"] = tab.name
 	}

@@ -48,7 +48,7 @@ func (c *endpointCtx) describeTable(table *TableBuilder) (map[string]any, error)
 		options := bag(bag(jsonValue(wired))["options"])
 		entry := map[string]any{"name": field.FieldName(), "kind": field.FieldKind(), "value": filterValueShape(field)}
 		if label := field.core().LabelText(); label != "" {
-			entry["label"] = label
+			entry["label"] = ctx.Text(label)
 		}
 		if choices := optionsOf(field, options); choices != nil {
 			entry["options"] = choices
@@ -59,7 +59,7 @@ func (c *endpointCtx) describeTable(table *TableBuilder) (map[string]any, error)
 	for _, col := range table.VisibleColumns(ctx) {
 		entry := map[string]any{"name": col.Name()}
 		if col.LabelText() != "" {
-			entry["label"] = col.LabelText()
+			entry["label"] = ctx.Text(col.LabelText())
 		}
 		columns = append(columns, entry)
 	}

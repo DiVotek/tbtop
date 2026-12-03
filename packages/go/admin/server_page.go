@@ -27,6 +27,7 @@ func (p *Panel) buildCtx(r *web.Request, locales func(*web.Request) ([]string, s
 	ctx.Locale = p.currentLocale(r, ctx.User)
 	ctx.Messages = p.Messages[ctx.Locale]
 	ctx.ValidationMessages = p.ValidationMessages[ctx.Locale]
+	ctx.Strings = p.StringsFor(ctx.Locale)
 	contentLocales, def, err := locales(r)
 	if err != nil {
 		return nil, err
@@ -87,6 +88,20 @@ func (p *Panel) staticContentLocales(*web.Request) ([]string, string, error) {
 	}
 
 	return p.ContentLocales, def, nil
+}
+
+// StringsFor is the host dictionary of locale (Panel.Strings), else the one of
+// the panel's default Locale; nil when neither has one.
+func (p *Panel) StringsFor(locale string) map[string]string {
+	if strings, ok := p.Strings[locale]; ok {
+		return strings
+	}
+
+	if p.Locale != "" {
+		return p.Strings[p.Locale]
+	}
+
+	return p.Strings[p.uiLocales()[0]]
 }
 
 func (p *Panel) uiLocales() []string {
@@ -443,7 +458,7 @@ func (p *Panel) pageItem(ctx *Ctx, page *Page) (navItem, error) {
 	nav := page.Nav
 	label := labelText(ctx, nav.Label, nav.LabelFn)
 	if label == "" {
-		label = page.Title
+		label = ctx.Text(page.Title)
 	}
 	item := navItem{"label": label, "href": p.pageURL(page.Path), "order": nav.Order}
 	if nav.Icon != "" {
@@ -552,7 +567,9 @@ func (p *Panel) wireGroup(ctx *Ctx, key string, items []navItem) map[string]any 
 	}
 	declared := [][2]string{}
 	if def != nil {
-		declared = def.Sections
+		for _, d := range def.Sections {
+			declared = append(declared, [2]string{d[0], ctx.Text(d[1])})
+		}
 		if def.Icon != "" {
 			out["icon"] = iconWire(def.Icon, nil)
 		}
@@ -562,7 +579,7 @@ func (p *Panel) wireGroup(ctx *Ctx, key string, items []navItem) map[string]any 
 		if def.Collapsed {
 			out["collapsed"] = true
 		}
-		setIf(out, "description", def.Description)
+		setIf(out, "description", ctx.Text(def.Description))
 	}
 	arranged, sections := arrangeSections(items, declared)
 	out["items"] = arranged

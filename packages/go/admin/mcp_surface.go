@@ -350,7 +350,7 @@ func isRequiredKey(name string, rules map[string][]string) bool {
 func (c *endpointCtx) describeField(field Field, name string, options map[string]any, rules map[string][]string, nested bool) map[string]any {
 	out := map[string]any{"name": name, "kind": field.FieldKind()}
 	if label := field.core().LabelText(); label != "" {
-		out["label"] = label
+		out["label"] = c.ctx().Text(label)
 	}
 	if help, ok := options["helperText"].(string); ok && help != "" {
 		out["help"] = help
@@ -416,7 +416,7 @@ func (c *endpointCtx) describeEmbeds(field *RichtextField) []any {
 		if err != nil {
 			continue
 		}
-		entry := map[string]any{"kind": embed.Kind(), "label": embed.LabelText(), "fields": described}
+		entry := map[string]any{"kind": embed.Kind(), "label": c.ctx().Text(embed.LabelText()), "fields": described}
 		for _, ex := range excluded {
 			// fetchInto walks only the form's own fields: a file in an embed stays excluded.
 			if ex["kind"] == "upload" {
