@@ -14,7 +14,8 @@ import (
 // locale, so requests in two languages hit the same panel side by side.
 func stringsPanel() *admin.Panel {
 	return &admin.Panel{
-		Prefix: "/admin", Locales: []string{"en", "uk"}, Locale: "en",
+		Prefix: "/admin", Locales: []string{"uk", "en"}, Locale: "en",
+		NavigationGroups: []admin.NavGroup{{Key: "content", Label: "post.group", Description: "post.group_help", Sections: [][2]string{{"posts", "post.section"}}}},
 		User: func(r *web.Request) any {
 			for _, part := range strings.Split(r.URL.Path, "/") {
 				if part == "uk" || part == "en" || part == "de" {
@@ -28,18 +29,25 @@ func stringsPanel() *admin.Panel {
 		OnLocaleChange: func(*web.Request, any, string) error { return nil },
 		Abilities:      admin.Abilities{},
 		Strings: map[string]map[string]string{
-			"en": {"post.title": "Title", "post.help": "Shown in the menu", "post.main": "Main", "post.draft": "Draft", "post.status": "Status", "post.page": "Post"},
-			"uk": {"post.title": "Заголовок", "post.help": "Видно в меню", "post.main": "Основне", "post.draft": "Чернетка", "post.status": "Статус", "post.page": "Допис"},
+			"en": {"post.title": "Title", "post.help": "Shown in the menu", "post.main": "Main", "post.draft": "Draft", "post.status": "Status", "post.page": "Post", "post.group": "Content", "post.group_help": "What visitors read", "post.section": "Posts", "post.tab": "Writing", "post.publish": "Publish", "post.confirm": "Publish now?", "post.placeholder": "Say it short"},
+			"uk": {"post.title": "Заголовок", "post.help": "Видно в меню", "post.main": "Основне", "post.draft": "Чернетка", "post.status": "Статус", "post.page": "Допис", "post.group": "Вміст", "post.group_help": "Що читають відвідувачі", "post.section": "Дописи", "post.tab": "Текст", "post.publish": "Опублікувати", "post.confirm": "Опублікувати зараз?", "post.placeholder": "Коротко"},
 		},
 		Pages: []*admin.Page{{
+			// a page in the sidebar, under a group with a section
+			Path: "posts", Title: "post.page", Nav: &admin.NavEntry{Group: "content", Section: "posts"},
+			View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) { return s.Stack(), nil },
+		}, {
 			Path: "labels/{lang}", Title: "post.page",
 			View: func(s *admin.S, _ *admin.PageCtx) (admin.Node, error) {
 				form := s.Form("post",
 					s.Section(
 						s.Text("title").Label("post.title").HelperText("post.help").Required(),
 						s.Select("status").Label("post.status").Options(admin.Opt("draft", "post.draft"), admin.Opt("live", "Live")),
-						s.Text("note").Label("A plain label"),
+						s.Text("note").Label("A plain label").Placeholder("post.placeholder"),
 					).Title("post.main"),
+					s.Tabs(s.Tab("post.tab").Children(s.ActionsRow(
+						s.Action("publish").Label("post.publish").Confirm("post.confirm").Handle(func(*admin.ActionCtx) (admin.Outcome, error) { return nil, nil }),
+					))),
 				).Record(map[string]any{"title": "post.title", "note": "post.help"}).OnSubmit(func(*admin.ActionCtx, map[string]any) (admin.Outcome, error) { return nil, nil })
 
 				return form, nil
@@ -75,11 +83,15 @@ func options(n map[string]any) map[string]any { o, _ := n["options"].(map[string
 
 func TestHostStringsShowInTheRequestsLanguage(t *testing.T) {
 	client := install(t, stringsPanel())
-	for _, tc := range []struct{ lang, page, title, help, main, draft string }{
-		{"uk", "Допис", "Заголовок", "Видно в меню", "Основне", "Чернетка"},
-		{"en", "Post", "Title", "Shown in the menu", "Main", "Draft"},
-		// a UI locale without a dictionary falls back to Panel.Locale's
-		{"de", "Post", "Title", "Shown in the menu", "Main", "Draft"},
+	for _, tc := range []struct {
+		lang, page, title, help, main, draft string
+		rest                                 []string
+	}{
+		{"uk", "Допис", "Заголовок", "Видно в меню", "Основне", "Чернетка", []string{"Коротко", "Текст", "Опублікувати", "Опублікувати зараз?", "Вміст", "Що читають відвідувачі", "Дописи"}},
+		{"en", "Post", "Title", "Shown in the menu", "Main", "Draft", []string{"Say it short", "Writing", "Publish", "Publish now?", "Content", "What visitors read", "Posts"}},
+		// a UI locale without a dictionary falls back to Panel.Locale's (en),
+		// not to the first UI locale (uk)
+		{"de", "Post", "Title", "Shown in the menu", "Main", "Draft", []string{"Say it short", "Writing", "Publish now?", "Content", "Posts"}},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			t.Parallel()
@@ -102,6 +114,18 @@ func TestHostStringsShowInTheRequestsLanguage(t *testing.T) {
 				}
 				if got := options(node(tree, "text", "note"))["label"]; got != "A plain label" {
 					t.Fatalf("%s: a plain label changed to %v", tc.lang, got)
+				}
+				// every other host text: placeholder, tab, action and its confirm, nav
+				body := page.Response().Body
+				for _, key := range []string{"post.placeholder", "post.tab", "post.publish", "post.confirm", "post.group", "post.group_help", "post.section", "post.page"} {
+					if strings.Contains(body, `"`+key+`"`) {
+						t.Fatalf("%s: %s is shown as a key", tc.lang, key)
+					}
+				}
+				for _, text := range tc.rest {
+					if !strings.Contains(body, `"`+text+`"`) {
+						t.Fatalf("%s: %q is missing", tc.lang, text)
+					}
 				}
 				page.AssertFieldValue("title", "post.title").AssertFieldValue("note", "post.help")
 			}
