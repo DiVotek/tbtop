@@ -176,11 +176,10 @@ final class FormBuilder implements JsonSerializable
      */
     public function findDaterangeField(string $name): ?Daterange
     {
-        $found = self::searchField(
+        $found = self::searchNamed(
             $this->children,
-            static fn (Field $f): bool => $f instanceof Daterange
-                && $f->name === $name
-                && $f->disabledRangesClosure() !== null,
+            $name,
+            static fn (Field $f): bool => $f instanceof Daterange && $f->disabledRangesClosure() !== null,
         );
 
         return $found instanceof Daterange ? $found : null;
@@ -229,10 +228,7 @@ final class FormBuilder implements JsonSerializable
      */
     public function findUploadField(string $name): ?Upload
     {
-        $found = self::searchField(
-            $this->children,
-            static fn (Field $f): bool => $f instanceof Upload && $f->name === $name,
-        );
+        $found = self::searchNamed($this->children, $name, static fn (Field $f): bool => $f instanceof Upload);
 
         return $found instanceof Upload ? $found : null;
     }
@@ -257,11 +253,10 @@ final class FormBuilder implements JsonSerializable
     /** @param  list<mixed>  $children */
     private static function searchCreatable(array $children, string $name): ?Select
     {
-        $found = self::searchField(
+        $found = self::searchNamed(
             $children,
-            static fn (Field $f): bool => $f instanceof Select
-                && $f->name === $name
-                && $f->creatableClosure() !== null,
+            $name,
+            static fn (Field $f): bool => $f instanceof Select && $f->creatableClosure() !== null,
         );
 
         return $found instanceof Select ? $found : null;
@@ -270,11 +265,10 @@ final class FormBuilder implements JsonSerializable
     /** @param  list<mixed>  $children */
     private static function searchQueryableSelect(array $children, string $name): ?Select
     {
-        $found = self::searchField(
+        $found = self::searchNamed(
             $children,
-            static fn (Field $f): bool => $f instanceof Select
-                && $f->name === $name
-                && $f->queryClosure() !== null,
+            $name,
+            static fn (Field $f): bool => $f instanceof Select && $f->queryClosure() !== null,
         );
 
         return $found instanceof Select ? $found : null;
@@ -283,14 +277,37 @@ final class FormBuilder implements JsonSerializable
     /** @param  list<mixed>  $children */
     private static function searchRelation(array $children, string $name): ?Relation
     {
-        $found = self::searchField(
+        $found = self::searchNamed(
             $children,
-            static fn (Field $f): bool => $f instanceof Relation
-                && $f->name === $name
-                && $f->queryClosure() !== null,
+            $name,
+            static fn (Field $f): bool => $f instanceof Relation && $f->queryClosure() !== null,
         );
 
         return $found instanceof Relation ? $found : null;
+    }
+
+    /**
+     * The field a field endpoint names: a dotted path from a top-level field
+     * (`rows.product`, a repeater row's field, row index left out), or a bare
+     * name, the first field so named. A dotted name that is no path is looked
+     * up whole.
+     *
+     * @param  list<mixed>  $children
+     * @param  callable(Field): bool  $matches
+     */
+    private static function searchNamed(array $children, string $name, callable $matches): ?Field
+    {
+        if (str_contains($name, '.')) {
+            $path = explode('.', $name);
+            foreach ($children as $child) {
+                $found = StructureWalk::findPath($child, $path, $matches);
+                if ($found !== null) {
+                    return $found;
+                }
+            }
+        }
+
+        return self::searchField($children, static fn (Field $f): bool => $f->name === $name && $matches($f));
     }
 
     /**

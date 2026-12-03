@@ -3,6 +3,7 @@ package admin
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // Registry kinds: a name is unique per kind on one page.
@@ -157,29 +158,56 @@ func findField[T Field](s *S, matches func(T) bool) (T, bool) {
 	return zero, false
 }
 
+// findNamed is the field a field endpoint names: a dotted path from a
+// top-level field (rows.product, a repeater row's field, row index left
+// out), or a bare name, the first field so named. A name with a dot that is
+// no path is looked up whole.
+func findNamed[T Field](s *S, name string, matches func(T) bool) (T, bool) {
+	match := func(v any) bool {
+		f, ok := v.(T)
+
+		return ok && matches(f)
+	}
+	if strings.Contains(name, ".") {
+		path := strings.Split(name, ".")
+		for _, form := range s.order {
+			if !form.included(nil) {
+				continue
+			}
+			for _, root := range form.children {
+				if found := findPath(root, path, match); found != nil {
+					return found.(T), true
+				}
+			}
+		}
+	}
+
+	return findField(s, func(f T) bool { return f.FieldName() == name && matches(f) })
+}
+
 // findQueryableSelect is a select named name with a Query closure.
 func (s *S) findQueryableSelect(name string) (*SelectField, bool) {
-	return findField(s, func(f *SelectField) bool { return f.name == name && f.searchFn != nil })
+	return findNamed(s, name, func(f *SelectField) bool { return f.searchFn != nil })
 }
 
 // findCreatableSelect is a select named name with a Creatable closure.
 func (s *S) findCreatableSelect(name string) (*SelectField, bool) {
-	return findField(s, func(f *SelectField) bool { return f.name == name && f.createFn != nil })
+	return findNamed(s, name, func(f *SelectField) bool { return f.createFn != nil })
 }
 
 // findDaterange is a daterange named name with a DisabledRanges closure.
 func (s *S) findDaterange(name string) (*DaterangeField, bool) {
-	return findField(s, func(f *DaterangeField) bool { return f.name == name && f.rangesFn != nil })
+	return findNamed(s, name, func(f *DaterangeField) bool { return f.rangesFn != nil })
 }
 
 // findRelation is a relation named name with a Query closure.
 func (s *S) findRelation(name string) (*RelationField, bool) {
-	return findField(s, func(f *RelationField) bool { return f.name == name && f.queryFn != nil })
+	return findNamed(s, name, func(f *RelationField) bool { return f.queryFn != nil })
 }
 
 // findUpload is an upload field named name.
 func (s *S) findUpload(name string) (*UploadField, bool) {
-	return findField(s, func(f *UploadField) bool { return f.name == name })
+	return findNamed(s, name, func(*UploadField) bool { return true })
 }
 
 // FindEmbed is the embed of a kind on a richtext named field.
