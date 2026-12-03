@@ -44,6 +44,8 @@ func attributesOf(ctx *Ctx, field Field, key string) map[string]string {
 	own := map[string]string{}
 	if label != "" {
 		if core.IsTranslatable() {
+			// the locale map's own key: "must be an array" names the field too.
+			own[key] = label
 			for _, locale := range ctx.ContentLocales {
 				own[key+"."+locale] = label + " (" + locale + ")"
 			}
