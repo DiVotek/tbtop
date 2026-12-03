@@ -752,6 +752,12 @@ func (p *Panel) pageError(r *web.Request, err error) *web.Response {
 
 // errorPage is admin/error inside the shell, or the center layout for a guest.
 func (p *Panel) errorPage(r *web.Request, status int) *web.Response {
+	return p.renderErrorPage(r, status, false)
+}
+
+// renderErrorPage is errorPage; refused is a user a Gate turned away, who gets
+// the center layout and no nav.
+func (p *Panel) renderErrorPage(r *web.Request, status int, refused bool) *web.Response {
 	ctx := p.requestCtx(r)
 	keys := map[int][2]string{
 		http.StatusNotFound:  {"state.pageNotFound", "state.pageNotFoundHint"},
@@ -762,8 +768,12 @@ func (p *Panel) errorPage(r *web.Request, status int) *web.Response {
 		return web.Fail(err)
 	}
 	layout := "admin"
-	if ctx.User == nil {
+	if ctx.User == nil || refused {
 		layout = "center"
+	}
+	if refused {
+		shared["nav"] = []any{}
+		shared["userMenuItems"] = []any{}
 	}
 
 	return inertia.Render("admin/error", inertia.Props{

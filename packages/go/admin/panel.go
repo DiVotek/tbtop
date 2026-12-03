@@ -226,6 +226,16 @@ type Panel struct {
 	// Media turns on the media library API under {prefix}/api/media (MediaLibraryPage,
 	// the media picker field).
 	Media *Media
+
+	// Packages extend the panel when admin.New installs it, in order: each adds
+	// its pages, field kinds, rules, nav groups and Gates to the panel the host
+	// built (Packages: []admin.Package{site} for the cms).
+	Packages []Package
+	// Gates decide whether a signed-in user may use the panel at all, like a
+	// panel gate in PHP; every gate must pass. See PanelGate.
+	Gates []PanelGate
+
+	extended bool
 }
 
 var pathParam = regexp.MustCompile(`^\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
