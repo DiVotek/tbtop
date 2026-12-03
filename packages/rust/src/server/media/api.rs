@@ -17,8 +17,8 @@ use crate::server::context::{PanelUser, Rejection};
 use crate::server::query::{QueryParams, text};
 use crate::server::respond;
 
-use super::url_import::{self, ImportPolicy};
-use super::{MediaLibrary, MediaListQuery, mime};
+use super::url_import::{self, ImportError, ImportPolicy};
+use super::{FolderDeletion, MediaFile, MediaLibrary, MediaListQuery, NewMedia, input, mime};
 
 /// The panel's media library, for a signed-in user the panel's `media_gate` allows, with
 /// the panel's media limits.
@@ -94,12 +94,6 @@ pub(crate) struct ListQuery {
     per_page: Option<usize>,
 }
 
-#[derive(Debug, Deserialize)]
-pub(crate) struct FolderQuery {
-    #[serde(default, deserialize_with = "text::opt_number")]
-    parent: Option<i64>,
-}
-
 #[laravel::input]
 #[validate(anyone)]
 pub(crate) struct MediaUpload {
@@ -120,32 +114,16 @@ fn not_found() -> AdminError {
     AdminError::not_found("Media not found.")
 }
 
+fn folder_not_found() -> AdminError {
+    AdminError::not_found("Folder not found.")
+}
+
 /// PHP's `422` for a type `MimePolicy` refuses (`admin.media.errors.mime_not_allowed`).
 fn not_allowed() -> Response {
     respond::message(
         StatusCode::UNPROCESSABLE_ENTITY,
         "This file type is not allowed.",
     )
-}
-
-fn folder_not_found() -> AdminError {
-    AdminError::not_found("Folder not found.")
-}
-
-/// An id sent as a number or as text.
-fn int_field(body: &Map<String, Value>, key: &str) -> Option<i64> {
-    body.get(key).and_then(|v| match v {
-        Value::Number(n) => n.as_i64(),
-        Value::String(s) => s.parse().ok(),
-        _ => None,
-    })
-}
-
-fn name_field(body: &Map<String, Value>) -> String {
-    body.get("name")
-        .and_then(Value::as_str)
-        .unwrap_or("Untitled")
-        .to_string()
 }
 
 pub(crate) async fn index(
@@ -160,71 +138,57 @@ pub(crate) async fn index(
         page: q.page.unwrap_or(1),
         per_page: q.per_page.unwrap_or(24).clamp(1, 200),
     };
-    respond::json_of(StatusCode::OK, &media.list(&query).await)
+    respond::json_of(StatusCode::OK, &media.list(&query).await?)
+}
+
+/// The uploaded file, size- and type-checked, or the `422` refusing it.
+async fn accepted(
+    file: &UploadedFile,
+    limits: &Limits,
+) -> Result<Result<MediaFile, Response>, AdminError> {
+    if let Some(refused) = limits.too_large(file.size()) {
+        return Ok(Err(refused));
+    }
+    let name = safe_file_name(file.client_name());
+    let bytes = file.bytes().await.map_err(AdminError::internal)?.to_vec();
+    Ok(
+        match mime::checked(file.content_type(), &name, &bytes, &limits.accept) {
+            Some(mime) => Ok(MediaFile { name, mime, bytes }),
+            None => Err(not_allowed()),
+        },
+    )
 }
 
 pub(crate) async fn upload(
     Media(media, limits): Media,
     Valid(form): Valid<MediaUpload>,
 ) -> Result<Response, AdminError> {
-    if let Some(refused) = limits.too_large(form.file.size()) {
-        return Ok(refused);
-    }
-    let name = safe_file_name(form.file.client_name());
-    let bytes = form
-        .file
-        .bytes()
-        .await
-        .map_err(AdminError::internal)?
-        .to_vec();
-    let Some(content_type) = mime::checked(form.file.content_type(), &name, &bytes, &limits.accept)
-    else {
-        return Ok(not_allowed());
+    input::existing_folder(&*media, "folderId", form.folder_id).await?;
+    let file = match accepted(&form.file, &limits).await? {
+        Ok(file) => file,
+        Err(refused) => return Ok(refused),
     };
-    store_new(&*media, name, content_type, bytes, form.folder_id).await
-}
-
-/// Creates the item and stores its bytes (`201` with the item as stored).
-async fn store_new(
-    media: &dyn MediaLibrary,
-    name: String,
-    content_type: String,
-    bytes: Vec<u8>,
-    folder_id: Option<i64>,
-) -> Result<Response, AdminError> {
-    let url = format!("/storage/media/{name}");
-    let size = bytes.len() as u64;
     let item = media
-        .create_item(name, content_type, size, url, folder_id)
-        .await;
-    if item.id == 0 {
-        return Err(AdminError::internal_message(
-            "The upload could not be stored.",
-        ));
-    }
-    if !media.store_bytes(item.id, bytes).await {
-        // No row without its file: the client would show an upload with a dead URL.
-        media.delete_item(item.id).await;
-        return Err(AdminError::internal_message(
-            "The upload could not be stored.",
-        ));
-    }
-    // Storing may add what the bytes tell (an image's size).
-    let item = media.get(item.id).await.unwrap_or(item);
+        .store(NewMedia {
+            file,
+            folder_id: form.folder_id,
+            alt: None,
+        })
+        .await?;
     respond::json_of(StatusCode::CREATED, &item)
 }
 
 /// PHP `MediaImportController`: downloads the URL with `UrlFetcher`'s guards (public hosts
 /// only, pinned DNS, no redirects, `media_import_hosts`, `media_max_size`, the accept list)
-/// and stores it like an upload. A refusal is a `422` with PHP's message.
+/// and stores it like an upload. A refusal, or a file that cannot be stored, is a `422`
+/// with PHP's message.
 pub(crate) async fn import_url(
     Media(media, limits): Media,
     Json(body): Json<Map<String, Value>>,
 ) -> Result<Response, AdminError> {
-    let Some(url) = body
-        .get("url")
-        .and_then(Value::as_str)
-        .and_then(|u| url::Url::parse(u).ok())
+    let input = input::import(&*media, &body).await?;
+    let Some(url) = url::Url::parse(&input.url)
+        .ok()
         .filter(|u| matches!(u.scheme(), "http" | "https"))
     else {
         return Ok(respond::invalid(
@@ -239,35 +203,40 @@ pub(crate) async fn import_url(
         allowed_hosts: &limits.import_hosts,
         timeout_seconds: limits.import_timeout,
     };
+    let refused = |e: ImportError| respond::message(StatusCode::UNPROCESSABLE_ENTITY, e.message());
     let fetched = match url_import::fetch(&url, &policy).await {
         Ok(fetched) => fetched,
-        Err(refused) => {
-            return Ok(respond::message(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                refused.message(),
-            ));
-        }
+        Err(e) => return Ok(refused(e)),
     };
-    let name = body
-        .get("name")
-        .and_then(Value::as_str)
+    let name = input
+        .name
         .filter(|n| !n.trim().is_empty())
-        .map_or(fetched.name, safe_file_name);
-    store_new(
-        &*media,
-        name,
-        fetched.mime,
-        fetched.bytes,
-        int_field(&body, "folderId"),
-    )
-    .await
+        .map_or(fetched.name, |n| safe_file_name(&n));
+    let stored = media
+        .store(NewMedia {
+            file: MediaFile {
+                name,
+                mime: fetched.mime,
+                bytes: fetched.bytes,
+            },
+            folder_id: input.folder_id,
+            alt: None,
+        })
+        .await;
+    match stored {
+        Ok(item) => respond::json_of(StatusCode::CREATED, &item),
+        Err(e) => {
+            tracing::error!(error = %e, "tbtop-admin: imported media could not be stored");
+            Ok(refused(ImportError::DownloadFailed))
+        }
+    }
 }
 
 pub(crate) async fn show(
     Media(media, _): Media,
     Params(route): Params<IdRoute>,
 ) -> Result<Response, AdminError> {
-    let item = media.get(route.id).await.ok_or_else(not_found)?;
+    let item = media.get(route.id).await?.ok_or_else(not_found)?;
     respond::json_of(StatusCode::OK, &item)
 }
 
@@ -275,8 +244,8 @@ pub(crate) async fn download(
     Media(media, _): Media,
     Params(route): Params<IdRoute>,
 ) -> Result<Response, AdminError> {
-    let item = media.get(route.id).await.ok_or_else(not_found)?;
-    let bytes = media.get_bytes(route.id).await.ok_or_else(not_found)?;
+    let item = media.get(route.id).await?.ok_or_else(not_found)?;
+    let bytes = media.bytes(route.id).await?.ok_or_else(not_found)?;
     let value = |v: &str| HeaderValue::from_str(v).map_err(AdminError::internal);
     let headers = [
         (header::CONTENT_TYPE, value(&item.mime)?),
@@ -297,9 +266,11 @@ pub(crate) async fn update(
     Params(route): Params<IdRoute>,
     Json(body): Json<Map<String, Value>>,
 ) -> Result<Response, AdminError> {
+    media.get(route.id).await?.ok_or_else(not_found)?;
+    let patch = input::media_patch(&*media, &body).await?;
     let item = media
-        .update_item(route.id, &body)
-        .await
+        .update_item(route.id, patch)
+        .await?
         .ok_or_else(not_found)?;
     respond::json_of(StatusCode::OK, &item)
 }
@@ -309,23 +280,14 @@ pub(crate) async fn replace(
     Params(route): Params<IdRoute>,
     Valid(form): Valid<MediaReplace>,
 ) -> Result<Response, AdminError> {
-    if let Some(refused) = limits.too_large(form.file.size()) {
-        return Ok(refused);
-    }
-    let name = safe_file_name(form.file.client_name());
-    let bytes = form
-        .file
-        .bytes()
-        .await
-        .map_err(AdminError::internal)?
-        .to_vec();
-    let Some(content_type) = mime::checked(form.file.content_type(), &name, &bytes, &limits.accept)
-    else {
-        return Ok(not_allowed());
+    media.get(route.id).await?.ok_or_else(not_found)?;
+    let file = match accepted(&form.file, &limits).await? {
+        Ok(file) => file,
+        Err(refused) => return Ok(refused),
     };
     let item = media
-        .replace_item(route.id, name, content_type, bytes)
-        .await
+        .replace_item(route.id, file)
+        .await?
         .ok_or_else(not_found)?;
     respond::json_of(StatusCode::OK, &item)
 }
@@ -334,31 +296,24 @@ pub(crate) async fn destroy(
     Media(media, _): Media,
     Params(route): Params<IdRoute>,
 ) -> Result<NoContent, AdminError> {
-    if media.delete_item(route.id).await {
+    if media.delete_item(route.id).await? {
         Ok(NoContent)
     } else {
         Err(not_found())
     }
 }
 
-pub(crate) async fn folders(
-    Media(media, _): Media,
-    QueryParams(q): QueryParams<FolderQuery>,
-) -> Result<Response, AdminError> {
-    respond::json_of(StatusCode::OK, &media.list_folders(q.parent).await)
+/// Every folder, ordered by name (PHP `MediaFolderController::index`).
+pub(crate) async fn folders(Media(media, _): Media) -> Result<Response, AdminError> {
+    respond::json_of(StatusCode::OK, &media.folders().await?)
 }
 
 pub(crate) async fn create_folder(
     Media(media, _): Media,
     Json(body): Json<Map<String, Value>>,
 ) -> Result<Response, AdminError> {
-    let parent_id = int_field(&body, "parentId").or_else(|| int_field(&body, "parent_id"));
-    let folder = media.create_folder(name_field(&body), parent_id).await;
-    if folder.id == 0 {
-        return Err(AdminError::internal_message(
-            "The folder could not be created.",
-        ));
-    }
+    let (name, parent_id) = input::new_folder(&*media, &body).await?;
+    let folder = media.create_folder(name, parent_id).await?;
     respond::json_of(StatusCode::CREATED, &folder)
 }
 
@@ -367,21 +322,27 @@ pub(crate) async fn update_folder(
     Params(route): Params<IdRoute>,
     Json(body): Json<Map<String, Value>>,
 ) -> Result<Response, AdminError> {
+    media.folder(route.id).await?.ok_or_else(folder_not_found)?;
+    let patch = input::folder_patch(&*media, route.id, &body).await?;
     let folder = media
-        .update_folder(route.id, name_field(&body))
-        .await
+        .update_folder(route.id, patch)
+        .await?
         .ok_or_else(folder_not_found)?;
     respond::json_of(StatusCode::OK, &folder)
 }
 
+/// An empty folder is deleted; one with items or subfolders is a `409`, as in PHP.
 pub(crate) async fn destroy_folder(
     Media(media, _): Media,
     Params(route): Params<IdRoute>,
-) -> Result<NoContent, AdminError> {
-    if media.delete_folder(route.id).await {
-        Ok(NoContent)
-    } else {
-        Err(folder_not_found())
+) -> Result<Response, AdminError> {
+    match media.delete_folder(route.id).await? {
+        FolderDeletion::Deleted => Ok(NoContent.into_response()),
+        FolderDeletion::NotFound => Err(folder_not_found()),
+        FolderDeletion::NotEmpty => Ok(respond::message(
+            StatusCode::CONFLICT,
+            "The folder is not empty.",
+        )),
     }
 }
 

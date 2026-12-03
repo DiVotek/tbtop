@@ -174,3 +174,145 @@ async fn an_import_is_refused_before_anything_is_stored() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn folders_follow_php_listing_moves_and_deletes() {
+    let app = app(PanelConfig::new("admin", "/admin"));
+    let post = |body: serde_json::Value| {
+        app.post("/admin/api/media/folders")
+            .acting_as(&admin())
+            .json(body)
+    };
+    let blog = post(json!({ "name": "Blog" })).await;
+    blog.assert_status(201);
+    let blog = blog.json()["id"].as_i64().unwrap();
+    let year = post(json!({ "name": "2026", "parentId": blog }))
+        .await
+        .json()["id"]
+        .as_i64()
+        .unwrap();
+
+    let nameless = post(json!({})).await;
+    nameless.assert_status(422);
+    assert_eq!(
+        nameless.json()["errors"]["name"][0],
+        "The name field is required."
+    );
+    post(json!({ "name": "X", "parentId": 999 }))
+        .await
+        .assert_status(422);
+
+    // Every folder, not only the root's: the client builds the tree from them.
+    let all = app
+        .get("/admin/api/media/folders")
+        .acting_as(&admin())
+        .await;
+    assert_eq!(
+        all.json(),
+        json!([
+            { "id": year, "name": "2026", "parentId": blog },
+            { "id": blog, "name": "Blog", "parentId": null },
+        ])
+    );
+
+    let cycle = app
+        .patch(format!("/admin/api/media/folders/{blog}"))
+        .acting_as(&admin())
+        .json(json!({ "parentId": year }))
+        .await;
+    cycle.assert_status(422);
+    assert_eq!(
+        cycle.json()["errors"]["parentId"][0],
+        "The folder cannot be moved into itself or one of its subfolders."
+    );
+
+    let refused = app
+        .delete(format!("/admin/api/media/folders/{blog}"))
+        .acting_as(&admin())
+        .await;
+    refused.assert_status(409);
+    assert_eq!(refused.json()["message"], "The folder is not empty.");
+
+    let moved = app
+        .patch(format!("/admin/api/media/folders/{year}"))
+        .acting_as(&admin())
+        .json(json!({ "parentId": null, "name": "Archive" }))
+        .await;
+    moved.assert_ok();
+    assert_eq!(
+        moved.json(),
+        json!({ "id": year, "name": "Archive", "parentId": null })
+    );
+    app.delete(format!("/admin/api/media/folders/{blog}"))
+        .acting_as(&admin())
+        .await
+        .assert_status(204);
+    app.delete(format!("/admin/api/media/folders/{blog}"))
+        .acting_as(&admin())
+        .await
+        .assert_status(404);
+}
+
+#[tokio::test]
+async fn an_item_update_is_validated_like_php() {
+    let app = app(PanelConfig::new("admin", "/admin"));
+    let up = app
+        .post("/admin/api/media/upload")
+        .acting_as(&admin())
+        .header("accept", "application/json")
+        .attach("file", Attachment::from_data(PNG.to_vec(), "a.png"))
+        .await;
+    up.assert_status(201);
+    let id = up.json()["id"].as_i64().unwrap();
+
+    let patch = |body: serde_json::Value| {
+        app.patch(format!("/admin/api/media/{id}"))
+            .acting_as(&admin())
+            .json(body)
+    };
+    let invalid = patch(json!({
+        "name": "x".repeat(256),
+        "tags": (0..31).map(|i| i.to_string()).collect::<Vec<_>>(),
+        "folderId": 999,
+    }))
+    .await;
+    invalid.assert_status(422);
+    let errors = &invalid.json()["errors"];
+    assert!(
+        errors["name"].is_array() && errors["tags"].is_array(),
+        "{errors}"
+    );
+
+    let updated = patch(json!({ "alt": "A cat", "tags": ["cat"], "description": null })).await;
+    updated.assert_ok();
+    let item = updated.json();
+    assert_eq!(
+        (
+            item["name"].clone(),
+            item["alt"].clone(),
+            item["tags"].clone()
+        ),
+        (json!("a.png"), json!("A cat"), json!(["cat"]))
+    );
+    patch(json!({ "alt": null })).await.assert_ok();
+    assert_eq!(
+        app.get(format!("/admin/api/media/{id}"))
+            .acting_as(&admin())
+            .await
+            .json()["alt"],
+        json!(null)
+    );
+
+    app.post("/admin/api/media/upload")
+        .acting_as(&admin())
+        .header("accept", "application/json")
+        .form([("folderId", "999")])
+        .attach("file", Attachment::from_data(PNG.to_vec(), "b.png"))
+        .await
+        .assert_status(422);
+    app.patch("/admin/api/media/999")
+        .acting_as(&admin())
+        .json(json!({ "alt": "x" }))
+        .await
+        .assert_status(404);
+}

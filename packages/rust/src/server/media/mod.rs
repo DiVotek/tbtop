@@ -1,23 +1,29 @@
-//! Media library trait and default in-memory implementation matching PHP's `/api/media/*` wire contract.
+//! The media library: the [`MediaLibrary`] trait behind PHP's `/api/media/*` wire contract,
+//! its in-memory implementation and, with the `database` feature, [`SqlMediaLibrary`].
 
 pub(crate) mod api;
 #[cfg(any(feature = "database", test))]
 mod dimensions;
+mod input;
+mod memory;
 pub(crate) mod mime;
 #[cfg(any(feature = "database", test))]
 mod sql;
 mod url_import;
+#[cfg(any(feature = "database", test))]
+pub mod variants;
 
+pub use memory::InMemoryMediaLibrary;
 #[cfg(any(feature = "database", test))]
 pub use sql::SqlMediaLibrary;
-
-use std::collections::HashMap;
-use std::sync::RwLock;
-use std::sync::atomic::{AtomicI64, Ordering};
+#[cfg(any(feature = "database", test))]
+pub use variants::{ConversionFormat, ConversionProfile};
 
 use async_trait::async_trait;
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+
+use crate::error::AdminError;
 
 /// Wire-compatible media item (mirrors PHP `MediaResource::toItem`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,7 +37,8 @@ pub struct MediaItem {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub url: String,
-    pub sizes: HashMap<String, Value>,
+    /// The resized variants, by conversion profile name, in profile order.
+    pub sizes: IndexMap<String, MediaSize>,
     pub alt: Option<String>,
     pub description: Option<String>,
     pub tags: Vec<String>,
@@ -39,8 +46,17 @@ pub struct MediaItem {
     pub created_at: String,
 }
 
+/// One resized variant of an image (PHP `MediaResource::toItem`'s `sizes` entries).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaSize {
+    pub url: String,
+    pub width: u32,
+    pub height: u32,
+    pub mime: String,
+}
+
 /// Wire-compatible media folder (mirrors PHP `MediaResource::toFolder`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaFolder {
     pub id: i64,
     pub name: String,
@@ -53,6 +69,7 @@ pub struct MediaFolder {
 pub struct MediaListQuery {
     pub folder_id: Option<i64>,
     pub search: Option<String>,
+    /// `name`, `size` or `created_at`; anything else sorts by `created_at`.
     pub sort: String,
     pub dir: String,
     pub page: usize,
@@ -72,7 +89,8 @@ impl Default for MediaListQuery {
     }
 }
 
-/// Paginated response for `GET {prefix}/api/media`.
+/// Paginated response for `GET {prefix}/api/media`: the page of items and the folder's
+/// child folders.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MediaListResult {
     pub data: Vec<MediaItem>,
@@ -83,271 +101,103 @@ pub struct MediaListResult {
     pub per_page: usize,
 }
 
-/// Host-implementable media library storage backend (mirrors PHP `Media` / `MediaFolder` models).
+/// A file the media API accepted: a display name, the checked type and the bytes.
+#[derive(Debug, Clone)]
+pub struct MediaFile {
+    pub name: String,
+    pub mime: String,
+    pub bytes: Vec<u8>,
+}
+
+/// A new library item (PHP `MediaIngest::persist`).
+#[derive(Debug, Clone)]
+pub struct NewMedia {
+    pub file: MediaFile,
+    pub folder_id: Option<i64>,
+    pub alt: Option<String>,
+}
+
+/// The fields a `PATCH {prefix}/api/media/{id}` sets; `None` leaves a field as it is.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MediaPatch {
+    pub name: Option<String>,
+    pub alt: Option<Option<String>>,
+    pub description: Option<Option<String>>,
+    pub tags: Option<Vec<String>>,
+    pub folder_id: Option<Option<i64>>,
+}
+
+/// The fields a `PATCH {prefix}/api/media/folders/{id}` sets; `None` leaves a field as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FolderPatch {
+    pub name: Option<String>,
+    pub parent_id: Option<Option<i64>>,
+}
+
+/// What deleting a folder did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderDeletion {
+    Deleted,
+    NotFound,
+    /// The folder still holds items or subfolders, and stays (PHP answers `409`).
+    NotEmpty,
+}
+
+/// A media library backend (PHP's `Media` / `MediaFolder` models and `MediaIngest`).
+///
+/// Every method returns the backend's failure as an error (the route answers `500`) rather
+/// than an empty or zero-id value; "no such row" is `Ok(None)` / `Ok(false)`.
 #[async_trait]
 pub trait MediaLibrary: Send + Sync {
-    async fn list(&self, query: &MediaListQuery) -> MediaListResult;
-    async fn get(&self, id: i64) -> Option<MediaItem>;
-    async fn create_item(
-        &self,
-        name: String,
-        mime: String,
-        size: u64,
-        url: String,
-        folder_id: Option<i64>,
-    ) -> MediaItem;
-    async fn update_item(&self, id: i64, patch: &Map<String, Value>) -> Option<MediaItem>;
-    async fn replace_item(
+    /// One page of a folder's items, with the folder's child folders.
+    async fn list(&self, query: &MediaListQuery) -> Result<MediaListResult, AdminError>;
+
+    async fn get(&self, id: i64) -> Result<Option<MediaItem>, AdminError>;
+
+    /// Stores the file (and its resized variants) and creates its row. A failure leaves
+    /// neither a row nor a file behind.
+    async fn store(&self, media: NewMedia) -> Result<MediaItem, AdminError>;
+
+    async fn update_item(
         &self,
         id: i64,
-        name: String,
-        mime: String,
-        bytes: Vec<u8>,
-    ) -> Option<MediaItem> {
-        let mut patch = Map::new();
-        patch.insert("name".into(), Value::String(name));
-        let _ = (mime, bytes);
-        self.update_item(id, &patch).await
-    }
-    /// Writes the item's file; `false` when it could not be stored (no row, a disk error).
-    async fn store_bytes(&self, _id: i64, _bytes: Vec<u8>) -> bool {
-        true
-    }
-    async fn get_bytes(&self, _id: i64) -> Option<Vec<u8>> {
-        None
-    }
-    async fn delete_item(&self, id: i64) -> bool;
+        patch: MediaPatch,
+    ) -> Result<Option<MediaItem>, AdminError>;
 
-    async fn list_folders(&self, parent_id: Option<i64>) -> Vec<MediaFolder>;
-    /// The new folder; `id` 0 when it could not be stored (the route answers 500).
-    async fn create_folder(&self, name: String, parent_id: Option<i64>) -> MediaFolder;
-    async fn update_folder(&self, id: i64, name: String) -> Option<MediaFolder>;
-    async fn delete_folder(&self, id: i64) -> bool;
+    /// Swaps the item's file: the new file and its variants are stored first, then the row
+    /// points at them, then the old files are deleted.
+    async fn replace_item(&self, id: i64, file: MediaFile)
+    -> Result<Option<MediaItem>, AdminError>;
+
+    /// The item's original file.
+    async fn bytes(&self, id: i64) -> Result<Option<Vec<u8>>, AdminError>;
+
+    /// Deletes the row and its files; `false` when there is no such item.
+    async fn delete_item(&self, id: i64) -> Result<bool, AdminError>;
+
+    /// Every folder, ordered by name (the client builds the tree from them).
+    async fn folders(&self) -> Result<Vec<MediaFolder>, AdminError>;
+
+    async fn folder(&self, id: i64) -> Result<Option<MediaFolder>, AdminError>;
+
+    async fn create_folder(
+        &self,
+        name: String,
+        parent_id: Option<i64>,
+    ) -> Result<MediaFolder, AdminError>;
+
+    async fn update_folder(
+        &self,
+        id: i64,
+        patch: FolderPatch,
+    ) -> Result<Option<MediaFolder>, AdminError>;
+
+    /// Deletes an empty folder.
+    async fn delete_folder(&self, id: i64) -> Result<FolderDeletion, AdminError>;
 
     /// Whether this library keeps its data in the package's `tbtop_media` tables, so the
     /// service provider adds their migrations (only [`SqlMediaLibrary`] does).
     fn uses_package_tables(&self) -> bool {
         false
-    }
-}
-
-/// In-memory [`MediaLibrary`] for demos, prototyping, and contract tests.
-#[derive(Default)]
-pub struct InMemoryMediaLibrary {
-    next_id: AtomicI64,
-    next_folder_id: AtomicI64,
-    items: RwLock<Vec<MediaItem>>,
-    bytes: RwLock<HashMap<i64, Vec<u8>>>,
-    folders: RwLock<Vec<MediaFolder>>,
-}
-
-impl InMemoryMediaLibrary {
-    pub fn new() -> Self {
-        Self {
-            next_id: AtomicI64::new(1),
-            next_folder_id: AtomicI64::new(1),
-            items: RwLock::new(Vec::new()),
-            bytes: RwLock::new(HashMap::new()),
-            folders: RwLock::new(Vec::new()),
-        }
-    }
-}
-
-#[async_trait]
-impl MediaLibrary for InMemoryMediaLibrary {
-    async fn list(&self, query: &MediaListQuery) -> MediaListResult {
-        let mut items: Vec<MediaItem> = self
-            .items
-            .read()
-            .expect("media items lock")
-            .iter()
-            .filter(|m| m.folder_id == query.folder_id)
-            .filter(|m| {
-                query
-                    .search
-                    .as_deref()
-                    .map(|s| s.is_empty() || m.name.to_lowercase().contains(&s.to_lowercase()))
-                    .unwrap_or(true)
-            })
-            .cloned()
-            .collect();
-
-        items.sort_by(|a, b| {
-            let ord = match query.sort.as_str() {
-                "name" => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-                "size" => a.size.cmp(&b.size),
-                _ => a.id.cmp(&b.id),
-            };
-            if query.dir.eq_ignore_ascii_case("asc") {
-                ord
-            } else {
-                ord.reverse()
-            }
-        });
-
-        let total = items.len();
-        let page = query.page.max(1);
-        let per_page = query.per_page.clamp(1, 200);
-        let start = (page - 1) * per_page;
-        let data = items.into_iter().skip(start).take(per_page).collect();
-        let folders = self.list_folders(query.folder_id).await;
-
-        MediaListResult {
-            data,
-            folders,
-            total,
-            page,
-            per_page,
-        }
-    }
-
-    async fn get(&self, id: i64) -> Option<MediaItem> {
-        self.items
-            .read()
-            .expect("media items lock")
-            .iter()
-            .find(|m| m.id == id)
-            .cloned()
-    }
-
-    async fn create_item(
-        &self,
-        name: String,
-        mime: String,
-        size: u64,
-        url: String,
-        folder_id: Option<i64>,
-    ) -> MediaItem {
-        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
-        let item = MediaItem {
-            id,
-            name,
-            folder_id,
-            mime,
-            size,
-            width: None,
-            height: None,
-            url,
-            sizes: HashMap::new(),
-            alt: None,
-            description: None,
-            tags: Vec::new(),
-            created_at: "2026-12-01T00:00:00Z".into(),
-        };
-        self.items
-            .write()
-            .expect("media items lock")
-            .push(item.clone());
-        item
-    }
-
-    async fn update_item(&self, id: i64, patch: &Map<String, Value>) -> Option<MediaItem> {
-        let mut guard = self.items.write().expect("media items lock");
-        let item = guard.iter_mut().find(|m| m.id == id)?;
-        if let Some(name) = patch.get("name").and_then(Value::as_str) {
-            item.name = name.to_string();
-        }
-        if let Some(alt) = patch.get("alt") {
-            item.alt = alt.as_str().map(String::from);
-        }
-        if let Some(desc) = patch.get("description") {
-            item.description = desc.as_str().map(String::from);
-        }
-        if let Some(fid) = patch.get("folderId").or_else(|| patch.get("folder_id")) {
-            item.folder_id = fid.as_i64();
-        }
-        if let Some(tags) = patch.get("tags").and_then(Value::as_array) {
-            item.tags = tags
-                .iter()
-                .filter_map(Value::as_str)
-                .map(String::from)
-                .collect();
-        }
-        Some(item.clone())
-    }
-
-    async fn replace_item(
-        &self,
-        id: i64,
-        name: String,
-        mime: String,
-        bytes: Vec<u8>,
-    ) -> Option<MediaItem> {
-        let size = bytes.len() as u64;
-        self.bytes
-            .write()
-            .expect("media bytes lock")
-            .insert(id, bytes);
-        let mut guard = self.items.write().expect("media items lock");
-        let item = guard.iter_mut().find(|m| m.id == id)?;
-        item.name = name;
-        item.mime = mime;
-        item.size = size;
-        Some(item.clone())
-    }
-
-    async fn store_bytes(&self, id: i64, bytes: Vec<u8>) -> bool {
-        self.bytes
-            .write()
-            .expect("media bytes lock")
-            .insert(id, bytes);
-        true
-    }
-
-    async fn get_bytes(&self, id: i64) -> Option<Vec<u8>> {
-        self.bytes
-            .read()
-            .expect("media bytes lock")
-            .get(&id)
-            .cloned()
-    }
-
-    async fn delete_item(&self, id: i64) -> bool {
-        self.bytes.write().expect("media bytes lock").remove(&id);
-        let mut guard = self.items.write().expect("media items lock");
-        let before = guard.len();
-        guard.retain(|m| m.id != id);
-        guard.len() < before
-    }
-
-    async fn list_folders(&self, parent_id: Option<i64>) -> Vec<MediaFolder> {
-        let mut folders: Vec<MediaFolder> = self
-            .folders
-            .read()
-            .expect("media folders lock")
-            .iter()
-            .filter(|f| f.parent_id == parent_id)
-            .cloned()
-            .collect();
-        folders.sort_by_key(|f| f.name.to_lowercase());
-        folders
-    }
-
-    async fn create_folder(&self, name: String, parent_id: Option<i64>) -> MediaFolder {
-        let id = self.next_folder_id.fetch_add(1, Ordering::SeqCst);
-        let folder = MediaFolder {
-            id,
-            name,
-            parent_id,
-        };
-        self.folders
-            .write()
-            .expect("media folders lock")
-            .push(folder.clone());
-        folder
-    }
-
-    async fn update_folder(&self, id: i64, name: String) -> Option<MediaFolder> {
-        let mut guard = self.folders.write().expect("media folders lock");
-        let folder = guard.iter_mut().find(|f| f.id == id)?;
-        folder.name = name;
-        Some(folder.clone())
-    }
-
-    async fn delete_folder(&self, id: i64) -> bool {
-        let mut guard = self.folders.write().expect("media folders lock");
-        let before = guard.len();
-        guard.retain(|f| f.id != id);
-        guard.len() < before
     }
 }

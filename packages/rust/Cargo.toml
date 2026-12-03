@@ -16,7 +16,8 @@ path = "src/lib.rs"
 default = ["inertia"]
 inertia = ["laravel/inertia"]
 # `SqlDriver`: tables served from Laravel for Rust's database layer. Pick a backend feature.
-database = ["laravel/database"]
+# Also `SqlMediaLibrary`, whose image variants need `image`.
+database = ["laravel/database", "dep:image"]
 database-sqlite = ["database", "laravel/database-sqlite"]
 database-postgres = ["database", "laravel/database-postgres"]
 database-mysql = ["database", "laravel/database-mysql"]
@@ -44,8 +45,10 @@ tracing = "0.1"
 rust_xlsxwriter = "0.89"
 mime_guess = "2"
 csv = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"], optional = true }
 
 [dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 jsonschema = "0.29"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 laravel = { package = "laravel-rust", version = "0.1", default-features = false, features = ["inertia", "database-sqlite"] }

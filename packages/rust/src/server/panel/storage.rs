@@ -28,6 +28,9 @@ pub trait Disk: Send + Sync {
     /// The file at `path`, or `None` when there is none.
     async fn get(&self, path: &str) -> Result<Option<Vec<u8>>, StorageError>;
 
+    /// Deletes the file at `path`; a missing file is not an error.
+    async fn delete(&self, path: &str) -> Result<(), StorageError>;
+
     /// The public URL of a file on a public disk (`/storage/{path}` by default).
     fn url(&self, path: &str) -> String {
         format!("/storage/{path}")
@@ -59,6 +62,19 @@ impl InMemoryDisk {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// The paths of every stored file, sorted.
+    pub fn paths(&self) -> Vec<String> {
+        let mut paths: Vec<String> = self
+            .files
+            .read()
+            .expect("disk lock")
+            .keys()
+            .cloned()
+            .collect();
+        paths.sort();
+        paths
+    }
 }
 
 #[async_trait]
@@ -75,6 +91,12 @@ impl Disk for InMemoryDisk {
     async fn get(&self, path: &str) -> Result<Option<Vec<u8>>, StorageError> {
         ensure_relative_path(path)?;
         Ok(self.files.read().expect("disk lock").get(path).cloned())
+    }
+
+    async fn delete(&self, path: &str) -> Result<(), StorageError> {
+        ensure_relative_path(path)?;
+        self.files.write().expect("disk lock").remove(path);
+        Ok(())
     }
 }
 
@@ -132,6 +154,14 @@ impl Disk for StorageDisk {
             Err(err) if err.is::<laravel::storage::NotFound>() => Ok(None),
             Err(err) => Err(StorageError::Backend(err.into())),
         }
+    }
+
+    async fn delete(&self, path: &str) -> Result<(), StorageError> {
+        ensure_relative_path(path)?;
+        self.disk()?
+            .delete(path)
+            .await
+            .map_err(|err| StorageError::Backend(err.into()))
     }
 
     fn url(&self, path: &str) -> String {
