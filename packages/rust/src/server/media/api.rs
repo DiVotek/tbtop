@@ -225,10 +225,13 @@ pub(crate) async fn import_url(
         .await;
     match stored {
         Ok(item) => respond::json_of(StatusCode::CREATED, &item),
-        Err(e) => {
+        // PHP answers a file the disk refused as `download_failed`; a database failure is
+        // still a 500.
+        Err(AdminError::Storage(e)) => {
             tracing::error!(error = %e, "tbtop-admin: imported media could not be stored");
             Ok(refused(ImportError::DownloadFailed))
         }
+        Err(e) => Err(e),
     }
 }
 

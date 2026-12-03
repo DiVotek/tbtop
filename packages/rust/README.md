@@ -101,7 +101,8 @@ anything else.
   resolve the host again and undo the pinning), so a server without direct egress cannot import.
   A raster image gets PHP's resized variants in `sizes` (`thumb` 320x320, `sm` 640, `md` 1024,
   `lg` 1600, WebP; `SqlMediaLibrary::profiles(..)` replaces them, WebP is lossless here).
-  Replacing or deleting an item deletes its old files; a row's URL and files come from the disk
+  Replacing or deleting an item deletes its old files (after the row changes, so a failed
+  file delete leaves a stray file, never a row without its file); a row's URL and files come from the disk
   its `disk` column names (`SqlMediaLibrary::read_disk(..)` adds one). A folder with items or
   subfolders is not deleted (`409`), as in PHP. Every `MediaLibrary` method returns
   `Result<_, AdminError>`, so a failing database or disk is a `500`, never an empty answer.

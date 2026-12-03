@@ -132,6 +132,9 @@ struct Stored<'a> {
 
 impl Stored<'_> {
     async fn discard(&self) {
+        if self.path.is_empty() {
+            return variants::delete_all(self.disk, self.sizes.values()).await;
+        }
         if let Err(e) = self.disk.delete(&self.path).await {
             tracing::warn!(path = %self.path, error = %e, "media.file_delete_failed");
         }
@@ -404,9 +407,24 @@ impl MediaLibrary for SqlMediaLibrary {
                 return Err(e);
             }
         };
-        self.get(id).await?.ok_or_else(|| {
-            AdminError::internal_message(format!("media {id} was stored but cannot be read"))
-        })
+        match self.get(id).await {
+            Ok(Some(item)) => Ok(item),
+            // Stored but unreadable: answer the error and leave neither row nor file.
+            read => {
+                let _ = self
+                    .db()?
+                    .table(MEDIA)
+                    .filter(col("id").eq(id))
+                    .delete()
+                    .await;
+                stored.discard().await;
+                Err(read.err().unwrap_or_else(|| {
+                    AdminError::internal_message(format!(
+                        "media {id} was stored but cannot be read"
+                    ))
+                }))
+            }
+        }
     }
 
     async fn update_item(
@@ -481,40 +499,33 @@ impl MediaLibrary for SqlMediaLibrary {
         Ok(disk.get(path).await?)
     }
 
-    /// The row and its files go together: when a file cannot be deleted, the row stays.
+    /// The row goes first; its files are deleted once it is gone. A file that cannot be
+    /// deleted then is logged and left behind: a stray file is harmless, a row pointing at a
+    /// deleted file is not (a rollback could not bring the file back).
     async fn delete_item(&self, id: i64) -> Result<bool, AdminError> {
         let Some(row) = self.row(id).await? else {
             return Ok(false);
         };
-        let db = self.db()?;
-        let disk = self.disk_of(&row);
-        let mut paths: Vec<String> = stored_sizes(&row).into_values().map(|v| v.path).collect();
-        if let Some(path) = row
-            .get("path")
-            .and_then(Value::as_str)
-            .filter(|p| !p.is_empty())
-        {
-            paths.insert(0, path.to_string());
+        let deleted = self
+            .db()?
+            .table(MEDIA)
+            .filter(col("id").eq(id))
+            .delete()
+            .await
+            .map_err(failed)?;
+        if deleted == 0 {
+            return Ok(false);
         }
-        let mut file_error = None;
-        let deleted = db
-            .transaction(async |_tx| {
-                let n = db.table(MEDIA).filter(col("id").eq(id)).delete().await?;
-                if let Some(disk) = disk {
-                    for path in &paths {
-                        if let Err(e) = disk.delete(path).await {
-                            file_error = Some(e);
-                            return Err(laravel::Error::msg("media delete rolled back"));
-                        }
-                    }
-                }
-                Ok(n > 0)
-            })
-            .await;
-        match file_error {
-            Some(e) => Err(e.into()),
-            None => deleted.map_err(failed),
+        if let Some(disk) = self.disk_of(&row) {
+            let path = row.get("path").and_then(Value::as_str).unwrap_or_default();
+            let files = Stored {
+                disk,
+                path: path.to_string(),
+                sizes: stored_sizes(&row),
+            };
+            files.discard().await;
         }
+        Ok(true)
     }
 
     async fn folders(&self) -> Result<Vec<MediaFolder>, AdminError> {

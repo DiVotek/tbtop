@@ -218,7 +218,7 @@ async fn a_replace_drops_the_old_files_only_once_the_row_points_at_the_new_ones(
 }
 
 #[tokio::test]
-async fn deleting_an_item_deletes_its_files_or_keeps_the_row() {
+async fn deleting_an_item_deletes_its_files_after_the_row() {
     let disk = InMemoryDisk::new();
     let media = library_on(disk.clone()).await;
     let item = media
@@ -240,11 +240,9 @@ async fn deleting_an_item_deletes_its_files_or_keeps_the_row() {
         .store(upload("a.txt", "text/plain", b"abc".to_vec()))
         .await
         .unwrap();
-    assert!(matches!(
-        media.delete_item(item.id).await,
-        Err(AdminError::Storage(_))
-    ));
-    assert!(media.get(item.id).await.unwrap().is_some(), "the row stays");
+    // A file the disk will not delete stays behind; the row never points at a lost file.
+    assert!(media.delete_item(item.id).await.unwrap());
+    assert!(media.get(item.id).await.unwrap().is_none());
 }
 
 #[tokio::test]

@@ -51,6 +51,14 @@ fn nullable<T>(
         .map(|v| if v.is_null() { None } else { read(v) })
 }
 
+/// An id the `integer` rule passed: a JSON number or a numeric string (`"5"`, from a form).
+fn int(v: &Value) -> Option<i64> {
+    match v {
+        Value::String(s) => s.trim().parse().ok(),
+        other => other.as_i64(),
+    }
+}
+
 fn text(v: &Value) -> Option<String> {
     v.as_str().map(str::to_string)
 }
@@ -71,7 +79,7 @@ pub(super) async fn media_patch(
         ],
     )
     .await?;
-    let folder_id = nullable(&data, "folderId", Value::as_i64);
+    let folder_id = nullable(&data, "folderId", int);
     existing_folder(media, "folderId", folder_id.flatten()).await?;
     let tags = nullable(&data, "tags", |v| {
         v.as_array().map(|a| {
@@ -103,7 +111,7 @@ pub(super) async fn new_folder(
         ],
     )
     .await?;
-    let parent_id = data.get("parentId").and_then(Value::as_i64);
+    let parent_id = data.get("parentId").and_then(int);
     existing_folder(media, "parentId", parent_id).await?;
     let name = data.get("name").and_then(text).unwrap_or_default();
     Ok((name, parent_id))
@@ -122,7 +130,7 @@ pub(super) async fn folder_patch(
         ],
     )
     .await?;
-    let parent_id = nullable(&data, "parentId", Value::as_i64);
+    let parent_id = nullable(&data, "parentId", int);
     if let Some(Some(parent)) = parent_id {
         existing_folder(media, "parentId", Some(parent)).await?;
         not_own_ancestor(media, id, parent).await?;
@@ -174,7 +182,7 @@ pub(super) async fn import(
         ],
     )
     .await?;
-    let folder_id = data.get("folderId").and_then(Value::as_i64);
+    let folder_id = data.get("folderId").and_then(int);
     existing_folder(media, "folderId", folder_id).await?;
     Ok(Import {
         url: data.get("url").and_then(text).unwrap_or_default(),

@@ -192,6 +192,20 @@ async fn folders_follow_php_listing_moves_and_deletes() {
         .as_i64()
         .unwrap();
 
+    let from_form = post(json!({ "name": "Drafts", "parentId": blog.to_string() })).await;
+    from_form.assert_status(201);
+    assert_eq!(
+        from_form.json()["parentId"],
+        blog,
+        "a numeric string is the id"
+    );
+    let drafts = from_form.json()["id"].as_i64().unwrap();
+    app.patch(format!("/admin/api/media/folders/{drafts}"))
+        .acting_as(&admin())
+        .json(json!({ "parentId": null }))
+        .await
+        .assert_ok();
+
     let nameless = post(json!({})).await;
     nameless.assert_status(422);
     assert_eq!(
@@ -212,6 +226,7 @@ async fn folders_follow_php_listing_moves_and_deletes() {
         json!([
             { "id": year, "name": "2026", "parentId": blog },
             { "id": blog, "name": "Blog", "parentId": null },
+            { "id": drafts, "name": "Drafts", "parentId": null },
         ])
     );
 
