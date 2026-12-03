@@ -331,3 +331,57 @@ async fn an_item_update_is_validated_like_php() {
         .await
         .assert_status(404);
 }
+
+#[tokio::test]
+async fn an_svg_is_stored_sanitized_and_a_broken_one_is_refused() {
+    let app = app(PanelConfig::new("admin", "/admin"));
+    let up = app
+        .post("/admin/api/media/upload")
+        .acting_as(&admin())
+        .header("accept", "application/json")
+        .attach(
+            "file",
+            Attachment::from_data(
+                br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle r="2"/></svg>"#.to_vec(),
+                "logo.svg",
+            ),
+        )
+        .await;
+    up.assert_status(201);
+    assert_eq!(up.json()["mime"], "image/svg+xml");
+    let id = up.json()["id"].as_i64().unwrap();
+    let file = app
+        .get(format!("/admin/api/media/{id}/download"))
+        .acting_as(&admin())
+        .await;
+    assert_eq!(
+        file.text(),
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><circle r="2"/></svg>"#
+    );
+
+    let broken = app
+        .post("/admin/api/media/upload")
+        .acting_as(&admin())
+        .header("accept", "application/json")
+        .attach(
+            "file",
+            Attachment::from_data(b"<svg><g></svg>".to_vec(), "a.svg"),
+        )
+        .await;
+    broken.assert_status(422);
+    assert_eq!(
+        broken.json()["message"],
+        "This file is corrupted or is not a valid SVG."
+    );
+
+    let images_only = support::app([TabletopAdmin::in_memory(
+        PanelConfig::new("admin", "/admin").media_accept(["image/png"]),
+    )]);
+    images_only
+        .post("/admin/api/media/upload")
+        .acting_as(&admin())
+        .header("accept", "application/json")
+        .attach("file", Attachment::from_data(b"<svg/>".to_vec(), "a.svg"))
+        .await
+        .assert_status(422);
+}

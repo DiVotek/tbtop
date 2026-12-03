@@ -91,7 +91,9 @@ anything else.
   Rust's `public` disk (served at `/storage`). `.media(Arc::new(SqlMediaLibrary::new()))` (feature
   `database`) keeps the media library in PHP's `tbtop_media` tables, with its files on that disk;
   the provider adds their migrations only for a panel on it. Uploads follow PHP's `MimePolicy`:
-  HTML, the XML family and SVG (no sanitizer yet) are refused, other types must match
+  HTML and the XML family other than SVG are refused, an SVG is stored only after
+  `DefaultSvgSanitizer` strips its active content (PHP's `SvgSanitizer`; upload fields too,
+  `TabletopAdmin::svg_sanitizer(..)` replaces it), other types must match
   `PanelConfig::media_accept` (PHP's default list), and the stored extension comes from the
   type, not the client's file name. A file over `PanelConfig::media_max_size` (10 MiB) is a
   `422`. `POST {prefix}/api/media/import-url` downloads the file under PHP's `UrlFetcher` guards:

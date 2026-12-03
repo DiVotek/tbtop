@@ -486,6 +486,61 @@ async fn end_to_end_admin_contract_endpoints() {
     assert!(!stored_path.contains(".."));
     assert_eq!(stored["url"], format!("/storage/{stored_path}"));
 
+    // An SVG is stored cleaned, as `.svg`; one that does not parse is refused.
+    let svg = app
+        .post("/admin/posts/uploads/avatar")
+        .acting_as(&admin_user)
+        .header("accept", "application/json")
+        .attach(
+            "file",
+            Attachment::from_data(br#"<svg onload="alert(1)"/>"#.to_vec(), "logo.png"),
+        )
+        .await;
+    svg.assert_ok();
+    assert!(
+        svg.json()["data"]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with(".svg")
+    );
+    let broken = app
+        .post("/admin/posts/uploads/avatar")
+        .acting_as(&admin_user)
+        .header("accept", "application/json")
+        .attach("file", Attachment::from_data(b"<svg><g>".to_vec(), "a.svg"))
+        .await;
+    broken.assert_status(422);
+    assert_eq!(
+        broken.json()["message"],
+        "This file is corrupted or is not a valid SVG."
+    );
+    // Active markup is refused whatever the header or name says (PHP `MimePolicy`).
+    for (bytes, name, mime) in [
+        (
+            &b"<html><script>alert(1)</script>"[..],
+            "x.html",
+            "text/html",
+        ),
+        (b"\x89PNG\r\n\x1a\n", "x.html", "image/png"),
+        (b"<!DOCTYPE html><p>", "x.txt", "text/plain"),
+    ] {
+        let refused = app
+            .post("/admin/posts/uploads/avatar")
+            .acting_as(&admin_user)
+            .header("accept", "application/json")
+            .attach(
+                "file",
+                Attachment::from_data(bytes.to_vec(), name).mime(mime),
+            )
+            .await;
+        refused.assert_status(422);
+        let message = refused.json()["message"].as_str().unwrap().to_string();
+        assert!(
+            message.starts_with("File type ") && message.ends_with(" is not allowed."),
+            "{message}"
+        );
+    }
+
     // 10. Panel endpoints: notifications & locale
     let notifs = app
         .get("/admin/api/notifications")
