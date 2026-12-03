@@ -514,6 +514,32 @@ async fn end_to_end_admin_contract_endpoints() {
         broken.json()["message"],
         "This file is corrupted or is not a valid SVG."
     );
+    // Active markup is refused whatever the header or name says (PHP `MimePolicy`).
+    for (bytes, name, mime) in [
+        (
+            &b"<html><script>alert(1)</script>"[..],
+            "x.html",
+            "text/html",
+        ),
+        (b"\x89PNG\r\n\x1a\n", "x.html", "image/png"),
+        (b"<!DOCTYPE html><p>", "x.txt", "text/plain"),
+    ] {
+        let refused = app
+            .post("/admin/posts/uploads/avatar")
+            .acting_as(&admin_user)
+            .header("accept", "application/json")
+            .attach(
+                "file",
+                Attachment::from_data(bytes.to_vec(), name).mime(mime),
+            )
+            .await;
+        refused.assert_status(422);
+        let message = refused.json()["message"].as_str().unwrap().to_string();
+        assert!(
+            message.starts_with("File type ") && message.ends_with(" is not allowed."),
+            "{message}"
+        );
+    }
 
     // 10. Panel endpoints: notifications & locale
     let notifs = app

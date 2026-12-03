@@ -152,7 +152,6 @@ fn looks_like_markup(bytes: &[u8]) -> bool {
 
 /// The stored file's extension, from its allowed type: the client's extension when it maps
 /// to that type (`photo.jpeg` stays `jpeg`), else the type's first known one, else `bin`.
-#[cfg_attr(not(any(feature = "database", test)), allow(dead_code))]
 pub(crate) fn extension(mime: &str, name: &str) -> String {
     let mime = from_header(mime);
     let client = name

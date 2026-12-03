@@ -11,6 +11,7 @@ use crate::dsl::{IntoNode, PageRegistry};
 use crate::error::AdminError;
 
 use super::context::ResolvedPage;
+use super::media::mime;
 use super::panel::{StoredFile, ensure_relative_path};
 use super::query::QueryParams;
 use super::respond;
@@ -42,7 +43,14 @@ pub(crate) struct ViewQuery {
 struct UploadConfig {
     directory: String,
     private: bool,
+    /// The field's `accept` patterns (a comma-separated string or a list); empty allows any
+    /// type but active markup.
+    accept: Vec<String>,
+    max_size: u64,
 }
+
+/// PHP `UploadFieldConfig::DEFAULT_MAX_SIZE`.
+const DEFAULT_MAX_SIZE: u64 = 5 * 1024 * 1024;
 
 fn upload_config(registry: &PageRegistry, field_name: &str) -> Option<UploadConfig> {
     let field = registry
@@ -57,7 +65,30 @@ fn upload_config(registry: &PageRegistry, field_name: &str) -> Option<UploadConf
         .filter(|d| ensure_relative_path(d).is_ok())
         .unwrap_or_else(|| "uploads".into());
     let private = options.get("visibility").and_then(Value::as_str) == Some("private");
-    Some(UploadConfig { directory, private })
+    let accept = match options.get("accept") {
+        Some(Value::String(list)) => list
+            .split(',')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(String::from)
+            .collect(),
+        Some(Value::Array(list)) => list
+            .iter()
+            .filter_map(Value::as_str)
+            .map(String::from)
+            .collect(),
+        _ => Vec::new(),
+    };
+    let max_size = options
+        .get("maxSize")
+        .and_then(Value::as_u64)
+        .unwrap_or(DEFAULT_MAX_SIZE);
+    Some(UploadConfig {
+        directory,
+        private,
+        accept,
+        max_size,
+    })
 }
 
 /// Stores the file under the field's directory with a random name and answers
@@ -84,25 +115,44 @@ pub(crate) async fn store(
         ));
     };
     let file = form.file;
-    let mut bytes = file.bytes().await.map_err(AdminError::internal)?.to_vec();
-    // Never trust the client's name for the stored path: random stem, sanitized extension.
-    let mut ext = std::path::Path::new(file.client_name())
-        .extension()
-        .and_then(|e| e.to_str())
-        .filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric()) && e.len() <= 10)
-        .map(|e| format!(".{}", e.to_ascii_lowercase()))
-        .unwrap_or_default();
-    // An SVG is stored only once its scripts are stripped (PHP `UploadStorer`).
-    if crate::server::media::svg::looks_like_svg(&bytes, file.client_name()) {
-        let Some(clean) = page.admin().svg_sanitizer.sanitize(&bytes) else {
+    if file.size() > config.max_size {
+        let detail = format!(
+            "The file field must not be greater than {} kilobytes.",
+            config.max_size / 1024
+        );
+        return Ok(respond::invalid("file", &detail, &detail));
+    }
+    let bytes = file.bytes().await.map_err(AdminError::internal)?.to_vec();
+    // PHP `UploadFieldConfig::assertMime` + `UploadStorer`: active markup never, other types
+    // by the field's accept list, an SVG only once its scripts are stripped. The stored
+    // extension comes from the allowed type, never from the client's file name.
+    let (mime, bytes) = match mime::accepted(
+        file.content_type(),
+        file.client_name(),
+        bytes,
+        &config.accept,
+        &*page.admin().svg_sanitizer,
+    ) {
+        Ok(accepted) => accepted,
+        Err(mime::Refused::InvalidSvg) => {
             return Ok(respond::message(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                "This file is corrupted or is not a valid SVG.",
+                mime::Refused::InvalidSvg.message(),
             ));
-        };
-        bytes = clean;
-        ext = ".svg".into();
-    }
+        }
+        Err(mime::Refused::NotAllowed) => {
+            let announced = file
+                .content_type()
+                .map(mime::from_header)
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| "application/octet-stream".into());
+            return Ok(respond::message(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("File type {announced} is not allowed."),
+            ));
+        }
+    };
+    let ext = format!(".{}", mime::extension(&mime, file.client_name()));
     let path = format!(
         "{}/{}{ext}",
         config.directory,
