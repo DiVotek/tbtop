@@ -2,17 +2,19 @@
  * MediaDetail — side panel / responsive dialog for a selected MediaItem.
  * Shows preview, inline name/alt editing, folder move, replace, delete.
  */
-import { Trash2Icon, UploadIcon } from "lucide-react";
+import { UploadIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { isTabletopError } from "../data/envelope";
+import { formatDayNumeric } from "../fields/dateValue";
 import { OpenTagsForm } from "../fields/tagsOpen";
-import { type Translate, useTranslation } from "../i18n/i18n";
+import { type Translate, useLocale, useTranslation } from "../i18n/i18n";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { ModalShell } from "../ui/modal-shell";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
+import { DetailFooter } from "./detailFooter";
 import { FilePreview } from "./filePreview";
 import type { MediaFolder, MediaItem } from "./types";
 import {
@@ -95,6 +97,7 @@ function DetailShell({
 	onDeleted,
 }: DetailShellProps): ReactNode {
 	const t = useTranslation();
+	const { locale } = useLocale();
 	const client = useMediaClient();
 
 	const [name, setName] = useState(item.name);
@@ -165,63 +168,15 @@ function DetailShell({
 	}
 
 	const footer = (
-		<>
-			{/* Delete with confirm */}
-			{confirmDelete ? (
-				<div className="flex items-center gap-2 text-sm">
-					<span className="text-muted-foreground">
-						{t("media.detail.delete_confirm")}
-					</span>
-					<Button
-						type="button"
-						variant="destructive"
-						size="sm"
-						onClick={handleDelete}
-						disabled={busy}
-						data-testid="detail-delete-confirm-btn"
-					>
-						{t("action.delete")}
-					</Button>
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						onClick={() => setConfirmDelete(false)}
-						disabled={busy}
-					>
-						{t("action.cancel")}
-					</Button>
-				</div>
-			) : (
-				<Button
-					type="button"
-					variant="ghost"
-					size="sm"
-					className="text-destructive-text hover:text-destructive-text"
-					onClick={() => setConfirmDelete(true)}
-					disabled={busy}
-					data-testid="detail-delete-btn"
-				>
-					<Trash2Icon className="mr-1.5 h-4 w-4" />
-					{t("action.delete")}
-				</Button>
-			)}
-
-			<div className="ml-auto flex gap-2">
-				<Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>
-					{t("action.cancel")}
-				</Button>
-				<Button
-					type="button"
-					size="sm"
-					onClick={handleSave}
-					disabled={busy}
-					data-testid="detail-save-btn"
-				>
-					{t("action.save")}
-				</Button>
-			</div>
-		</>
+		<DetailFooter
+			confirmDelete={confirmDelete}
+			busy={busy}
+			onAskDelete={() => setConfirmDelete(true)}
+			onCancelDelete={() => setConfirmDelete(false)}
+			onDelete={handleDelete}
+			onClose={onClose}
+			onSave={handleSave}
+		/>
 	);
 
 	return (
@@ -246,7 +201,7 @@ function DetailShell({
 				<dt className="text-muted-foreground">{t("media.detail.size")}</dt>
 				<dd>{formatBytes(item.size)}</dd>
 				<dt className="text-muted-foreground">{t("media.detail.created")}</dt>
-				<dd>{new Date(item.createdAt).toLocaleDateString()}</dd>
+				<dd>{formatDayNumeric(new Date(item.createdAt), locale)}</dd>
 			</dl>
 
 			{/* Name */}
