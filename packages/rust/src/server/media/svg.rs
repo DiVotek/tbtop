@@ -118,17 +118,16 @@ const ELEMENTS: [&str; 73] = [
 /// A file with a raster signature is not, so a polyglot behind a PNG header is stored by
 /// that type, never as SVG.
 pub(crate) fn looks_like_svg(bytes: &[u8], name: &str) -> bool {
-    if image_signature(bytes) {
-        return false;
-    }
     let ext = name
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
+    // An SVG name always takes the SVG path, so a raster renamed `.svg` is `svg_invalid`,
+    // as in PHP; only the content sniff skips raster files.
     if ext == "svg" || ext == "svgz" {
         return true;
     }
-    !bytes.contains(&0) && contains_ignore_case(bytes, b"<svg")
+    !image_signature(bytes) && !bytes.contains(&0) && contains_ignore_case(bytes, b"<svg")
 }
 
 fn image_signature(bytes: &[u8]) -> bool {
@@ -463,10 +462,11 @@ mod tests {
     }
 
     #[test]
-    fn svg_is_told_by_content_or_name_never_through_a_raster_header() {
+    fn svg_is_told_by_its_name_or_by_content_outside_raster_files() {
         assert!(looks_like_svg(b"<!-- x --><SVG/>", "a.txt"));
         assert!(looks_like_svg(b"\0\x01", "logo.SVG"));
-        assert!(!looks_like_svg(b"\x89PNG\r\n\x1a\n<svg onload=x>", "a.svg"));
+        assert!(!looks_like_svg(b"\x89PNG\r\n\x1a\n<svg onload=x>", "a.png"));
+        assert!(looks_like_svg(b"\x89PNG\r\n\x1a\n", "a.svg"));
         assert!(!looks_like_svg(b"plain text", "a.txt"));
     }
 }
