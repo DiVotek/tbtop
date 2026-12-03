@@ -1,13 +1,12 @@
 # tbtop · go demo
 
-A [Laravel for Go](https://laravel.com/go/docs) app that will host the Go port of
+A [Laravel for Go](https://laravel.com/go/docs) app that hosts the Go port of
 `tbtop/admin`, mirroring `apps/demo` (PHP) and `apps/node-demo`. It started from the
 [`laravel/go`](https://github.com/laravel/go) skeleton, so `AGENTS.md` and
 `.agents/skills/` are the framework's own agent guides; read them before changing code here.
 
-Today it has the demo's data model (users, posts, brands, countries, cities, settings), its
-seed data, and session login. The admin panel replaces the placeholder dashboard once
-`packages/go` lands.
+It has the demo's data model (users, posts, brands, countries, cities, settings), its seed
+data, session login, and the admin panel (`panel/`) built on `packages/go`.
 
 ## Setup
 
