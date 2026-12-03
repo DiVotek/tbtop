@@ -5,7 +5,7 @@
 use quick_xml::Reader;
 use quick_xml::Writer;
 use quick_xml::events::attributes::Attribute;
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::events::{BytesStart, BytesText, Event};
 
 /// Turns an uploaded SVG into one that is safe to serve, or refuses it.
 ///
@@ -277,6 +277,9 @@ fn sanitize(svg: &[u8]) -> Option<Vec<u8>> {
     let mut open: Vec<String> = Vec::new();
     let mut skipping = 0usize;
     let mut seen_root = false;
+    // The text of the open `<style>`, checked as a whole when it closes: quick-xml splits it
+    // at comments and CDATA, and `@im<!---->port` is one `@import` once the comment is gone.
+    let mut style = String::new();
 
     loop {
         let event = reader.read_event().ok()?;
@@ -329,7 +332,12 @@ fn sanitize(svg: &[u8]) -> Option<Vec<u8>> {
                     skipping -= 1;
                     continue;
                 }
-                open.pop()?;
+                if open.pop()? == "style" {
+                    let css = std::mem::take(&mut style);
+                    if !unsafe_css(&css) {
+                        writer.write_event(Event::Text(BytesText::new(&css))).ok()?;
+                    }
+                }
                 writer.write_event(Event::End(end)).ok()?;
             }
             Event::Text(t) => {
@@ -340,9 +348,11 @@ fn sanitize(svg: &[u8]) -> Option<Vec<u8>> {
                     }
                     continue;
                 }
-                if skipping > 0
-                    || (open.last().is_some_and(|e| e == "style") && unsafe_css(&content))
-                {
+                if skipping > 0 {
+                    continue;
+                }
+                if open.last().is_some_and(|e| e == "style") {
+                    style.push_str(&content);
                     continue;
                 }
                 writer.write_event(Event::Text(t)).ok()?;
@@ -352,9 +362,11 @@ fn sanitize(svg: &[u8]) -> Option<Vec<u8>> {
                     return None;
                 }
                 let content = std::str::from_utf8(&c).ok()?;
-                if skipping > 0
-                    || (open.last().is_some_and(|e| e == "style") && unsafe_css(content))
-                {
+                if skipping > 0 {
+                    continue;
+                }
+                if open.last().is_some_and(|e| e == "style") {
+                    style.push_str(content);
                     continue;
                 }
                 writer.write_event(Event::CData(c)).ok()?;
@@ -387,6 +399,22 @@ mod tests {
         )
         .expect("cleaned");
         assert_eq!(out, r#"<svg><a><rect width="1"/></a></svg>"#);
+    }
+
+    #[test]
+    fn style_text_is_checked_whole_across_comments_and_cdata() {
+        assert_eq!(
+            clean("<svg><style>@im<!---->port 'http://evil/x.css';</style></svg>").as_deref(),
+            Some("<svg><style></style></svg>")
+        );
+        assert_eq!(
+            clean("<svg><style>@im<![CDATA[port 'http://evil/x.css';]]></style></svg>").as_deref(),
+            Some("<svg><style></style></svg>")
+        );
+        assert_eq!(
+            clean("<svg><style>.a<![CDATA[>b]]>{fill:red}</style></svg>").as_deref(),
+            Some("<svg><style>.a&gt;b{fill:red}</style></svg>")
+        );
     }
 
     #[test]
