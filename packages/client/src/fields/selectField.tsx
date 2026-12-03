@@ -68,6 +68,18 @@ function StaticSingleSelectWithCreate(props: FieldFormProps<SelectValueType, Sel
 	);
 }
 
+/** Radix's value for an option whose value is "" (Radix keeps "" for "nothing picked"). */
+const EMPTY_CHOICE = "\u0000empty";
+
+/** The field value of a Radix pick: the stand-in back to "", Radix's own "" to none. */
+function fromRadix(next: string): string | null {
+	if (next === EMPTY_CHOICE) {
+		return "";
+	}
+
+	return next === "" ? null : next;
+}
+
 interface StaticSelectProps extends FieldFormProps<SelectValueType, SelectOptionsBag> {
 	resolvedLabels?: OptionMap;
 }
@@ -92,10 +104,13 @@ function StaticSingleSelect({
 	// A created option isn't in `choices`; emit it so Radix can match + label it.
 	const isUnlisted = created !== undefined && !choices.some((o) => o.value === current);
 	const selectedOption = choices.find((o) => o.value === current) ?? created;
+	// Radix refuses an item valued "": an explicit empty choice gets a stand-in.
+	const hasEmpty = choices.some((o) => o.value === "");
+	const radixValue = hasEmpty && current === "" ? EMPTY_CHOICE : current;
 	return (
 		<Select
-			value={current}
-			onValueChange={(next) => onChange(next === "" ? null : next)}
+			value={radixValue}
+			onValueChange={(next) => onChange(fromRadix(next))}
 			disabled={disabled}
 		>
 			<SelectTrigger
@@ -120,7 +135,11 @@ function StaticSingleSelect({
 					</SelectItem>
 				)}
 				{choices.map((opt) => (
-					<SelectItem key={opt.value} value={opt.value} textValue={opt.label}>
+					<SelectItem
+						key={opt.value}
+						value={opt.value === "" ? EMPTY_CHOICE : opt.value}
+						textValue={opt.label}
+					>
 						<SelectOptionContent option={opt} />
 					</SelectItem>
 				))}

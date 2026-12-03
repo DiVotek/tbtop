@@ -136,6 +136,7 @@ export const defaultMessages: Messages = {
 	"form.unsaved_guard.leave": "Leave",
 	"form.unsaved_guard.stay": "Stay",
 	"form.submit.validationError": "Please fix the highlighted fields.",
+	"form.submit.hiddenFieldErrors": "Hidden fields have errors: {fields}",
 	"form.unsaved": "Unsaved changes",
 	"table.search.placeholder": "Search…",
 	"table.filters.label": "Filters",

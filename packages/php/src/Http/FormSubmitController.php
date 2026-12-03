@@ -9,6 +9,7 @@ use Inertia\Inertia;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tbtop\Admin\Actions\ActionCtx;
 use Tbtop\Admin\Actions\Effects;
+use Tbtop\Admin\Dsl\DatetimeInput;
 use Tbtop\Admin\Dsl\RuleWalker;
 use Tbtop\Admin\Validation\EmbedsRule;
 
@@ -29,7 +30,7 @@ final class FormSubmitController
         }
 
         $rules = RuleWalker::bindUploadPaths($form->collectRules(), $form->getFields(), $form->recordData());
-        $input = $form->applySecretInput(RichtextInput::restore($request, $request->all()));
+        $input = DatetimeInput::normalize($form->applySecretInput(RichtextInput::restore($request, $request->all())), $form->getFields());
         $validator = Validator::make($input, $rules, [], $form->collectAttributes());
         $validated = EmbedsRule::applyDeclaredKeys($validator->getRules(), $validator->validate());
         $ctx = new ActionCtx(

@@ -4,7 +4,7 @@ import { chromeLayoutFor, describedBy, FieldChrome } from "../fields/fieldChrome
 import { renderTranslatableField as renderTranslatableFieldShared } from "../fields/translatableField";
 import type { Translate } from "../i18n/i18n";
 import { useTranslation } from "../i18n/i18n";
-import { fieldErrorsFromZodIssues } from "../inertia/fieldErrors";
+import { ownFieldError } from "../inertia/fieldErrors";
 import { useReconciled } from "../lib/useReconciled";
 import { getBlockDescriptor } from "../render/blockRegistry";
 import { applyColumnPlacement } from "../render/columnPlacement";
@@ -26,9 +26,10 @@ import { useModalData } from "./modalDataContext";
 import { normalizeFormRecord } from "./normalizeFormRecord";
 import { afterPointerRelease, trackPointerPress } from "./pointerSettle";
 import { renderAsyncError } from "./renderAsyncError";
+import { revalidateField } from "./revalidateField";
 import { scrollToFirstError } from "./scrollToFirstError";
 import { structureChildren } from "./structureChildren";
-import type { ConditionContext, StructureNode } from "./types";
+import type { ConditionContext, FormSchema, StructureNode } from "./types";
 import { useAsyncQuery } from "./useAsyncQuery";
 import { useDependentResets } from "./useDependentResets";
 import { useUnsavedGuard } from "./useUnsavedGuard";
@@ -37,7 +38,7 @@ type Bag = Record<string, unknown>;
 type ControllerHandle = ReturnType<typeof useFormController>;
 
 interface FormBlockOptions extends Partial<AsyncBlock> {
-	schema?: { parse: (input: unknown) => unknown };
+	schema?: FormSchema;
 	children?: StructureNode[];
 	/** Show a confirm dialog when navigating away with unsaved changes. Defaults to true. */
 	guardUnsaved?: boolean;
@@ -89,7 +90,7 @@ export function FormBlock({ options }: FormRenderProps) {
 
 interface BodyProps {
 	initial: Bag;
-	schema?: { parse: (input: unknown) => unknown };
+	schema?: FormSchema;
 	children: StructureNode[] | undefined;
 	guardUnsaved: boolean;
 }
@@ -259,7 +260,9 @@ function renderFieldNode(input: RenderFieldInput): ReactNode {
 	const { descriptor, node, options, disabled, formCtx } = input;
 	const { ctrl, t } = formCtx;
 	const name = node.name as string;
-	const fieldError = ctrl.fieldErrors[name];
+	// A repeater's rows show their own errors; its chrome shows only its own.
+	const fieldError =
+		node.kind === "repeater" ? ownFieldError(ctrl.fieldErrors, name) : ctrl.fieldErrors[name];
 	const label = (options as { label?: string }).label;
 	const condCtx: ConditionContext = { record: undefined, data: ctrl.data, user: null };
 	const staticRequired = (options as { required?: boolean }).required === true;
@@ -365,38 +368,6 @@ function renderTranslatableFieldNode(input: TranslatableFieldInput): ReactNode {
 		locales,
 		renderChild: (child) => renderFormChild(child, formCtx),
 	});
-}
-
-export function revalidateField(ctrl: ControllerHandle, name: string, t: Translate): void {
-	if (!ctrl.schema) {
-		return;
-	}
-	const isChanged = ctrl.changedFields.includes(name);
-	if (!isChanged) {
-		return;
-	}
-	try {
-		ctrl.schema.parse(ctrl.data);
-		clearFieldErrors(ctrl, name);
-	} catch (err) {
-		const fields = fieldErrorsFromZodIssues(err, t, (path) => path[0] === name);
-		if (fields === undefined) {
-			return;
-		}
-		clearFieldErrors(ctrl, name);
-		for (const [field, message] of Object.entries(fields)) {
-			ctrl.setFieldError(field, message);
-		}
-	}
-}
-
-function clearFieldErrors(ctrl: ControllerHandle, name: string): void {
-	const prefix = `${name}.`;
-	for (const field of Object.keys(ctrl.fieldErrors)) {
-		if (field === name || field.startsWith(prefix)) {
-			ctrl.setFieldError(field, null);
-		}
-	}
 }
 
 function mergeName(node: StructureNode): Bag {

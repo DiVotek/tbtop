@@ -5,6 +5,7 @@ namespace Tbtop\Admin\Http;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Tbtop\Admin\Dsl\DatetimeInput;
 use Tbtop\Admin\Dsl\RuleWalker;
 
 /**
@@ -33,6 +34,7 @@ final class SelectCreateController
 
         $rules = RuleWalker::collect($field->creatableFields());
         $attributes = RuleWalker::collectAttributes($field->creatableFields());
+        $request->merge(DatetimeInput::normalize($request->all(), $field->creatableFields()));
         $validated = $request->validate($rules, [], $attributes);
 
         $closure = $field->creatableClosure();

@@ -16,6 +16,32 @@ export function liftNestedErrors(errors: Record<string, string>): Record<string,
 	return lifted;
 }
 
+/**
+ * Whether `errors[root]` is only liftNestedErrors' copy of a nested error
+ * (same message as some `root.*` key) rather than an error of the root's own.
+ * The bag carries no marker, so an own root error that happens to read
+ * exactly like one of its nested errors counts as lifted too.
+ */
+export function isLiftedRootError(errors: Record<string, string>, root: string): boolean {
+	const message = errors[root];
+	if (message === undefined) {
+		return false;
+	}
+	const prefix = `${root}.`;
+	return Object.entries(errors).some(
+		([key, nested]) => key.startsWith(prefix) && nested === message,
+	);
+}
+
+/**
+ * The error a field that renders its nested errors itself (a repeater, whose
+ * rows show `items.0.label`) shows in its own chrome: its own error, never
+ * the lifted copy of a nested one.
+ */
+export function ownFieldError(errors: Record<string, string>, name: string): string | undefined {
+	return isLiftedRootError(errors, name) ? undefined : errors[name];
+}
+
 /** Shape of a zod (or zod-like) parse error, narrowed structurally. */
 export interface ZodLike {
 	issues?: { path: (string | number)[]; message: string }[];

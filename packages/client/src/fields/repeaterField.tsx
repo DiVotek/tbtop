@@ -1,6 +1,7 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "../i18n/i18n";
 import { safeUuid } from "../lib/safeUuid";
+import { useRevalidatePath } from "../structure/revalidateField";
 import type { StructureNode } from "../structure/structure";
 import { Button } from "../ui/button";
 import { groupLabelledBy } from "./fieldChrome";
@@ -52,10 +53,16 @@ export function RepeaterForm({
 		defaultItems > 0 && !disabled ? Array.from({ length: defaultItems }, () => ({})) : [];
 	const items: Item[] = value !== undefined && value !== null ? value : seeded;
 	const { keys, initialIndexOf } = useStableItemKeys(items);
+	const markRowsChanged = useRevalidateOwnOnRowChange(name, items.length);
 
 	function emit(next: Item[], keyMutation: (k: string[]) => string[]): void {
 		keys.current = keyMutation(keys.current);
 		onChange(next);
+	}
+
+	function emitRows(next: Item[], keyMutation: (k: string[]) => string[]): void {
+		markRowsChanged();
+		emit(next, keyMutation);
 	}
 
 	return (
@@ -85,7 +92,7 @@ export function RepeaterForm({
 						);
 						emit(nextItems, (k) => k);
 					}}
-					onRemove={() => emit(removeItem(items, index), (k) => removeAt(k, index))}
+					onRemove={() => emitRows(removeItem(items, index), (k) => removeAt(k, index))}
 					onMoveUp={() =>
 						emit(moveItem(items, index, "up"), (k) => swapAt(k, index, index - 1))
 					}
@@ -99,13 +106,34 @@ export function RepeaterForm({
 				variant="outline"
 				size="sm"
 				disabled={disabled || (maxItems !== undefined && items.length >= maxItems)}
-				onClick={() => emit(addItem(items, subFields), (k) => [...k, safeUuid()])}
+				onClick={() => emitRows(addItem(items, subFields), (k) => [...k, safeUuid()])}
 				className="self-start"
 			>
 				{t("field.repeater.add_item")}
 			</Button>
 		</div>
 	);
+}
+
+/**
+ * Re-checks the repeater's own error (min/max/required) once an add or
+ * remove has committed — the form's data only holds the new rows on the
+ * render after the change, so the check runs from an effect, not the click.
+ * Rows' errors are left to their own blurs.
+ */
+function useRevalidateOwnOnRowChange(name: string, rowCount: number): () => void {
+	const revalidate = useRevalidatePath();
+	const pending = useRef(false);
+	useEffect(() => {
+		if (!pending.current) {
+			return;
+		}
+		pending.current = false;
+		revalidate(name, "own");
+	}, [name, rowCount, revalidate]);
+	return () => {
+		pending.current = true;
+	};
 }
 
 /**
