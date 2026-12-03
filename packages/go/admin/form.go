@@ -75,6 +75,9 @@ func (f *FormBuilder) Wire(ctx *Ctx) (any, error) {
 	if err := f.SeedSecrets(); err != nil {
 		return nil, err
 	}
+	if err := checkRules(ctx, CollectRules(ctx, children)); err != nil {
+		return nil, err
+	}
 	f.seedRecordDependents(ctx, children)
 	options := map[string]any{"name": f.name, "children": f.children}
 	if f.guard != nil {
@@ -249,26 +252,48 @@ func repeaterRows(field *RepeaterField) any {
 
 var instantPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[T ]`)
 
-// normalizeDates cuts a date field's instant to its day in the app timezone.
+// normalizeDates cuts a date field's instant to its day in the app timezone,
+// and sends a datetime field's value as a UTC instant: the client's picker
+// reads a bare "Y-m-d H:i:s" in the browser's zone, so an app-local wall clock
+// would shift by the zones' difference on every save.
 func normalizeDates(ctx *Ctx, record map[string]any, children []any) map[string]any {
 	out := copyMap(record)
 	for _, field := range topLevelFields(children) {
-		if _, ok := field.(*DateField); !ok {
-			continue
-		}
-		switch v := out[field.FieldName()].(type) {
-		case time.Time:
-			out[field.FieldName()] = v.In(ctx.location()).Format("2006-01-02")
-		case string:
-			if instantPattern.MatchString(v) {
-				if t, ok := parseMoment(ctx, v); ok {
-					out[field.FieldName()] = t.Format("2006-01-02")
-				}
+		name := field.FieldName()
+		switch field.(type) {
+		case *DateField:
+			if t, ok := recordMoment(ctx, out[name]); ok {
+				out[name] = t.In(ctx.location()).Format("2006-01-02")
+			}
+		case *DatetimeField:
+			if t, ok := recordMoment(ctx, out[name]); ok && !field.core().IsTranslatable() {
+				out[name] = t.UTC().Format(time.RFC3339)
 			}
 		}
 	}
 
 	return out
+}
+
+// recordMoment reads a time.Time, or a string that starts with a day; a
+// string without an offset is a wall clock in the app timezone.
+func recordMoment(ctx *Ctx, value any) (time.Time, bool) {
+	switch v := value.(type) {
+	case time.Time:
+		return v, !v.IsZero()
+	case *time.Time:
+		if v == nil || v.IsZero() {
+			return time.Time{}, false
+		}
+
+		return *v, true
+	case string:
+		if instantPattern.MatchString(v) {
+			return parseMoment(ctx, v)
+		}
+	}
+
+	return time.Time{}, false
 }
 
 // normalizeTranslatable puts a legacy scalar of a translatable field into the default locale.

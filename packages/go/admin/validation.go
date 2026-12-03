@@ -162,6 +162,14 @@ func passes(ctx *Ctx, in ruleInput, t target, opts ValidateOptions) (bool, strin
 
 		return matched == (in.name == "regex"), "", nil
 	}
+	if _, ok := dateRules[in.name]; ok {
+		return passesDateRule(ctx, in, t), "", nil
+	}
+	if in.name == "date_format" {
+		ok, err := passesDateFormat(ctx, in)
+
+		return ok, "", err
+	}
 	if check, ok := checks[in.name]; ok {
 		return check(in), "", nil
 	}
@@ -286,6 +294,7 @@ func ruleMessage(ctx *Ctx, in ruleInput, t target, opts ValidateOptions) string 
 		"attribute": attr, "other": attribute(first), "value": value,
 		"values": valuesReplacement(in.name, in.params, attribute),
 		"min":    first, "max": maxValue, "size": first, "digits": first,
+		"date": dateReplacement(ctx, first, attribute), "format": first,
 	}
 
 	return formatMessage(messageTemplate(ctx, in, opts), replacements)
@@ -691,7 +700,13 @@ var validationMessages = map[string]string{
 	"between.string":       "The :attribute field must be between :min and :max characters.",
 	"boolean":              "The :attribute field must be true or false.",
 	"confirmed":            "The :attribute field confirmation does not match.",
+	"after":                "The :attribute field must be a date after :date.",
+	"after_or_equal":       "The :attribute field must be a date after or equal to :date.",
+	"before":               "The :attribute field must be a date before :date.",
+	"before_or_equal":      "The :attribute field must be a date before or equal to :date.",
 	"date":                 "The :attribute field must be a valid date.",
+	"date_equals":          "The :attribute field must be a date equal to :date.",
+	"date_format":          "The :attribute field must match the format :format.",
 	"different":            "The :attribute field and :other must be different.",
 	"digits":               "The :attribute field must be :digits digits.",
 	"digits_between":       "The :attribute field must be between :min and :max digits.",
