@@ -16,6 +16,9 @@ use super::panel::{
 
 /// Session key the panel stores the chosen UI locale under (`POST {prefix}/locale`).
 pub const LOCALE_SESSION_KEY: &str = "tbtop.locale";
+/// Where laravel (and laravel-rust's `Redirect::intended`) keep the page a guest was sent
+/// away from; [`LoginPage`](crate::LoginPage) returns there after sign-in.
+pub const INTENDED_SESSION_KEY: &str = "url.intended";
 
 type LogoutHandler = Arc<dyn Fn(Option<&AuthUser>) + Send + Sync>;
 
