@@ -63,4 +63,6 @@ func TestContentLocalesAreReadPerRequest(t *testing.T) {
 
 	readErr = errors.New("languages table unreachable")
 	panels.Page("post").AssertStatus(500)
+	// An error page needs no content locales: its 404 stays a 404.
+	panels.Page("missing").AssertStatus(404)
 }

@@ -16,18 +16,23 @@ const sessionLocale = "tbtop.locale"
 
 // requestCtx is the request's admin context: user, locale, gate, timezone.
 func (p *Panel) requestCtx(r *web.Request) (*Ctx, error) {
+	return p.buildCtx(r, p.contentLocales)
+}
+
+// buildCtx is requestCtx with its content locales read by locales.
+func (p *Panel) buildCtx(r *web.Request, locales func(*web.Request) ([]string, string, error)) (*Ctx, error) {
 	ctx := NewCtx(r.Context())
 	ctx.panel = p
 	ctx.User = p.user(r)
 	ctx.Locale = p.currentLocale(r, ctx.User)
 	ctx.Messages = p.Messages[ctx.Locale]
 	ctx.ValidationMessages = p.ValidationMessages[ctx.Locale]
-	locales, def, err := p.contentLocales(r)
+	contentLocales, def, err := locales(r)
 	if err != nil {
 		return nil, err
 	}
-	if len(locales) > 0 {
-		ctx.ContentLocales = locales
+	if len(contentLocales) > 0 {
+		ctx.ContentLocales = contentLocales
 	}
 	if def != "" {
 		ctx.DefaultContentLocale = def
@@ -70,6 +75,12 @@ func (p *Panel) contentLocales(r *web.Request) ([]string, string, error) {
 			return locales, def, nil
 		}
 	}
+
+	return p.staticContentLocales(r)
+}
+
+// staticContentLocales are ContentLocales and DefaultContentLocale.
+func (p *Panel) staticContentLocales(*web.Request) ([]string, string, error) {
 	def := p.DefaultContentLocale
 	if def == "" && len(p.ContentLocales) > 0 {
 		def = p.ContentLocales[0]
@@ -787,7 +798,9 @@ func (p *Panel) errorPage(r *web.Request, status int) *web.Response {
 // renderErrorPage is errorPage; refused is a user a Gate turned away, who gets
 // the center layout and no nav.
 func (p *Panel) renderErrorPage(r *web.Request, status int, refused bool) *web.Response {
-	ctx, err := p.requestCtx(r)
+	// An error page edits no content: a failed ContentLocalesFor must not
+	// turn its 404 or 403 into a 500.
+	ctx, err := p.buildCtx(r, p.staticContentLocales)
 	if err != nil {
 		return web.Fail(err)
 	}
