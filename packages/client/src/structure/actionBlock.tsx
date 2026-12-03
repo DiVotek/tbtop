@@ -1,6 +1,7 @@
 import { Link } from "@inertiajs/react";
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { errorMessage } from "../data/envelope";
 import { fieldErrorsFromZodIssues, liftNestedErrors } from "../inertia/fieldErrors";
 import { isExternalUrl } from "../lib/externalUrl";
 import { Button } from "../ui/button";
@@ -184,17 +185,7 @@ async function runHandlerWithValidation(input: RunInput): Promise<void> {
 
 function reportActionError(err: unknown, ctx: ClientActionContext): void {
 	console.error("[action] handler error", err);
-	ctx.notify({ kind: "error", message: extractMessage(err) });
-}
-
-function extractMessage(err: unknown): string {
-	if (err instanceof Error && err.message) {
-		return err.message;
-	}
-	if (typeof err === "string" && err.length > 0) {
-		return err;
-	}
-	return "Action failed";
+	ctx.notify({ kind: "error", message: errorMessage(err, "Action failed") });
 }
 
 function preFlightSchemaParse(handle: FormControllerInternal, ctx: ClientActionContext): boolean {

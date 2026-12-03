@@ -3,6 +3,7 @@
  * folder CRUD — plus pure utilities shared across media components.
  */
 import type { useClient } from "../data/client";
+import { errorMessage } from "../data/envelope";
 import type { MediaFolder, MediaItem, MediaListResponse } from "./types";
 
 // ─── API helpers (non-hook) ────────────────────────────────────────────────────
@@ -156,13 +157,7 @@ export async function deleteFolder(
 // ─── Utilities ────────────────────────────────────────────────────────────────
 
 export function extractMessage(err: unknown): string {
-	if (err instanceof Error) {
-		return err.message;
-	}
-	if (typeof err === "string") {
-		return err;
-	}
-	return "Request failed";
+	return errorMessage(err, "Request failed");
 }
 
 export function formatBytes(bytes: number): string {

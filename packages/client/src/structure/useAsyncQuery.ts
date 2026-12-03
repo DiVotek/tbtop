@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { errorMessage } from "../data/envelope";
 import { useLatest } from "../lib/useLatest";
 import type { ClientActionContext } from "./types";
 
@@ -62,7 +63,7 @@ export function useAsyncQuery<T>(input: UseAsyncQueryInput<T>): {
 				setState((prev) =>
 					keep && prev.kind === "loaded"
 						? prev
-						: { kind: "error", message: extractMessage(err) },
+						: { kind: "error", message: errorMessage(err, "Query failed") },
 				);
 			},
 		});
@@ -126,14 +127,4 @@ function useRefetchTicks() {
 		}),
 		[tick, refetch, refetchSilently],
 	);
-}
-
-function extractMessage(err: unknown): string {
-	if (err instanceof Error) {
-		return err.message;
-	}
-	if (typeof err === "string") {
-		return err;
-	}
-	return "Query failed";
 }

@@ -16,6 +16,8 @@ import {
 } from "../../ui/dropdown-menu";
 import { ActionBlock } from "../actionBlock";
 import { type ActionOptionsBag, actionKey } from "../actionBlock.shared";
+import { MenuModalHostCtx } from "../menuModalContext";
+import { useMenuModal } from "../menuModalHost";
 import { isNodeDisabled, isNodeHidden } from "../meta";
 import { useNearestRow } from "../rowContext";
 import type { ActionConfig, ConditionContext, NodeMeta, StructureNode } from "../types";
@@ -78,6 +80,7 @@ function RowActionGroup({
 	condCtx: ConditionContext;
 }) {
 	const t = useTranslation();
+	const menu = useMenuModal();
 	const visible = (entry.children ?? [])
 		.filter((child) => !isNodeHidden(child.meta, condCtx))
 		.map((child) => ({ child, disabled: isNodeDisabled(child.meta, condCtx) }));
@@ -85,37 +88,46 @@ function RowActionGroup({
 		return null;
 	}
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					aria-label={entry.label || t("table.actions.label")}
-					data-testid="action-group-trigger"
+		<>
+			<DropdownMenu open={menu.menuOpen} onOpenChange={menu.setMenuOpen}>
+				<DropdownMenuTrigger asChild>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						aria-label={entry.label || t("table.actions.label")}
+						data-testid="action-group-trigger"
+					>
+						<MoreHorizontal className="size-4" aria-hidden />
+					</Button>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent
+					align="end"
+					data-testid="action-group-menu"
+					onCloseAutoFocus={menu.onCloseAutoFocus}
 				>
-					<MoreHorizontal className="size-4" aria-hidden />
-				</Button>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" data-testid="action-group-menu">
-				{visible.map(({ child, disabled }) => {
-					const opts = child.options as ActionOptionsBag;
-					return (
-						<DropdownMenuItem
-							key={actionKey(opts)}
-							asChild
-							onSelect={(e) => e.preventDefault()}
-						>
-							<div className="w-full">
-								<ActionBlock
-									options={opts}
-									meta={child.meta ?? {}}
-									disabled={disabled}
-								/>
-							</div>
-						</DropdownMenuItem>
-					);
-				})}
-			</DropdownMenuContent>
-		</DropdownMenu>
+					<MenuModalHostCtx.Provider value={menu.host}>
+						{visible.map(({ child, disabled }) => {
+							const opts = child.options as ActionOptionsBag;
+							return (
+								<DropdownMenuItem
+									key={actionKey(opts)}
+									asChild
+									onSelect={(e) => e.preventDefault()}
+								>
+									<div className="w-full">
+										<ActionBlock
+											options={opts}
+											meta={child.meta ?? {}}
+											disabled={disabled}
+										/>
+									</div>
+								</DropdownMenuItem>
+							);
+						})}
+					</MenuModalHostCtx.Provider>
+				</DropdownMenuContent>
+			</DropdownMenu>
+			{menu.modal}
+		</>
 	);
 }

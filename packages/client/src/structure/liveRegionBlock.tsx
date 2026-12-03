@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorMessage } from "../data/envelope";
 import { readDeps, useFieldDependencies } from "../fields/fieldDependencies";
 import type { RenderProps } from "../render/blockRegistry";
 import { useClientActionContext } from "./actionContext";
@@ -68,7 +69,7 @@ export function LiveRegionBlock({ options, renderChild }: RenderProps<LiveRegion
 					return;
 				}
 				setReloading(false);
-				setError(extractMessage(err));
+				setError(errorMessage(err, "Query failed"));
 			},
 		);
 	}, [depsKey, query]);
@@ -87,14 +88,4 @@ export function LiveRegionBlock({ options, renderChild }: RenderProps<LiveRegion
 			{error !== null && <AsyncErrorBox testId="live-region-error" message={error} />}
 		</div>
 	);
-}
-
-function extractMessage(err: unknown): string {
-	if (err instanceof Error) {
-		return err.message;
-	}
-	if (typeof err === "string") {
-		return err;
-	}
-	return "Query failed";
 }

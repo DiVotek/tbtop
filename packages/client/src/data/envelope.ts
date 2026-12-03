@@ -109,6 +109,21 @@ export function isTabletopError(err: unknown): err is TabletopError {
 	);
 }
 
+/**
+ * The human-readable message of anything a handler can throw: an `Error`, a
+ * plain string, or a `TabletopError` — the plain object the data client throws
+ * for a non-2xx response, which is not an `Error` instance. Empty → `fallback`.
+ */
+export function errorMessage(err: unknown, fallback: string): string {
+	if ((err instanceof Error || isTabletopError(err)) && err.message) {
+		return err.message;
+	}
+	if (typeof err === "string" && err.length > 0) {
+		return err;
+	}
+	return fallback;
+}
+
 async function safeJson(response: Response): Promise<unknown> {
 	try {
 		return await response.json();

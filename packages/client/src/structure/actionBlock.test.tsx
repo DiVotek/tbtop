@@ -345,3 +345,46 @@ describe("Action badge sits on its own trigger", () => {
 		});
 	}
 });
+
+describe("Action error message from a server rejection", () => {
+	const originalError = console.error;
+	const originalToastError = toast.error;
+	let toastErrorSpy: ReturnType<typeof mock>;
+	beforeEach(() => {
+		console.error = mock(() => {});
+		toastErrorSpy = mock(() => "id");
+		(toast as unknown as { error: typeof toastErrorSpy }).error = toastErrorSpy;
+	});
+	afterEach(() => {
+		console.error = originalError;
+		(toast as unknown as { error: typeof originalToastError }).error = originalToastError;
+	});
+
+	test("a 403 envelope's message reaches the toast instead of 'Action failed'", async () => {
+		const node = s.stack([
+			s.action({
+				name: "publish",
+				handler: async (ctx) => {
+					await ctx.client.post("/actions/publish", {});
+				},
+			}),
+		]);
+		const Wrap = wrap(() =>
+			Response.json(
+				{
+					error: {
+						code: "unauthorized",
+						message: "An archived product can't be published.",
+					},
+				},
+				{ status: 403 },
+			),
+		);
+		const { findByTestId } = render(<Wrap>{renderNode(node)}</Wrap>);
+		const btn = await findByTestId("action-publish");
+		await act(async () => {
+			fireEvent.click(btn);
+		});
+		expect(toastErrorSpy.mock.calls[0]?.[0]).toBe("An archived product can't be published.");
+	});
+});

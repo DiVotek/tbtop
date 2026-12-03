@@ -8,6 +8,8 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { MenuModalHostCtx } from "./menuModalContext";
+import { useMenuModal } from "./menuModalHost";
 import { useNearestRow } from "./rowContext";
 import type { StructureNode } from "./structure";
 
@@ -43,6 +45,7 @@ interface GroupProps {
 
 function ActionGroupDropdown({ label, nodes, renderChild }: GroupProps) {
 	const row = useNearestRow();
+	const menu = useMenuModal();
 
 	// Inside a table row: icon-only trigger (MoreHorizontal); outside: label + chevron.
 	const trigger = row ? (
@@ -63,17 +66,26 @@ function ActionGroupDropdown({ label, nodes, renderChild }: GroupProps) {
 	);
 
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" data-testid="action-group-menu">
-				{nodes?.map((child, i) => (
-					// biome-ignore lint/suspicious/noArrayIndexKey: structure nodes are positional
-					<DropdownMenuItem key={i} asChild>
-						<div className="w-full">{renderChild(child)}</div>
-					</DropdownMenuItem>
-				))}
-			</DropdownMenuContent>
-		</DropdownMenu>
+		<>
+			<DropdownMenu open={menu.menuOpen} onOpenChange={menu.setMenuOpen}>
+				<DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+				<DropdownMenuContent
+					align="end"
+					data-testid="action-group-menu"
+					onCloseAutoFocus={menu.onCloseAutoFocus}
+				>
+					<MenuModalHostCtx.Provider value={menu.host}>
+						{nodes?.map((child, i) => (
+							// biome-ignore lint/suspicious/noArrayIndexKey: structure nodes are positional
+							<DropdownMenuItem key={i} asChild>
+								<div className="w-full">{renderChild(child)}</div>
+							</DropdownMenuItem>
+						))}
+					</MenuModalHostCtx.Provider>
+				</DropdownMenuContent>
+			</DropdownMenu>
+			{menu.modal}
+		</>
 	);
 }
 
