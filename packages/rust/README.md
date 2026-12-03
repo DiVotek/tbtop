@@ -2,6 +2,11 @@
 
 Contract-first Rust DSL and Laravel for Rust (`laravel-rust`) server runtime for **Tabletop Admin**, rendered by `@tbtop/inertia-admin` over Inertia.
 
+**Website: [tbtop.dev/rust](https://tbtop.dev/rust)**
+
+> **Early alpha.** The port runs, but it is not on crates.io yet and its API can change at any
+> time. To try it, clone the `rust` branch and run the [demo app](../../apps/rust-demo).
+
 ## Highlights
 
 - **100% wire-contract parity** with `packages/contracts/structure.schema.json` and `packages/contracts/fixtures/kitchen-sink.json` (verified byte-for-byte including key order).
