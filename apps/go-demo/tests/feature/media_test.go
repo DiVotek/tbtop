@@ -425,6 +425,37 @@ func TestDemoMediaPagesCreateAndDeleteWithTheFile(t *testing.T) {
 	client.Disk("public").AssertMissing(path)
 }
 
+// A package imports a file through Panel.ImportMedia (the cms pages API's
+// POST media) with the URL import's checks; a refusal names its message.
+func TestImportMediaAddsAFileForAPackage(t *testing.T) {
+	client := librarian(t)
+	panel.MediaLibrary.Fetch = fetchFrom(map[string]func() *http.Response{
+		"https://cdn.example.com/img/cat.png": answer(200, "image/png", pngOf(40, 40)),
+		"https://cdn.example.com/page":        answer(200, "text/html", []byte("<html>")),
+	})
+	p := admin.From(client.Context()).Panel("admin")
+
+	item, err := p.ImportMedia(client.Context(), admin.MediaImport{URL: "https://cdn.example.com/img/cat.png", Name: "Kitty", Alt: "A cat"})
+	if err != nil || item.ID == 0 || !strings.HasSuffix(item.URL, ".png") {
+		t.Fatalf("ImportMedia = %+v, %v", item, err)
+	}
+	client.AssertDatabaseHas("tbtop_media", map[string]any{"id": item.ID, "name": "Kitty", "alt": "A cat"})
+
+	_, err = p.ImportMedia(client.Context(), admin.MediaImport{URL: "https://cdn.example.com/page"})
+	var refusal *admin.MediaRefusal
+	if !errors.As(err, &refusal) || refusal.Reason != "mime_not_allowed" {
+		t.Fatalf("a page = %v, want a mime_not_allowed refusal", err)
+	}
+	if got := (&admin.Ctx{Locale: "en"}).Trans("media.errors." + refusal.Reason); got != "This file type is not allowed." {
+		t.Errorf("message = %q", got)
+	}
+	_, err = p.ImportMedia(client.Context(), admin.MediaImport{URL: "http://127.0.0.1/a.png"})
+	if !errors.As(err, &refusal) || refusal.Reason != "blocked_url" {
+		t.Errorf("a private address = %v, want blocked_url", err)
+	}
+	client.AssertDatabaseCount("tbtop_media", 1)
+}
+
 func TestMediaUploadSanitizesSVGAndRefusesABrokenOne(t *testing.T) {
 	client := librarian(t)
 	dirty := `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script><rect width="5" height="5"/></svg>`
@@ -443,5 +474,8 @@ func TestMediaUploadSanitizesSVGAndRefusesABrokenOne(t *testing.T) {
 	client.Upload("/admin/api/media/upload", nil, webtest.File{Field: "file", Name: "broken.svg", Content: []byte(`<svg xmlns="http://www.w3.org/2000/svg"><g>`)}).
 		AssertUnprocessable().AssertJSONPath("message", "This file is corrupted or is not a valid SVG.")
 	client.Upload("/admin/upload-demo/uploads/doc", nil, webtest.File{Field: "file", Name: "logo.svg", Content: []byte(dirty)}).AssertOK()
+	client.Upload("/admin/api/media/upload", nil, webtest.File{Field: "file", Name: "fake.svg", Content: pixel}).
+		AssertUnprocessable().AssertJSONPath("message", "This file is corrupted or is not a valid SVG.")
+	client.Upload("/admin/upload-demo/uploads/doc", nil, webtest.File{Field: "file", Name: "fake.svg", Content: pixel}).AssertUnprocessable()
 	client.AssertDatabaseCount("tbtop_media", 1)
 }

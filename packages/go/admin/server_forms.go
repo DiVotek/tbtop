@@ -118,6 +118,9 @@ func (c *endpointCtx) submitFormOutcome(name string, body map[string]any) (*Form
 	actx := c.baseActionCtx(map[string]any{})
 	actx.Form = fr.apply(data)
 	outcome, err := form.SubmitHandler()(actx)
+	if errs, ok := fieldErrors(err); ok {
+		return &FormOutcome{Errors: errs}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

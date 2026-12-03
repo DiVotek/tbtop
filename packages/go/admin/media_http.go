@@ -368,7 +368,7 @@ func (c *mediaCall) upload() (*web.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	row, err := c.p.createMedia(c.ctx, file, optionalID(data["folderId"]), "")
+	row, err := c.p.createMedia(c.ctx, file, optionalID(data["folderId"]), "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +406,7 @@ func (c *mediaCall) importURL() (*web.Response, error) {
 		return nil, err
 	}
 	name, _ := data["name"].(string)
-	row, err := c.p.createMedia(c.ctx, file, optionalID(data["folderId"]), name)
+	row, err := c.p.createMedia(c.ctx, file, optionalID(data["folderId"]), name, "")
 	var refusal *ingestError
 	if errors.As(err, &refusal) && refusal.reason == reasonStoreFailed {
 		// PHP's import reports a failed store as a failed download.

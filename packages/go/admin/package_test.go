@@ -134,6 +134,9 @@ func TestBrokenPanelsStopTheApplication(t *testing.T) {
 			{Prefix: "/admin", Pages: []*admin.Page{page("posts/{post}x")}},
 		}, "must be a whole segment"},
 		"no panels": {nil, "at least one panel"},
+		"unknown home": {[]*admin.Panel{
+			{Prefix: "/admin", Home: "dashbord", Pages: []*admin.Page{page("dashboard")}},
+		}, `Panel.Home "dashbord" names no page`},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
