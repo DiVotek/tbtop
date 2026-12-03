@@ -1,7 +1,6 @@
 import { Link } from "@inertiajs/react";
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Translate } from "../i18n/i18n";
 import { fieldErrorsFromZodIssues, liftNestedErrors } from "../inertia/fieldErrors";
 import { isExternalUrl } from "../lib/externalUrl";
 import { Button } from "../ui/button";
@@ -23,6 +22,7 @@ import { ModalActionBlock } from "./modalActionBlock";
 import { useNearestRow } from "./rowContext";
 import { useNearestTriggerVariant } from "./triggerVariantContext";
 import type { ClientActionContext } from "./types";
+import { validationToastMessage } from "./validationToast";
 
 type ActionOptions = ActionOptionsBag;
 
@@ -167,22 +167,15 @@ async function runHandlerWithValidation(input: RunInput): Promise<void> {
 		if (
 			input.preflight &&
 			input.formHandle &&
-			!preFlightSchemaParse(input.formHandle, input.ctx.t)
+			!preFlightSchemaParse(input.formHandle, input.ctx)
 		) {
 			input.formHandle.notifyErrorsApplied();
 			return;
 		}
 		await input.handler(input.ctx);
 	} catch (err) {
-		if (input.formHandle && tryApplyServerFieldErrors(err, input.formHandle)) {
+		if (input.formHandle && tryApplyServerFieldErrors(err, input.formHandle, input.ctx)) {
 			input.formHandle.notifyErrorsApplied();
-			// Field errors alone are easy to miss on a long form or in a modal
-			// where the offending field is out of the viewport — surface a toast
-			// alongside the scroll-into-view so a failed submit is never silent.
-			input.ctx.notify({
-				kind: "error",
-				message: input.ctx.t("form.submit.validationError"),
-			});
 			return;
 		}
 		reportActionError(err, input.ctx);
@@ -204,7 +197,7 @@ function extractMessage(err: unknown): string {
 	return "Action failed";
 }
 
-function preFlightSchemaParse(handle: FormControllerInternal, t: Translate): boolean {
+function preFlightSchemaParse(handle: FormControllerInternal, ctx: ClientActionContext): boolean {
 	if (!handle.schema) {
 		return true;
 	}
@@ -212,22 +205,47 @@ function preFlightSchemaParse(handle: FormControllerInternal, t: Translate): boo
 		handle.schema.parse(handle.data);
 		return true;
 	} catch (err) {
-		const fields = fieldErrorsFromZodIssues(err, t);
+		const fields = fieldErrorsFromZodIssues(err, ctx.t);
 		if (!fields || Object.keys(fields).length === 0) {
 			throw err;
 		}
 		applyFieldErrors(fields, handle);
+		notifyBlockedSubmit(fields, handle, ctx);
 		return false;
 	}
 }
 
-function tryApplyServerFieldErrors(err: unknown, handle: FormControllerInternal): boolean {
+function tryApplyServerFieldErrors(
+	err: unknown,
+	handle: FormControllerInternal,
+	ctx: ClientActionContext,
+): boolean {
 	const fields = readFieldErrors(err);
 	if (!fields) {
 		return false;
 	}
 	applyFieldErrors(liftNestedErrors(fields), handle);
+	notifyBlockedSubmit(fields, handle, ctx);
 	return true;
+}
+
+/**
+ * Field errors alone are easy to miss on a long form, in a modal, or on a
+ * field the form hides — a toast goes with the scroll-into-view so a
+ * blocked submit is never silent.
+ */
+function notifyBlockedSubmit(
+	fields: Record<string, string>,
+	handle: FormControllerInternal,
+	ctx: ClientActionContext,
+): void {
+	const message = validationToastMessage({
+		schema: handle.schema,
+		data: handle.data,
+		fields,
+		t: ctx.t,
+	});
+	ctx.notify({ kind: "error", message });
 }
 
 function applyFieldErrors(fields: Record<string, string>, handle: FormControllerInternal): void {

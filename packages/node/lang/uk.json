@@ -120,6 +120,7 @@
 	"form.unsaved_guard.leave": "Покинути",
 	"form.unsaved_guard.stay": "Залишитись",
 	"form.submit.validationError": "Виправте виділені поля.",
+	"form.submit.hiddenFieldErrors": "Помилки в прихованих полях: {fields}",
 	"form.unsaved": "Незбережені зміни",
 	"table.summary.sum": "Сума",
 	"table.summary.avg": "Середнє",

@@ -5,9 +5,9 @@ import type {
 	NodeMeta,
 	StructureNode,
 } from "../structure/types";
-import { collectConstraints } from "./collectConstraints";
+import { collectFormFields } from "./collectConstraints";
 import { type ConditionAst, compileCondition } from "./conditionCompiler";
-import { compileConstraints } from "./constraints";
+import { compileFormSchema } from "./formSchema";
 import { materializeActionOptions } from "./materializeActions";
 import { routed, rowCtx } from "./materializeFieldPath";
 import { materializeChart, materializeStat, selectOptionsEndpoint } from "./materializeHelpers";
@@ -198,13 +198,13 @@ function materializeForm(node: StructureNode, ctx: WalkCtx): StructureNode {
 	const formCtx: WalkCtx = { ...ctx, formName: name, formNode: node };
 	const options = walkChildren(node.options as Bag, formCtx);
 	const record = ctx.data[name] ?? {};
-	const constraints = collectConstraints(node, ctx.defaultContentLocale);
+	const fields = collectFormFields(node, ctx.defaultContentLocale);
 	return {
 		...node,
 		options: {
 			...options,
 			query: () => Promise.resolve(record),
-			schema: compileConstraints(constraints),
+			schema: compileFormSchema(fields),
 		},
 	};
 }

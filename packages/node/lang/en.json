@@ -120,6 +120,7 @@
 	"form.unsaved_guard.leave": "Leave",
 	"form.unsaved_guard.stay": "Stay",
 	"form.submit.validationError": "Please fix the highlighted fields.",
+	"form.submit.hiddenFieldErrors": "Hidden fields have errors: {fields}",
 	"form.unsaved": "Unsaved changes",
 	"table.summary.sum": "Sum",
 	"table.summary.avg": "Average",
