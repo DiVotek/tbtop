@@ -34,7 +34,7 @@ func (c *endpointCtx) rulesFor(children []any, records []any) formRules {
 	hostRules := c.panel.hostRules()
 	rules = c.bindUploads(rules, children, records, hostRules)
 	apply := c.bindEmbeds(rules, children, records, hostRules)
-	bindSources(ctx, rules, children, hostRules)
+	bindSources(ctx, rules, children, records, hostRules)
 
 	return formRules{rules: rules, attributes: CollectAttributes(ctx, children), hostRules: hostRules, apply: apply}
 }

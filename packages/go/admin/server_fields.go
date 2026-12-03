@@ -123,7 +123,7 @@ func (c *endpointCtx) miniForm(fields []Field) (map[string]any, error) {
 	}
 	input := normalizeDatetimeInput(c.ctx(), bag(EmptyToNull(c.body())), children)
 	rules, hostRules := CollectRules(c.ctx(), children), c.panel.hostRules()
-	bindSources(c.ctx(), rules, children, hostRules)
+	bindSources(c.ctx(), rules, children, nil, hostRules)
 	fr := formRules{rules: rules, attributes: CollectAttributes(c.ctx(), children), hostRules: hostRules}
 
 	return c.validated(input, fr)

@@ -11,7 +11,9 @@ import (
 /* Option sources: a select or relation reads its options from a model query
 (From) or a closure (Search). From also holds the submitted value to that
 query: a key the query does not return fails validation, per element when
-the field is multiple, with the field's DependsOn values applied. */
+the field is multiple, with the field's DependsOn values applied. A key the
+stored record already holds passes, so a saved choice the query has since
+dropped does not block the save. */
 
 // Lookup is what an option search is asked: a term, or the keys whose labels
 // the client needs (a stored value beyond the search limit), with the field's
@@ -123,8 +125,10 @@ func (f *RelationField) FromUsing[T any](query func(ctx *Ctx, deps map[string]st
 // sourceRule is the rule that holds a key to its field's source.
 const sourceRule = "tbtop_source"
 
-// bindSources adds the source check to every field read From a query.
-func bindSources(ctx *Ctx, rules map[string][]string, children []any, hostRules map[string]HostRule) {
+// bindSources adds the source check to every field read From a query. A key
+// the stored records already hold under the field passes unchecked, so a
+// saved choice the query no longer returns (archived, deleted) keeps saving.
+func bindSources(ctx *Ctx, rules map[string][]string, children []any, records []any, hostRules map[string]HostRule) {
 	sources := map[string]*fieldCore{}
 	for key, field := range FieldsByKey(children, "") {
 		if core := field.core(); core.source != nil && core.included(ctx) {
@@ -136,20 +140,21 @@ func bindSources(ctx *Ctx, rules map[string][]string, children []any, hostRules 
 		return
 	}
 	hostRules[sourceRule] = HostRule{
-		Message: "The selected :attribute is invalid.",
+		Message: ctx.Trans("validation.source"),
 		withData: func(ctx *Ctx, data any, value any, params []string, key string) (bool, string, error) {
-			core := sources[strings.Join(params, ",")]
+			pattern := strings.Join(params, ",")
+			core := sources[pattern]
 			if core == nil {
 				return false, "", fmt.Errorf("no source for %q", key)
 			}
 
-			return inSource(ctx, core, data, value, key)
+			return inSource(ctx, core, data, value, key, storedKeys(records, pattern))
 		},
 	}
 }
 
-// inSource reports every submitted key is one the field's query returns.
-func inSource(ctx *Ctx, core *fieldCore, data any, value any, key string) (bool, string, error) {
+// inSource reports every submitted key is stored already or one the field's query returns.
+func inSource(ctx *Ctx, core *fieldCore, data any, value any, key string, stored map[string]bool) (bool, string, error) {
 	list, isList := value.([]any)
 	if !isList {
 		list = []any{value}
@@ -160,7 +165,7 @@ func inSource(ctx *Ctx, core *fieldCore, data any, value any, key string) (bool,
 		if !ok {
 			return false, "", nil
 		}
-		if text != "" {
+		if text != "" && !stored[text] {
 			keys = append(keys, text)
 		}
 	}
@@ -184,6 +189,54 @@ func inSource(ctx *Ctx, core *fieldCore, data any, value any, key string) (bool,
 	return true, "", nil
 }
 
+// storedKeys are the keys the records hold under a rule key: every row's
+// value for a repeater row's field ("rows.*.products").
+func storedKeys(records []any, pattern string) map[string]bool {
+	out := map[string]bool{}
+	for _, record := range records {
+		for _, value := range valuesAtPattern(record, strings.Split(pattern, ".")) {
+			list, ok := normalizeData(value).([]any)
+			if !ok {
+				list = []any{value}
+			}
+			for _, v := range list {
+				if text, ok := scalarText(v); ok && text != "" {
+					out[text] = true
+				}
+			}
+		}
+	}
+
+	return out
+}
+
+func valuesAtPattern(value any, segments []string) []any {
+	if len(segments) == 0 {
+		return []any{value}
+	}
+	if segments[0] != "*" {
+		child, ok := dataChild(normalizeData(value), segments[0])
+		if !ok {
+			return nil
+		}
+
+		return valuesAtPattern(child, segments[1:])
+	}
+	out := []any{}
+	switch v := normalizeData(value).(type) {
+	case []any:
+		for _, row := range v {
+			out = append(out, valuesAtPattern(row, segments[1:])...)
+		}
+	case map[string]any:
+		for _, row := range v {
+			out = append(out, valuesAtPattern(row, segments[1:])...)
+		}
+	}
+
+	return out
+}
+
 // depsAt reads each dependency beside key (a repeater row's sibling) or at the root.
 func depsAt(data any, key string, declared []string) map[string]string {
 	out := map[string]string{}
@@ -202,4 +255,35 @@ func depsAt(data any, key string, declared []string) map[string]string {
 	}
 
 	return out
+}
+
+// normalizeData reads a typed list or map from a record ([]map[string]any,
+// []int64) as the []any / map[string]any validation data holds.
+func normalizeData(value any) any {
+	switch value.(type) {
+	case nil, []any, map[string]any:
+		return value
+	}
+	rv := reflect.ValueOf(value)
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Array:
+		out := make([]any, rv.Len())
+		for i := range out {
+			out[i] = rv.Index(i).Interface()
+		}
+
+		return out
+	case reflect.Map:
+		if rv.Type().Key().Kind() != reflect.String {
+			return value
+		}
+		out := make(map[string]any, rv.Len())
+		for it := rv.MapRange(); it.Next(); {
+			out[it.Key().String()] = it.Value().Interface()
+		}
+
+		return out
+	}
+
+	return value
 }

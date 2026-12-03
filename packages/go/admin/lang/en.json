@@ -86,6 +86,7 @@
 	"validation.url": "Invalid URL",
 	"validation.regex": "Invalid format",
 	"validation.in": "Invalid choice",
+	"validation.source": "The selected :attribute is invalid.",
 	"entity.create.success": "Created",
 	"entity.update.success": "Saved",
 	"entity.delete.success": "Deleted",
