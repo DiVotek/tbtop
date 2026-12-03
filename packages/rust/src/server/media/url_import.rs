@@ -24,6 +24,7 @@ pub(crate) enum ImportError {
     DownloadFailed,
     FileTooLarge,
     MimeNotAllowed,
+    SvgInvalid,
 }
 
 impl ImportError {
@@ -33,6 +34,7 @@ impl ImportError {
             Self::DownloadFailed => "Could not download the file from the given URL.",
             Self::FileTooLarge => "The file exceeds the maximum allowed size.",
             Self::MimeNotAllowed => "This file type is not allowed.",
+            Self::SvgInvalid => mime::Refused::InvalidSvg.message(),
         }
     }
 }
@@ -43,6 +45,7 @@ pub(crate) struct ImportPolicy<'a> {
     pub max_size: u64,
     pub allowed_hosts: &'a [String],
     pub timeout_seconds: u64,
+    pub svg: &'a dyn super::SvgSanitizer,
 }
 
 /// A downloaded file: its name from the URL, its checked type and its bytes.
@@ -85,14 +88,17 @@ pub(crate) async fn fetch(url: &Url, policy: &ImportPolicy<'_>) -> Result<Fetche
     let header = response.header("content-type").map(mime::from_header);
     if let Some(ref header) = header
         && !header.is_empty()
-        && !mime::allows(header, policy.accept)
+        && !mime::allows_announced(header, policy.accept)
     {
         return Err(ImportError::MimeNotAllowed);
     }
     let bytes = read_capped(response.chunks(), policy.max_size).await?;
     let name = file_name(url);
-    let mime = mime::checked(header.as_deref(), &name, &bytes, policy.accept)
-        .ok_or(ImportError::MimeNotAllowed)?;
+    let (mime, bytes) = mime::accepted(header.as_deref(), &name, bytes, policy.accept, policy.svg)
+        .map_err(|refused| match refused {
+            mime::Refused::NotAllowed => ImportError::MimeNotAllowed,
+            mime::Refused::InvalidSvg => ImportError::SvgInvalid,
+        })?;
     Ok(Fetched { name, mime, bytes })
 }
 

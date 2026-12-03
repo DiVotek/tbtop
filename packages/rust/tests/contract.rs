@@ -486,6 +486,35 @@ async fn end_to_end_admin_contract_endpoints() {
     assert!(!stored_path.contains(".."));
     assert_eq!(stored["url"], format!("/storage/{stored_path}"));
 
+    // An SVG is stored cleaned, as `.svg`; one that does not parse is refused.
+    let svg = app
+        .post("/admin/posts/uploads/avatar")
+        .acting_as(&admin_user)
+        .header("accept", "application/json")
+        .attach(
+            "file",
+            Attachment::from_data(br#"<svg onload="alert(1)"/>"#.to_vec(), "logo.png"),
+        )
+        .await;
+    svg.assert_ok();
+    assert!(
+        svg.json()["data"]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with(".svg")
+    );
+    let broken = app
+        .post("/admin/posts/uploads/avatar")
+        .acting_as(&admin_user)
+        .header("accept", "application/json")
+        .attach("file", Attachment::from_data(b"<svg><g>".to_vec(), "a.svg"))
+        .await;
+    broken.assert_status(422);
+    assert_eq!(
+        broken.json()["message"],
+        "This file is corrupted or is not a valid SVG."
+    );
+
     // 10. Panel endpoints: notifications & locale
     let notifs = app
         .get("/admin/api/notifications")

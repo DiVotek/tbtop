@@ -84,20 +84,31 @@ pub(crate) async fn store(
         ));
     };
     let file = form.file;
+    let mut bytes = file.bytes().await.map_err(AdminError::internal)?.to_vec();
     // Never trust the client's name for the stored path: random stem, sanitized extension.
-    let ext = std::path::Path::new(file.client_name())
+    let mut ext = std::path::Path::new(file.client_name())
         .extension()
         .and_then(|e| e.to_str())
         .filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric()) && e.len() <= 10)
         .map(|e| format!(".{}", e.to_ascii_lowercase()))
         .unwrap_or_default();
+    // An SVG is stored only once its scripts are stripped (PHP `UploadStorer`).
+    if crate::server::media::svg::looks_like_svg(&bytes, file.client_name()) {
+        let Some(clean) = page.admin().svg_sanitizer.sanitize(&bytes) else {
+            return Ok(respond::message(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "This file is corrupted or is not a valid SVG.",
+            ));
+        };
+        bytes = clean;
+        ext = ".svg".into();
+    }
     let path = format!(
         "{}/{}{ext}",
         config.directory,
         uuid::Uuid::new_v4().simple()
     );
-    let bytes = file.bytes().await.map_err(AdminError::internal)?;
-    disk.put(&path, bytes.to_vec()).await?;
+    disk.put(&path, bytes).await?;
     let url = if config.private {
         let signer = page.req.signer.as_ref().ok_or_else(|| {
             AdminError::internal_message(

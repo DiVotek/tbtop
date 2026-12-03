@@ -9,6 +9,7 @@ mod memory;
 pub(crate) mod mime;
 #[cfg(any(feature = "database", test))]
 mod sql;
+pub mod svg;
 mod url_import;
 #[cfg(any(feature = "database", test))]
 pub mod variants;
@@ -16,6 +17,7 @@ pub mod variants;
 pub use memory::InMemoryMediaLibrary;
 #[cfg(any(feature = "database", test))]
 pub use sql::SqlMediaLibrary;
+pub use svg::{DefaultSvgSanitizer, SvgSanitizer};
 #[cfg(any(feature = "database", test))]
 pub use variants::{ConversionFormat, ConversionProfile};
 

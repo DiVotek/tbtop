@@ -45,6 +45,7 @@ tracing = "0.1"
 rust_xlsxwriter = "0.89"
 mime_guess = "2"
 csv = "1"
+quick-xml = "0.37"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"], optional = true }
 
 [dev-dependencies]

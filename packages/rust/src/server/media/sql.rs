@@ -64,8 +64,7 @@ const FOLDER_COLUMNS: [&str; 3] = ["id", "name", "parent_id"];
 ///     .media(Arc::new(SqlMediaLibrary::new()));
 /// ```
 ///
-/// Not ported from PHP: SVG sanitizing (the media API refuses SVG) and the
-/// `tbtop:media-regenerate` command.
+/// Not ported from PHP: the `tbtop:media-regenerate` command.
 #[must_use]
 pub struct SqlMediaLibrary {
     connection: ConnectionRef,

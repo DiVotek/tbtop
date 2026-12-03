@@ -266,7 +266,8 @@ pub struct PanelConfig {
     /// pass; `None` lets every user who passes the panel's auth use the media API.
     pub media_gate: Option<String>,
     /// MIME patterns (`fnmatch`) the media library stores; empty allows every type. HTML,
-    /// the XML family and SVG are refused whatever this says (PHP `Media\MimePolicy`).
+    /// the XML family other than SVG are refused whatever this says (PHP `Media\MimePolicy`);
+    /// an SVG it accepts is stored sanitized (`TabletopAdmin::svg_sanitizer`).
     pub media_accept: Vec<String>,
     /// The largest file the media library takes, in bytes, by upload, replace or URL import
     /// (PHP `tbtop-admin.media.max_size`, 10 MiB).

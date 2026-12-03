@@ -7,7 +7,7 @@ use crate::error::AdminError;
 use crate::validation::{HostRule, HostRules, Validator};
 
 use super::driver::{InMemoryDriver, QueryDriver};
-use super::media::{InMemoryMediaLibrary, MediaLibrary};
+use super::media::{DefaultSvgSanitizer, InMemoryMediaLibrary, MediaLibrary, SvgSanitizer};
 use super::page_url::{PageUrlError, PageUrls};
 use super::panel::{
     AbilityConfigurer, Disk, InMemoryDisk, InMemoryNotificationStore, NotificationStore, Page,
@@ -41,6 +41,7 @@ pub struct TabletopAdmin {
     pub(crate) notifications: Option<Arc<dyn NotificationStore>>,
     pub(crate) disk: Option<Arc<dyn Disk>>,
     pub(crate) media: Option<Arc<dyn MediaLibrary>>,
+    pub(crate) svg_sanitizer: Arc<dyn SvgSanitizer>,
     ability_configurer: Option<AbilityConfigurer>,
     logout_handler: Option<LogoutHandler>,
     host_rules: HostRules,
@@ -59,6 +60,7 @@ impl TabletopAdmin {
             notifications: None,
             disk: None,
             media: None,
+            svg_sanitizer: Arc::new(DefaultSvgSanitizer),
             ability_configurer: None,
             logout_handler: None,
             host_rules: HostRules::default(),
@@ -147,6 +149,14 @@ impl TabletopAdmin {
     #[must_use]
     pub fn disk(mut self, disk: Arc<dyn Disk>) -> Self {
         self.disk = Some(disk);
+        self
+    }
+
+    /// Replaces the built-in [`DefaultSvgSanitizer`], which cleans every SVG the media
+    /// library and upload fields store (PHP `Media\SvgSanitizer`).
+    #[must_use]
+    pub fn svg_sanitizer(mut self, sanitizer: impl SvgSanitizer + 'static) -> Self {
+        self.svg_sanitizer = Arc::new(sanitizer);
         self
     }
 

@@ -40,8 +40,9 @@ pub use media::SqlMediaLibrary;
 #[cfg(any(feature = "database", test))]
 pub use media::{ConversionFormat, ConversionProfile};
 pub use media::{
-    FolderDeletion, FolderPatch, InMemoryMediaLibrary, MediaFile, MediaFolder, MediaItem,
-    MediaLibrary, MediaListQuery, MediaListResult, MediaPatch, MediaSize, NewMedia,
+    DefaultSvgSanitizer, FolderDeletion, FolderPatch, InMemoryMediaLibrary, MediaFile, MediaFolder,
+    MediaItem, MediaLibrary, MediaListQuery, MediaListResult, MediaPatch, MediaSize, NewMedia,
+    SvgSanitizer,
 };
 pub use page_url::{PageUrlError, PageUrls};
 pub use panel::{

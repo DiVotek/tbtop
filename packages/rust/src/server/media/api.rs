@@ -18,7 +18,9 @@ use crate::server::query::{QueryParams, text};
 use crate::server::respond;
 
 use super::url_import::{self, ImportError, ImportPolicy};
-use super::{FolderDeletion, MediaFile, MediaLibrary, MediaListQuery, NewMedia, input, mime};
+use super::{
+    FolderDeletion, MediaFile, MediaLibrary, MediaListQuery, NewMedia, SvgSanitizer, input, mime,
+};
 
 /// The panel's media library, for a signed-in user the panel's `media_gate` allows, with
 /// the panel's media limits.
@@ -30,6 +32,7 @@ pub(crate) struct Limits {
     max_size: u64,
     import_hosts: Vec<String>,
     import_timeout: u64,
+    svg: Arc<dyn SvgSanitizer>,
 }
 
 impl Limits {
@@ -63,6 +66,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Media {
                     max_size: config.media_max_size,
                     import_hosts: config.media_import_hosts.clone(),
                     import_timeout: config.media_import_timeout,
+                    svg: req.admin.svg_sanitizer.clone(),
                 };
                 Ok(Self(media, limits))
             }
@@ -118,14 +122,6 @@ fn folder_not_found() -> AdminError {
     AdminError::not_found("Folder not found.")
 }
 
-/// PHP's `422` for a type `MimePolicy` refuses (`admin.media.errors.mime_not_allowed`).
-fn not_allowed() -> Response {
-    respond::message(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "This file type is not allowed.",
-    )
-}
-
 pub(crate) async fn index(
     Media(media, _): Media,
     QueryParams(q): QueryParams<ListQuery>,
@@ -152,9 +148,18 @@ async fn accepted(
     let name = safe_file_name(file.client_name());
     let bytes = file.bytes().await.map_err(AdminError::internal)?.to_vec();
     Ok(
-        match mime::checked(file.content_type(), &name, &bytes, &limits.accept) {
-            Some(mime) => Ok(MediaFile { name, mime, bytes }),
-            None => Err(not_allowed()),
+        match mime::accepted(
+            file.content_type(),
+            &name,
+            bytes,
+            &limits.accept,
+            &*limits.svg,
+        ) {
+            Ok((mime, bytes)) => Ok(MediaFile { name, mime, bytes }),
+            Err(refused) => Err(respond::message(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                refused.message(),
+            )),
         },
     )
 }
@@ -202,6 +207,7 @@ pub(crate) async fn import_url(
         max_size: limits.max_size,
         allowed_hosts: &limits.import_hosts,
         timeout_seconds: limits.import_timeout,
+        svg: &*limits.svg,
     };
     let refused = |e: ImportError| respond::message(StatusCode::UNPROCESSABLE_ENTITY, e.message());
     let fetched = match url_import::fetch(&url, &policy).await {
