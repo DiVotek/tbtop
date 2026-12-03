@@ -16,6 +16,13 @@ var likeEscaper = strings.NewReplacer(likeEscape, likeEscape+likeEscape, "%", li
 // containsPattern is a LIKE pattern matching term as a literal substring.
 func containsPattern(term string) string { return "%" + likeEscaper.Replace(term) + "%" }
 
+// WhereContains matches column against term as a literal substring,
+// case-insensitively, for a package's own search: `%` and `_` in the term are
+// not wildcards (ESCAPE '!'), and column may be a JSON path (name->uk).
+//
+//	q = admin.WhereContains(db.Table("tbtop_entries").Limit(20), "title", term)
+func WhereContains(q *db.Query, column, term string) *db.Query { return whereContains(q, column, term) }
+
 // whereContains matches column against term as a literal substring, case-insensitively:
 // `%` and `_` in the term are not wildcards. The SQL is built when the query runs,
 // since the ESCAPE clause and the column's quoting depend on the dialect.
