@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,7 +62,7 @@ func Validate(ctx *Ctx, data map[string]any, rules map[string][]string, opts Val
 			if len(messages) > 0 {
 				errs[key] = messages
 			} else if present {
-				DataSet(validated, key, validatedValue(DataGet(data, key), pattern, list, patterns))
+				DataSet(validated, key, validatedValue(DataGet(data, key), pattern, list, patterns, ctx.ContentLocales))
 			}
 		}
 	}
@@ -75,9 +76,10 @@ func Validate(ctx *Ctx, data map[string]any, rules map[string][]string, opts Val
 
 // validatedValue is Laravel's excludeUnvalidatedArrayKeys: an array whose
 // members have rules of their own is only a container, rebuilt from those
-// members, so an undeclared key (a translatable field's locale the site no
-// longer has) passes validation but is not handed on.
-func validatedValue(value any, pattern string, list, patterns []string) any {
+// members, so an undeclared key is not handed on. A translatable field's
+// container keeps the keys of locales the site no longer edits, so turning a
+// language off and on again keeps its translations.
+func validatedValue(value any, pattern string, list, patterns, locales []string) any {
 	if !contains(list, "array") {
 		return value
 	}
@@ -86,13 +88,47 @@ func validatedValue(value any, pattern string, list, patterns []string) any {
 	default:
 		return value
 	}
-	for _, other := range patterns {
-		if strings.HasPrefix(other, pattern+".") {
-			return map[string]any{}
+	if !slices.ContainsFunc(patterns, func(other string) bool { return strings.HasPrefix(other, pattern+".") }) {
+		return value
+	}
+	out := map[string]any{}
+	if m, ok := value.(map[string]any); ok && translatableContainer(pattern, patterns, locales) {
+		for key, v := range m {
+			if !contains(locales, key) && localeKeyRe.MatchString(key) {
+				out[key] = v
+			}
 		}
 	}
 
-	return value
+	return out
+}
+
+// localeKeyRe is a locale code: en, uk, pt_BR, zh-Hant.
+var localeKeyRe = regexp.MustCompile(`^[a-z]{2,3}([_-][A-Za-z0-9]{2,8})?$`)
+
+// translatableContainer: pattern's member rules are one per content locale,
+// as translatableRules writes them.
+func translatableContainer(pattern string, patterns, locales []string) bool {
+	if len(locales) == 0 {
+		return false
+	}
+	for _, other := range patterns {
+		rest, ok := strings.CutPrefix(other, pattern+".")
+		if !ok {
+			continue
+		}
+		locale, _, _ := strings.Cut(rest, ".")
+		if !contains(locales, locale) {
+			return false
+		}
+	}
+	for _, locale := range locales {
+		if !contains(patterns, pattern+"."+locale) {
+			return false
+		}
+	}
+
+	return true
 }
 
 type target struct {

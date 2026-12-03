@@ -40,20 +40,36 @@ func TestTranslatableRecordsOpenFromAnyStringKeyedMap(t *testing.T) {
 	}
 }
 
-func TestAnInactiveLocaleIsAcceptedButNotHandedOn(t *testing.T) {
+// A key for a locale the site no longer edits passes and is handed on, so
+// the save keeps that translation; a key that is no locale code is dropped.
+func TestAnInactiveLocaleIsAcceptedAndKept(t *testing.T) {
 	ctx := NewCtx(nil)
 	ctx.ContentLocales = []string{"uk"}
 	s := NewS(ctx)
-	rules := CollectRules(ctx, []any{s.Text("title").Translatable().Required()})
-	out, errs, err := Validate(ctx, map[string]any{"title": map[string]any{"en": "Home", "uk": "Головна"}}, rules, ValidateOptions{})
+	rules := CollectRules(ctx, []any{
+		s.Text("title").Translatable().Required(),
+		s.Repeater("rows").Set("fields", []any{s.Text("h").Translatable()}),
+		s.Keyvalue("meta"),
+	})
+	out, errs, err := Validate(ctx, map[string]any{
+		"title": map[string]any{"en": "Home", "uk": "Головна", "<b>": "junk"},
+		"rows":  []any{map[string]any{"h": map[string]any{"en": "Hi", "uk": "Привіт"}}},
+		"meta":  map[string]any{"a": "1"},
+	}, rules, ValidateOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(errs) != 0 {
 		t.Fatalf("a stored locale the site no longer has refused the field: %v", errs)
 	}
-	if want := map[string]any{"uk": "Головна"}; !reflect.DeepEqual(out["title"], want) {
-		t.Fatalf("validated title = %#v, want %#v", out["title"], want)
+	if want := map[string]any{"en": "Home", "uk": "Головна"}; !reflect.DeepEqual(out["title"], want) {
+		t.Errorf("validated title = %#v, want %#v", out["title"], want)
+	}
+	if want := []any{map[string]any{"h": map[string]any{"en": "Hi", "uk": "Привіт"}}}; !reflect.DeepEqual(out["rows"], want) {
+		t.Errorf("validated rows = %#v, want %#v", out["rows"], want)
+	}
+	if want := map[string]any{"a": "1"}; !reflect.DeepEqual(out["meta"], want) {
+		t.Errorf("validated meta = %#v", out["meta"])
 	}
 }
 
