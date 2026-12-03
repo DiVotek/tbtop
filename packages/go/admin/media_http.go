@@ -34,7 +34,11 @@ func (p *Panel) mediaRoute(r *web.Request, path string) *web.Response {
 	if p.user(r) == nil && (p.LoginPath != "" || !p.AllowGuests) {
 		return jsonStatus(http.StatusUnauthorized, "Unauthenticated.")
 	}
-	c := &mediaCall{p: p, r: r, ctx: p.requestCtx(r)}
+	ctx, err := p.requestCtx(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	c := &mediaCall{p: p, r: r, ctx: ctx}
 	if gate := p.Media.Gate; gate != "" && !c.ctx.can(gate, nil) {
 		return jsonStatus(http.StatusForbidden, "This action is unauthorized.")
 	}

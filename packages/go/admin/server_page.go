@@ -2,6 +2,7 @@ package admin
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"sort"
@@ -14,19 +15,23 @@ import (
 const sessionLocale = "tbtop.locale"
 
 // requestCtx is the request's admin context: user, locale, gate, timezone.
-func (p *Panel) requestCtx(r *web.Request) *Ctx {
+func (p *Panel) requestCtx(r *web.Request) (*Ctx, error) {
 	ctx := NewCtx(r.Context())
 	ctx.panel = p
 	ctx.User = p.user(r)
 	ctx.Locale = p.currentLocale(r, ctx.User)
 	ctx.Messages = p.Messages[ctx.Locale]
 	ctx.ValidationMessages = p.ValidationMessages[ctx.Locale]
-	if len(p.ContentLocales) > 0 {
-		ctx.ContentLocales = p.ContentLocales
-		ctx.DefaultContentLocale = p.ContentLocales[0]
+	locales, def, err := p.contentLocales(r)
+	if err != nil {
+		return nil, err
 	}
-	if p.DefaultContentLocale != "" {
-		ctx.DefaultContentLocale = p.DefaultContentLocale
+	if len(locales) > 0 {
+		ctx.ContentLocales = locales
+		ctx.DefaultContentLocale = locales[0]
+	}
+	if def != "" && slices.Contains(locales, def) {
+		ctx.DefaultContentLocale = def
 	}
 	if p.Timezone != nil {
 		ctx.Timezone = p.Timezone
@@ -46,7 +51,27 @@ func (p *Panel) requestCtx(r *web.Request) *Ctx {
 		}
 	}
 
-	return ctx
+	return ctx, nil
+}
+
+// contentLocales are ContentLocalesFor's answer, or the static ones when it
+// is unset or gives none.
+func (p *Panel) contentLocales(r *web.Request) ([]string, string, error) {
+	if p.ContentLocalesFor != nil {
+		locales, def, err := p.ContentLocalesFor(r)
+		if err != nil {
+			return nil, "", fmt.Errorf("admin: content locales: %w", err)
+		}
+		if len(locales) > 0 {
+			return locales, def, nil
+		}
+	}
+	def := p.DefaultContentLocale
+	if def == "" && len(p.ContentLocales) > 0 {
+		def = p.ContentLocales[0]
+	}
+
+	return p.ContentLocales, def, nil
 }
 
 func (p *Panel) uiLocales() []string {
@@ -758,7 +783,10 @@ func (p *Panel) errorPage(r *web.Request, status int) *web.Response {
 // renderErrorPage is errorPage; refused is a user a Gate turned away, who gets
 // the center layout and no nav.
 func (p *Panel) renderErrorPage(r *web.Request, status int, refused bool) *web.Response {
-	ctx := p.requestCtx(r)
+	ctx, err := p.requestCtx(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 	keys := map[int][2]string{
 		http.StatusNotFound:  {"state.pageNotFound", "state.pageNotFoundHint"},
 		http.StatusForbidden: {"state.forbidden", "state.forbidden"},
@@ -797,7 +825,11 @@ func (p *Panel) fallback(r *web.Request, path string) *web.Response {
 		if home := strings.Trim(p.Home, "/"); home != "" {
 			return redirectVisit(p.prefix() + "/" + home)
 		}
-		nav, err := p.buildNav(r, p.requestCtx(r))
+		ctx, err := p.requestCtx(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		nav, err := p.buildNav(r, ctx)
 		if err != nil {
 			return web.Fail(err)
 		}
