@@ -794,6 +794,9 @@ func (p *Panel) fallback(r *web.Request, path string) *web.Response {
 		if p.LoginPath != "" && p.user(r) == nil {
 			return redirectVisit(p.LoginPath)
 		}
+		if home := strings.Trim(p.Home, "/"); home != "" {
+			return redirectVisit(p.prefix() + "/" + home)
+		}
 		nav, err := p.buildNav(r, p.requestCtx(r))
 		if err != nil {
 			return web.Fail(err)

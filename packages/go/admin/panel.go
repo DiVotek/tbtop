@@ -166,6 +166,9 @@ type Panel struct {
 	User func(r *web.Request) any
 	// LoginPath is where guests visiting a non-public page go.
 	LoginPath string
+	// Home is the page path the bare prefix opens ("dashboard" → /admin/dashboard)
+	// when no page sits at the root; empty opens the first sidebar link.
+	Home string
 	// AllowGuests opens the panel to guests when there is no LoginPath.
 	AllowGuests bool
 	// Logout runs on POST {prefix}/logout before the redirect to LoginPath.

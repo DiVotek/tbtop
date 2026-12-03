@@ -26,3 +26,13 @@ func TestAHandlerRefusesFieldByField(t *testing.T) {
 	page.Form("post").Fill(admintest.Bag{"slug": "about"}).Submit().AssertHasErrors("slug")
 	page.Form("post").Fill(admintest.Bag{"slug": "about"}).CallAction("check").AssertHasErrors("slug")
 }
+
+// Panel.Home sends the bare prefix to that page instead of the first nav link.
+func TestTheBarePrefixOpensPanelHome(t *testing.T) {
+	view := func(*admin.S, *admin.PageCtx) (admin.Node, error) { return nil, nil }
+	panel := &admin.Panel{Prefix: "/admin", AllowGuests: true, Home: "dashboard", Pages: []*admin.Page{
+		{Path: "posts", Title: "Posts", Nav: &admin.NavEntry{Label: "Posts"}, View: view},
+		{Path: "dashboard", Title: "Dashboard", View: view},
+	}}
+	install(t, panel).WithoutRedirects().Get("/admin").AssertRedirect("/admin/dashboard")
+}
