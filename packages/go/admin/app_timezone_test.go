@@ -2,6 +2,7 @@ package admin_test
 
 import (
 	"testing"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -30,6 +31,14 @@ func TestAPanelTakesTheAppTimezoneFromAPPTIMEZONE(t *testing.T) {
 
 	admintest.New(t, client.Client, "/admin").Page("event").AssertFieldValue("at", "2026-12-03T08:12:00Z")
 	admintest.New(t, install(t, zonedPanel()).Client, "/admin").Page("event").AssertFieldValue("at", "2026-12-03T10:12:00Z")
+
+	explicit := zonedPanel()
+	explicit.Timezone = time.FixedZone("UTC+5", 5*3600)
+	client = laraveltest.New(t, laravel.Options{
+		Packages:   []laravel.Package{admin.New(explicit)},
+		Middleware: func(m *laravel.Middleware, _ *config.Config) { m.Web.Append(inertia.Middleware{}) },
+	}, laraveltest.Env(map[string]string{"SESSION_DRIVER": "memory", "INERTIA_SSR": "false", "APP_TIMEZONE": "Europe/Kyiv"}))
+	admintest.New(t, client.Client, "/admin").Page("event").AssertFieldValue("at", "2026-12-03T05:12:00Z")
 }
 
 // A zone name that isn't one stops the app at start.
