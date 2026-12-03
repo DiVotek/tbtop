@@ -27,6 +27,7 @@ func RuleMessages(field, rule, label string) []string {
 		"attribute": attribute, "other": humanizeKey(first), "value": first,
 		"values": valuesReplacement(name, params, humanizeKey),
 		"min":    first, "max": maxValue, "size": first, "digits": first,
+		"date": dateReplacement(nil, first, humanizeKey), "format": first,
 	}
 	out := []string{}
 	for _, key := range []string{name, name + ".string", name + ".numeric", name + ".array", name + ".file"} {
