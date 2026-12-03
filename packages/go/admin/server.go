@@ -156,8 +156,22 @@ func (p *Panel) denyGuest(r *web.Request, page *Page, jsonOnly bool) *web.Respon
 	if jsonOnly && r.Header.Get("X-Inertia") == "" {
 		return jsonStatus(http.StatusUnauthorized, "Unauthenticated.")
 	}
+	rememberIntended(r, jsonOnly)
 
 	return redirectVisit(p.LoginPath)
+}
+
+// intendedKey is where Laravel (and laravel-go's auth) keep the URL a guest
+// was sent away from; auth.RedirectIntended after sign-in returns there.
+const intendedKey = "url.intended"
+
+// rememberIntended saves a page visit a guest was turned away from, so the
+// host's sign-in sends them back to it rather than to the panel's home.
+func rememberIntended(r *web.Request, endpoint bool) {
+	if endpoint || r.Method != http.MethodGet || !r.HasSession() {
+		return
+	}
+	r.Session().Put(intendedKey, r.FullURL())
 }
 
 func jsonStatus(status int, message string) *web.Response {
