@@ -875,6 +875,38 @@ describe("MediaDetail: delete confirm flow", () => {
 	});
 });
 
+// ─── MediaDetail: delete confirmation replaces the footer ─────────────────────
+
+describe("MediaDetail: delete confirmation", () => {
+	test("swaps Cancel/Save for the question and one Cancel, and back", async () => {
+		const user = userEvent.setup({ delay: null });
+		const Wrap = wrap(() => new Response("{}"));
+		const { getByTestId, queryByTestId, getAllByRole } = render(
+			<Wrap>
+				<MediaDetail
+					item={ITEM_IMG}
+					folders={[]}
+					onClose={() => {}}
+					onUpdated={() => {}}
+					onDeleted={() => {}}
+				/>
+			</Wrap>,
+		);
+		await act(async () => {
+			await user.click(getByTestId("detail-delete-btn"));
+		});
+		expect(getByTestId("detail-delete-confirm")).toBeTruthy();
+		expect(queryByTestId("detail-save-btn")).toBeNull();
+		expect(getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+
+		await act(async () => {
+			await user.click(getByTestId("detail-delete-cancel-btn"));
+		});
+		expect(queryByTestId("detail-delete-confirm")).toBeNull();
+		expect(getByTestId("detail-save-btn")).toBeTruthy();
+	});
+});
+
 // ─── ImportUrlDialog: 422 error shown inline ──────────────────────────────────
 
 describe("ImportUrlDialog: 422 error shown inline", () => {
