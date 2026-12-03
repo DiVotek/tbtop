@@ -61,6 +61,21 @@ describe("Select field — static mode", () => {
 		expect(captured.at(-1)).toEqual([]);
 	});
 
+	test("Select takes an option whose value is empty and shows it as picked", () => {
+		// Rule: Radix refuses an item valued "", so an explicit empty choice
+		// ("— none —", a cleared subtype) must not crash the form.
+		const { container } = render(
+			<SelectForm
+				name="subtype"
+				value=""
+				onChange={() => {}}
+				options={{ options: [{ value: "", label: "— none —" }, ...STATIC_CHOICES] }}
+			/>,
+		);
+		const trigger = container.querySelector('[data-slot="select-trigger"]');
+		expect(trigger?.textContent).toContain("— none —");
+	});
+
 	test("SelectCell renders the label for a matching static option", () => {
 		const { container } = render(
 			<SelectCell value="draft" options={{ options: STATIC_CHOICES }} />,
