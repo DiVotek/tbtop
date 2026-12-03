@@ -850,6 +850,12 @@ final class TableBuilder implements JsonSerializable
 
         // Pagination always present on wire
         $opts['pagination'] = $this->paginationSpec();
+        // The client shows the search input from this list only, so a column's
+        // searchable() joins it: the input appears for whatever the server searches.
+        $searchable = $this->searchableFields();
+        if ($searchable !== []) {
+            $opts['searchable'] = $searchable;
+        }
 
         // The verdict rides onto the Node: a table is usually placed as
         // ->toNode(), and the container filters Nodes, not builders.
