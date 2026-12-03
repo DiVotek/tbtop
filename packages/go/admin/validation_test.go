@@ -201,7 +201,7 @@ func TestCollectRulesKeys(t *testing.T) {
 		s.Number("n"),
 	})
 	want := map[string][]string{
-		"title": {"nullable", "array:en,uk"}, "title.en": {"required"}, "title.uk": {"nullable"},
+		"title": {"nullable", "array"}, "title.en": {"required"}, "title.uk": {"nullable"},
 		"tags": {"array", "required"}, "tags.*": {"in:a,b"},
 		"rows": {"nullable"}, "rows.*.h": {"required"}, "n": {"nullable"},
 	}
