@@ -409,15 +409,21 @@ impl MediaLibrary for SqlMediaLibrary {
         };
         match self.get(id).await {
             Ok(Some(item)) => Ok(item),
-            // Stored but unreadable: answer the error and leave neither row nor file.
+            // Stored but unreadable: drop the row, and its files only once the row is gone,
+            // so a failing database never leaves a row without its file.
             read => {
-                let _ = self
-                    .db()?
-                    .table(MEDIA)
-                    .filter(col("id").eq(id))
-                    .delete()
-                    .await;
-                stored.discard().await;
+                let removed = match self.db() {
+                    Ok(db) => db
+                        .table(MEDIA)
+                        .filter(col("id").eq(id))
+                        .delete()
+                        .await
+                        .is_ok(),
+                    Err(_) => false,
+                };
+                if removed {
+                    stored.discard().await;
+                }
                 Err(read.err().unwrap_or_else(|| {
                     AdminError::internal_message(format!(
                         "media {id} was stored but cannot be read"
