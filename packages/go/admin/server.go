@@ -230,7 +230,11 @@ type resolved struct {
 }
 
 func (p *Panel) resolve(r *web.Request, page *Page, params map[string]string) (*resolved, error) {
-	ctx := &PageCtx{Ctx: p.requestCtx(r), Params: params, Request: r}
+	base, err := p.requestCtx(r)
+	if err != nil {
+		return nil, err
+	}
+	ctx := &PageCtx{Ctx: base, Params: params, Request: r}
 	if page.Authorize != nil && !page.Authorize(ctx) {
 		return nil, &HTTPError{Status: http.StatusForbidden, Message: "This action is unauthorized."}
 	}

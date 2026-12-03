@@ -2,6 +2,7 @@ package admin
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"sort"
@@ -14,7 +15,12 @@ import (
 const sessionLocale = "tbtop.locale"
 
 // requestCtx is the request's admin context: user, locale, gate, timezone.
-func (p *Panel) requestCtx(r *web.Request) *Ctx {
+func (p *Panel) requestCtx(r *web.Request) (*Ctx, error) {
+	return p.buildCtx(r, p.contentLocales)
+}
+
+// buildCtx is requestCtx with its content locales read by locales.
+func (p *Panel) buildCtx(r *web.Request, locales func(*web.Request) ([]string, string, error)) (*Ctx, error) {
 	ctx := NewCtx(r.Context())
 	ctx.panel = p
 	ctx.User = p.user(r)
@@ -22,12 +28,15 @@ func (p *Panel) requestCtx(r *web.Request) *Ctx {
 	ctx.Messages = p.Messages[ctx.Locale]
 	ctx.ValidationMessages = p.ValidationMessages[ctx.Locale]
 	ctx.Strings = p.StringsFor(ctx.Locale)
-	if len(p.ContentLocales) > 0 {
-		ctx.ContentLocales = p.ContentLocales
-		ctx.DefaultContentLocale = p.ContentLocales[0]
+	contentLocales, def, err := locales(r)
+	if err != nil {
+		return nil, err
 	}
-	if p.DefaultContentLocale != "" {
-		ctx.DefaultContentLocale = p.DefaultContentLocale
+	if len(contentLocales) > 0 {
+		ctx.ContentLocales = contentLocales
+	}
+	if def != "" {
+		ctx.DefaultContentLocale = def
 	}
 	if p.Timezone != nil {
 		ctx.Timezone = p.Timezone
@@ -47,7 +56,38 @@ func (p *Panel) requestCtx(r *web.Request) *Ctx {
 		}
 	}
 
-	return ctx
+	return ctx, nil
+}
+
+// contentLocales are ContentLocalesFor's answer (a default outside it falls
+// to the first), or the static ones, as before, when it is unset or gives
+// none.
+func (p *Panel) contentLocales(r *web.Request) ([]string, string, error) {
+	if p.ContentLocalesFor != nil {
+		locales, def, err := p.ContentLocalesFor(r)
+		if err != nil {
+			return nil, "", fmt.Errorf("admin: content locales: %w", err)
+		}
+		if len(locales) > 0 {
+			if !slices.Contains(locales, def) {
+				def = locales[0]
+			}
+
+			return locales, def, nil
+		}
+	}
+
+	return p.staticContentLocales(r)
+}
+
+// staticContentLocales are ContentLocales and DefaultContentLocale.
+func (p *Panel) staticContentLocales(*web.Request) ([]string, string, error) {
+	def := p.DefaultContentLocale
+	if def == "" && len(p.ContentLocales) > 0 {
+		def = p.ContentLocales[0]
+	}
+
+	return p.ContentLocales, def, nil
 }
 
 // StringsFor is the host dictionary of locale (Panel.Strings), else the one of
@@ -775,7 +815,12 @@ func (p *Panel) errorPage(r *web.Request, status int) *web.Response {
 // renderErrorPage is errorPage; refused is a user a Gate turned away, who gets
 // the center layout and no nav.
 func (p *Panel) renderErrorPage(r *web.Request, status int, refused bool) *web.Response {
-	ctx := p.requestCtx(r)
+	// An error page edits no content: a failed ContentLocalesFor must not
+	// turn its 404 or 403 into a 500.
+	ctx, err := p.buildCtx(r, p.staticContentLocales)
+	if err != nil {
+		return web.Fail(err)
+	}
 	keys := map[int][2]string{
 		http.StatusNotFound:  {"state.pageNotFound", "state.pageNotFoundHint"},
 		http.StatusForbidden: {"state.forbidden", "state.forbidden"},
@@ -814,7 +859,11 @@ func (p *Panel) fallback(r *web.Request, path string) *web.Response {
 		if home := strings.Trim(p.Home, "/"); home != "" {
 			return redirectVisit(p.prefix() + "/" + home)
 		}
-		nav, err := p.buildNav(r, p.requestCtx(r))
+		ctx, err := p.requestCtx(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		nav, err := p.buildNav(r, ctx)
 		if err != nil {
 			return web.Fail(err)
 		}

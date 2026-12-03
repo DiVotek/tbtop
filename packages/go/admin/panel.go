@@ -193,11 +193,19 @@ type Panel struct {
 	// text is shown as written. The request's locale is used, else Locale's
 	// dictionary. Unlike Messages they never override package strings and
 	// are not sent to the client.
-	Strings              map[string]map[string]string
+	Strings map[string]map[string]string
+	// ContentLocales are the locales translatable fields hold, the first (or
+	// DefaultContentLocale) the default.
 	ContentLocales       []string
 	DefaultContentLocale string
-	UserLocale           func(user any) string
-	OnLocaleChange       func(r *web.Request, user any, locale string) error
+	// ContentLocalesFor reads them per request instead (a CMS's languages
+	// table): the locales, the default (the first when it is not one of
+	// them) and an error, which fails the request rather than falling back,
+	// so the form and its save rules never differ. An empty list keeps
+	// ContentLocales.
+	ContentLocalesFor func(r *web.Request) (locales []string, defaultLocale string, err error)
+	UserLocale        func(user any) string
+	OnLocaleChange    func(r *web.Request, user any, locale string) error
 	// Timezone is the app's zone: dates are formatted in it, and submitted
 	// datetimes are read as its wall clock. Unset, it is APP_TIMEZONE (an IANA
 	// name, as Laravel's config('app.timezone')), else UTC.
