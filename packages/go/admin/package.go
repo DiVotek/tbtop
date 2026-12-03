@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -60,6 +61,12 @@ func (a *Admin) Register(app *laravel.Registrar) error {
 	}
 	if err := checkPanels(a.panels); err != nil {
 		return err
+	}
+	appZone := app.Env().Value("APP_TIMEZONE", time.UTC, time.LoadLocation)
+	for _, p := range a.panels {
+		if p.Timezone == nil {
+			p.Timezone = appZone
+		}
 	}
 	app.Services(a)
 	app.Web(func(route *routing.Router, _ *config.Config) {
