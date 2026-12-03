@@ -30,6 +30,8 @@ func (p *Panel) requestCtx(r *web.Request) *Ctx {
 	}
 	if p.Timezone != nil {
 		ctx.Timezone = p.Timezone
+	} else if a := From(r.Context()); a != nil && a.zone != nil {
+		ctx.Timezone = a.zone
 	}
 	ctx.UnsavedGuard = !p.DisableUnsavedGuard
 	user := ctx.User
