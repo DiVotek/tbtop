@@ -20,7 +20,7 @@ type Media struct {
 	Disk string
 	// Accept are glob patterns of allowed MIME types; nil takes DefaultMediaAccept,
 	// an empty non-nil list allows everything. HTML and the XML family are always
-	// refused (a browser runs script in them); SVG needs Panel.Uploads.SanitizeSVG.
+	// refused (a browser runs script in them); SVG is cleaned (SanitizeSVG, or Panel.Uploads.SanitizeSVG).
 	Accept []string
 	// MaxSize is the largest file in bytes, for every way in; 10 MiB by default.
 	MaxSize int64

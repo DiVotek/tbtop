@@ -139,8 +139,6 @@ func TestMediaUploadRefusesActiveContentOversizeAndMissingFiles(t *testing.T) {
 
 	client.Upload("/admin/api/media/upload", nil, webtest.File{Field: "file", Name: "x.html", Content: []byte("<html><script>alert(1)</script>")}).
 		AssertUnprocessable().AssertJSONPath("message", "This file type is not allowed.")
-	client.Upload("/admin/api/media/upload", nil, webtest.File{Field: "file", Name: "x.svg", Content: []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`)}).
-		AssertUnprocessable()
 	client.Upload("/admin/api/media/upload", nil, webtest.File{Field: "file", Name: "fake.png", Content: []byte{0, 1, 2}}).
 		AssertUnprocessable()
 	client.Upload("/admin/api/media/upload", nil).AssertUnprocessable().AssertInvalid("file")
@@ -455,5 +453,26 @@ func TestImportMediaAddsAFileForAPackage(t *testing.T) {
 	if !errors.As(err, &refusal) || refusal.Reason != "blocked_url" {
 		t.Errorf("a private address = %v, want blocked_url", err)
 	}
+	client.AssertDatabaseCount("tbtop_media", 1)
+}
+
+func TestMediaUploadSanitizesSVGAndRefusesABrokenOne(t *testing.T) {
+	client := librarian(t)
+	dirty := `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script><rect width="5" height="5"/></svg>`
+
+	item := upload(t, client, "logo.svg", []byte(dirty), nil)
+	if item.Mime != "image/svg+xml" || len(item.Sizes) != 0 {
+		t.Errorf("svg item = %+v", item)
+	}
+	saved, err := client.Disk("public").Get(client.Context(), stored(t, client, item.ID)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(saved), "alert") || !strings.Contains(string(saved), "<rect") {
+		t.Errorf("stored svg = %s", saved)
+	}
+	client.Upload("/admin/api/media/upload", nil, webtest.File{Field: "file", Name: "broken.svg", Content: []byte(`<svg xmlns="http://www.w3.org/2000/svg"><g>`)}).
+		AssertUnprocessable().AssertJSONPath("message", "This file is corrupted or is not a valid SVG.")
+	client.Upload("/admin/upload-demo/uploads/doc", nil, webtest.File{Field: "file", Name: "logo.svg", Content: []byte(dirty)}).AssertOK()
 	client.AssertDatabaseCount("tbtop_media", 1)
 }

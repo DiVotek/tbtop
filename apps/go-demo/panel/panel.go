@@ -64,7 +64,7 @@ func Admin() *admin.Panel {
 		HostRules:     admin.DatabaseHostRules(),
 		Notifications: &admin.Notifications{Store: Notifications},
 		// The media library at /admin/media-library and the media picker fields.
-		// SVG stays refused: the demo sets no Uploads.SanitizeSVG.
+		// SVG uploads are cleaned by the built-in admin.SanitizeSVG.
 		Media: MediaLibrary,
 		Pages: []*admin.Page{
 			dashboardPage(),

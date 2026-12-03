@@ -7,6 +7,16 @@ type ImageConverter func(data []byte, format string, quality int) (out []byte, m
 // named by Upload.Disk ("public" by default).
 type Uploads struct {
 	Images ImageConverter
-	// SanitizeSVG cleans an SVG upload; without it SVG files are refused (active content).
+	// SanitizeSVG cleans an SVG upload (upload fields and the media library);
+	// nil uses the built-in SanitizeSVG.
 	SanitizeSVG func(svg []byte) ([]byte, error)
+}
+
+// sanitizeSVG is the host's SVG cleaner, else the built-in one.
+func (u Uploads) sanitizeSVG(svg []byte) ([]byte, error) {
+	if u.SanitizeSVG != nil {
+		return u.SanitizeSVG(svg)
+	}
+
+	return SanitizeSVG(svg)
 }

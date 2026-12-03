@@ -83,10 +83,7 @@ func (p *Panel) vet(file incoming) ([]byte, string, error) {
 	if mime != "image/svg+xml" {
 		return file.data, mime, nil
 	}
-	if p.Uploads.SanitizeSVG == nil {
-		return nil, "", refused(reasonMimeNotAllowed)
-	}
-	clean, err := p.Uploads.SanitizeSVG(file.data)
+	clean, err := p.Uploads.sanitizeSVG(file.data)
 	if err != nil || !bytes.Contains(clean, []byte("<svg")) {
 		return nil, "", refused(reasonSVGInvalid)
 	}
