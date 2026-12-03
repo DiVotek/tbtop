@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use laravel::rate_limit;
+use laravel::session::Session;
 use serde_json::{Map, Value, json};
 
 use crate::dsl::callback::from_async;
@@ -18,6 +19,7 @@ use crate::dsl::{
     AuthUser, Callback, Color, Effects, FormSubmitCtx, IntoNode, Node, Rule, S, TextVariant,
 };
 use crate::error::AdminError;
+use crate::server::admin::INTENDED_SESSION_KEY;
 use crate::server::{Page, PanelGate};
 use crate::validation::ValidationErrors;
 
@@ -68,6 +70,7 @@ tokio::task_local! {
     static CURRENT_AUTH: Arc<dyn RequestAuth>;
     static CURRENT_GATE: Option<Arc<dyn PanelGate>>;
     static CURRENT_CLIENT_IP: IpAddr;
+    static CURRENT_SESSION: Option<Session>;
 }
 
 /// The request's guard, while a panel request is being handled; `None` outside one or
@@ -78,15 +81,19 @@ pub fn current_auth() -> Option<Arc<dyn RequestAuth>> {
     CURRENT_AUTH.try_with(Arc::clone).ok()
 }
 
-/// Runs `fut` with `auth` as the [`current_auth`] guard, `gate` as the panel's gate and
-/// `client_ip` as the address sign-in attempts are throttled by.
+/// Runs `fut` with `auth` as the [`current_auth`] guard, `gate` as the panel's gate,
+/// `client_ip` as the address sign-in attempts are throttled by and the request's `session`.
 pub(crate) async fn with_auth<F: Future>(
     auth: Option<Arc<dyn RequestAuth>>,
     gate: Option<Arc<dyn PanelGate>>,
     client_ip: IpAddr,
+    session: Option<Session>,
     fut: F,
 ) -> F::Output {
-    let fut = CURRENT_CLIENT_IP.scope(client_ip, CURRENT_GATE.scope(gate, fut));
+    let fut = CURRENT_SESSION.scope(
+        session,
+        CURRENT_CLIENT_IP.scope(client_ip, CURRENT_GATE.scope(gate, fut)),
+    );
     match auth {
         Some(auth) => CURRENT_AUTH.scope(auth, fut).await,
         None => fut.await,
@@ -99,6 +106,19 @@ async fn gate_allows(user: &AuthUser) -> Result<bool, AdminError> {
         Some(gate) => gate.allows(user).await,
         None => Ok(true),
     }
+}
+
+/// The page the panel sent the guest away from (taken out of the session), else `fallback`.
+fn intended_or(fallback: String) -> String {
+    CURRENT_SESSION
+        .try_with(|session| {
+            session
+                .as_ref()
+                .and_then(|s| s.pull::<String>(INTENDED_SESSION_KEY))
+        })
+        .ok()
+        .flatten()
+        .unwrap_or(fallback)
 }
 
 const FAILED_LOGIN: &str = "These credentials do not match our records.";
@@ -230,7 +250,7 @@ async fn sign_in(
         return Err(email_error(FAILED_LOGIN.to_string()));
     }
     rate_limit::clear(&key).await?;
-    Ok(Effects::new().redirect(redirect_to))
+    Ok(Effects::new().redirect(intended_or(redirect_to)))
 }
 
 #[async_trait]

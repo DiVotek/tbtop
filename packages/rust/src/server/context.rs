@@ -7,18 +7,20 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use laravel::axum::extract::FromRequestParts;
+use laravel::axum::http::Method;
 use laravel::axum::http::request::Parts;
 use laravel::http::{
     IntoResponse, Json, Middleware, Next, Redirect, Request, Response, StatusCode,
 };
 use laravel::routing::CurrentRoute;
+use laravel::session::Session;
 use serde_json::json;
 
 use crate::auth::RequestAuth;
 use crate::dsl::{AuthUser, Node, PageRegistry, RenderContext, S};
 use crate::error::AdminError;
 
-use super::admin::{LOCALE_SESSION_KEY, TabletopAdmin};
+use super::admin::{INTENDED_SESSION_KEY, LOCALE_SESSION_KEY, TabletopAdmin};
 use super::panel::Page;
 use super::signing::UrlSigner;
 
@@ -82,7 +84,8 @@ impl Middleware for SetCurrentPanel {
             session_locale,
         });
         let gate = self.admin.gate.clone();
-        Ok(crate::auth::with_auth(auth, gate, client_ip, next.run(request)).await)
+        let session = request.session().ok().cloned();
+        Ok(crate::auth::with_auth(auth, gate, client_ip, session, next.run(request)).await)
     }
 }
 
@@ -176,6 +179,9 @@ pub(crate) struct PanelRequest {
     pub signer: Option<UrlSigner>,
     pub meta: RequestMeta,
     pub ctx: RenderContext,
+    /// The session and the page a guest turned away to the login page asked for (`GET`
+    /// requests with a session only), for [`deny_guest`](Self::deny_guest) to remember.
+    intended: Option<(Session, String)>,
 }
 
 impl PanelRequest {
@@ -204,7 +210,13 @@ impl PanelRequest {
                 .with_status(StatusCode::UNAUTHORIZED)
         };
         Err(Rejection(match (&config.login_url, self.meta.wants_json) {
-            (Some(login), false) => Redirect::to(login.clone()).into_response(),
+            (Some(login), false) => {
+                // As laravel's Authenticate: the sign-in sends the guest back here.
+                if let Some((session, url)) = &self.intended {
+                    session.put(INTENDED_SESSION_KEY, url);
+                }
+                Redirect::to(login.clone()).into_response()
+            }
             _ => unauthenticated(),
         }))
     }
@@ -241,12 +253,20 @@ impl<St: Send + Sync> FromRequestParts<St> for PanelRequest {
         let meta = RequestMeta::of(parts);
         let locale = meta.locale.as_deref().or(panel.session_locale.as_deref());
         let ctx = panel.admin.render_context(user, locale);
+        let intended = match (
+            parts.method == Method::GET,
+            parts.extensions.get::<Session>(),
+        ) {
+            (true, Some(session)) => Some((session.clone(), parts.uri.to_string())),
+            _ => None,
+        };
         Ok(Self {
             admin: panel.admin,
             auth: panel.auth,
             signer: panel.signer,
             meta,
             ctx,
+            intended,
         })
     }
 }

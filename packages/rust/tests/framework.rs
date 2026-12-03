@@ -531,3 +531,34 @@ async fn sign_in_is_throttled_per_email_and_ip_after_five_failures_a_minute() {
         .await
         .assert_header("location", "/admin/dash");
 }
+
+#[tokio::test]
+async fn a_guest_signs_in_back_to_the_page_they_opened() {
+    let app = app().await;
+
+    let turned_away = app.get("/admin/dash?tab=2").await;
+    turned_away
+        .assert_status(302)
+        .assert_header("location", "/admin/login");
+    let signed_in = app
+        .post("/admin/login/forms/login")
+        .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
+        .with_cookies_from(&turned_away)
+        .json(json!({ "email": "admin@admin.com", "password": "password" }))
+        .await;
+    signed_in
+        .assert_status(303)
+        .assert_header("location", "http://localhost/admin/dash?tab=2");
+
+    // Without a page to return to, the sign-in goes to its redirect_to.
+    let fresh = app
+        .post("/admin/login/forms/login")
+        .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
+        .json(json!({ "email": "admin@admin.com", "password": "password" }))
+        .await;
+    fresh
+        .assert_status(303)
+        .assert_header("location", "/admin/dash");
+}
