@@ -904,6 +904,7 @@ describe("MediaDetail: delete confirmation", () => {
 		});
 		expect(queryByTestId("detail-delete-confirm")).toBeNull();
 		expect(getByTestId("detail-save-btn")).toBeTruthy();
+		expect(document.activeElement).toBe(getByTestId("detail-delete-btn"));
 	});
 });
 

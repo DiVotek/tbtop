@@ -22,15 +22,41 @@ interface DetailFooterProps {
 }
 
 export function DetailFooter(props: DetailFooterProps): ReactNode {
-	return props.confirmDelete ? <DeleteConfirm {...props} /> : <EditActions {...props} />;
+	// Once the confirmation has shown, a later EditActions mount is a return
+	// from it, and focus goes back to the Delete trigger.
+	const confirmedRef = useRef(false);
+	const returning = confirmedRef.current && !props.confirmDelete;
+	confirmedRef.current ||= props.confirmDelete;
+
+	return props.confirmDelete ? (
+		<DeleteConfirm {...props} />
+	) : (
+		<EditActions {...props} focusDelete={returning} />
+	);
 }
 
-function EditActions({ busy, onAskDelete, onClose, onSave }: DetailFooterProps): ReactNode {
+function EditActions({
+	busy,
+	onAskDelete,
+	onClose,
+	onSave,
+	focusDelete,
+}: DetailFooterProps & { focusDelete: boolean }): ReactNode {
 	const t = useTranslation();
+	const deleteRef = useRef<HTMLButtonElement>(null);
+
+	// Cancelling the confirmation unmounts the focused button; without this,
+	// focus would fall to <body>.
+	useEffect(() => {
+		if (focusDelete) {
+			deleteRef.current?.focus();
+		}
+	}, [focusDelete]);
 
 	return (
 		<>
 			<Button
+				ref={deleteRef}
 				type="button"
 				variant="ghost"
 				size="sm"
