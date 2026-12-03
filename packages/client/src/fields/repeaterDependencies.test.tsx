@@ -105,7 +105,8 @@ describe("repeater sub-field dependsOn", () => {
 
 		await waitFor(() => expect(calls.length).toBeGreaterThan(0));
 		const last = calls.at(-1);
-		expect(last?.url).toContain("/admin/collections/select-options/value");
+		// A field inside a repeater asks by its dotted path, row index left out (#499).
+		expect(last?.url).toContain("/admin/collections/select-options/rules.value");
 		expect(last?.deps).toEqual({ field: "sku" });
 	});
 });
