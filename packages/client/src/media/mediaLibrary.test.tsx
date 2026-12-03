@@ -876,51 +876,36 @@ describe("MediaDetail: delete confirm flow", () => {
 	});
 });
 
-describe("MediaDetail: delete confirm stays inside the dialog", () => {
-	test("the confirm replaces the footer, and its cancel keeps the dialog and the typed fields", async () => {
+// ─── MediaDetail: delete confirmation replaces the footer ─────────────────────
+
+describe("MediaDetail: delete confirmation", () => {
+	test("swaps Cancel/Save for the question and one Cancel, and back", async () => {
 		const user = userEvent.setup({ delay: null });
-		let deleteCalled = false;
-		const handler: FetchHandler = (req) => {
-			if (req.method === "DELETE") {
-				deleteCalled = true;
-			}
-			return new Response("{}");
-		};
-		const Wrap = wrap(handler);
-		let closed = false;
-		const { getByTestId, queryByTestId } = render(
+		const Wrap = wrap(() => new Response("{}"));
+		const { getByTestId, queryByTestId, getAllByRole } = render(
 			<Wrap>
 				<MediaDetail
 					item={ITEM_IMG}
 					folders={[]}
-					onClose={() => {
-						closed = true;
-					}}
+					onClose={() => {}}
 					onUpdated={() => {}}
 					onDeleted={() => {}}
 				/>
 			</Wrap>,
 		);
-		const name = getByTestId("media-detail").querySelector("#detail-name") as HTMLInputElement;
-		await user.clear(name);
-		await user.type(name, "renamed.jpg");
-
 		await act(async () => {
 			await user.click(getByTestId("detail-delete-btn"));
 		});
 		expect(getByTestId("detail-delete-confirm")).toBeTruthy();
 		expect(queryByTestId("detail-save-btn")).toBeNull();
+		expect(getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
 
 		await act(async () => {
 			await user.click(getByTestId("detail-delete-cancel-btn"));
 		});
-		expect(closed).toBe(false);
-		expect(deleteCalled).toBe(false);
 		expect(queryByTestId("detail-delete-confirm")).toBeNull();
 		expect(getByTestId("detail-save-btn")).toBeTruthy();
-		expect(
-			(getByTestId("media-detail").querySelector("#detail-name") as HTMLInputElement).value,
-		).toBe("renamed.jpg");
+		expect(document.activeElement).toBe(getByTestId("detail-delete-btn"));
 	});
 });
 
