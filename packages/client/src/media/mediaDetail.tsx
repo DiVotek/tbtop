@@ -6,8 +6,9 @@ import { Trash2Icon, UploadIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { isTabletopError } from "../data/envelope";
+import { formatDay } from "../fields/dateValue";
 import { OpenTagsForm } from "../fields/tagsOpen";
-import { type Translate, useTranslation } from "../i18n/i18n";
+import { type Translate, useLocale, useTranslation } from "../i18n/i18n";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { ModalShell } from "../ui/modal-shell";
@@ -95,6 +96,7 @@ function DetailShell({
 	onDeleted,
 }: DetailShellProps): ReactNode {
 	const t = useTranslation();
+	const { locale } = useLocale();
 	const client = useMediaClient();
 
 	const [name, setName] = useState(item.name);
@@ -164,48 +166,54 @@ function DetailShell({
 		}
 	}
 
-	const footer = (
-		<>
-			{/* Delete with confirm */}
-			{confirmDelete ? (
-				<div className="flex items-center gap-2 text-sm">
-					<span className="text-muted-foreground">
-						{t("media.detail.delete_confirm")}
-					</span>
-					<Button
-						type="button"
-						variant="destructive"
-						size="sm"
-						onClick={handleDelete}
-						disabled={busy}
-						data-testid="detail-delete-confirm-btn"
-					>
-						{t("action.delete")}
-					</Button>
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						onClick={() => setConfirmDelete(false)}
-						disabled={busy}
-					>
-						{t("action.cancel")}
-					</Button>
-				</div>
-			) : (
+	// The confirm takes the whole footer: beside Cancel/Save it overflowed the
+	// dialog, worst in uk and on a phone.
+	const footer = confirmDelete ? (
+		<div
+			className="flex w-full flex-col gap-2 text-sm sm:flex-row sm:items-center"
+			data-testid="detail-delete-confirm"
+		>
+			<span className="min-w-0 flex-1 text-muted-foreground">
+				{t("media.detail.delete_confirm")}
+			</span>
+			<div className="flex shrink-0 justify-end gap-2">
 				<Button
 					type="button"
 					variant="ghost"
 					size="sm"
-					className="text-destructive-text hover:text-destructive-text"
-					onClick={() => setConfirmDelete(true)}
+					onClick={() => setConfirmDelete(false)}
 					disabled={busy}
-					data-testid="detail-delete-btn"
+					autoFocus
+					data-testid="detail-delete-cancel-btn"
 				>
-					<Trash2Icon className="mr-1.5 h-4 w-4" />
+					{t("action.cancel")}
+				</Button>
+				<Button
+					type="button"
+					variant="destructive"
+					size="sm"
+					onClick={handleDelete}
+					disabled={busy}
+					data-testid="detail-delete-confirm-btn"
+				>
 					{t("action.delete")}
 				</Button>
-			)}
+			</div>
+		</div>
+	) : (
+		<>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				className="text-destructive-text hover:text-destructive-text"
+				onClick={() => setConfirmDelete(true)}
+				disabled={busy}
+				data-testid="detail-delete-btn"
+			>
+				<Trash2Icon className="mr-1.5 h-4 w-4" />
+				{t("action.delete")}
+			</Button>
 
 			<div className="ml-auto flex gap-2">
 				<Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>
@@ -246,7 +254,7 @@ function DetailShell({
 				<dt className="text-muted-foreground">{t("media.detail.size")}</dt>
 				<dd>{formatBytes(item.size)}</dd>
 				<dt className="text-muted-foreground">{t("media.detail.created")}</dt>
-				<dd>{new Date(item.createdAt).toLocaleDateString()}</dd>
+				<dd>{formatDay(new Date(item.createdAt), locale)}</dd>
 			</dl>
 
 			{/* Name */}

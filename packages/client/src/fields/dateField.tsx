@@ -1,33 +1,37 @@
+import { useLocale } from "../i18n/i18n";
 import { Input } from "../ui/input";
 import { nullableCell } from "./cellHelpers";
 import { parseDay } from "./daterangeDisabled";
 import { toIsoDay } from "./daterangeValue";
+import { formatDateTime, formatDay } from "./dateValue";
 import { type FieldCellProps, type FieldFormProps, fieldId } from "./fieldProps";
 
 export { DateForm } from "./dateForm";
 
 export function DateCell({ value }: FieldCellProps<string>) {
+	const { locale } = useLocale();
 	return nullableCell(value, (v) => {
 		// new Date("2026-03-05") is UTC midnight — the day before west of UTC.
 		const day = parseDay(String(v));
 		if (day) {
-			return <time dateTime={toIsoDay(day)}>{day.toLocaleDateString()}</time>;
+			return <time dateTime={toIsoDay(day)}>{formatDay(day, locale)}</time>;
 		}
 		const date = new Date(String(v));
 		if (Number.isNaN(date.getTime())) {
 			return <span>{String(v)}</span>;
 		}
-		return <time dateTime={date.toISOString()}>{date.toLocaleDateString()}</time>;
+		return <time dateTime={date.toISOString()}>{formatDay(date, locale)}</time>;
 	});
 }
 
 export function DateTimeCell({ value }: FieldCellProps<string>) {
+	const { locale } = useLocale();
 	return nullableCell(value, (v) => {
 		const date = new Date(String(v));
 		if (Number.isNaN(date.getTime())) {
 			return <span>{String(v)}</span>;
 		}
-		return <time dateTime={date.toISOString()}>{date.toLocaleString()}</time>;
+		return <time dateTime={date.toISOString()}>{formatDateTime(date, locale)}</time>;
 	});
 }
 

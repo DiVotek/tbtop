@@ -16,6 +16,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { ClientProvider, createAdminClient } from "../data/client";
+import { I18nProvider } from "../i18n/i18n";
 import { clearBlockRegistry } from "../render/blockRegistry";
 import { ensureBuiltinsRegistered } from "../render/registerBuiltins";
 import { type FetchHandler, makeTestFetch, makeTestXhr } from "../testFixtures";
@@ -872,6 +873,96 @@ describe("MediaDetail: delete confirm flow", () => {
 		});
 		await waitFor(() => expect(deleteCalled).toBe(true));
 		expect(deleted).toContain("img1");
+	});
+});
+
+describe("MediaDetail: delete confirm stays inside the dialog", () => {
+	test("the confirm replaces the footer, and its cancel keeps the dialog and the typed fields", async () => {
+		const user = userEvent.setup({ delay: null });
+		let deleteCalled = false;
+		const handler: FetchHandler = (req) => {
+			if (req.method === "DELETE") {
+				deleteCalled = true;
+			}
+			return new Response("{}");
+		};
+		const Wrap = wrap(handler);
+		let closed = false;
+		const { getByTestId, queryByTestId } = render(
+			<Wrap>
+				<MediaDetail
+					item={ITEM_IMG}
+					folders={[]}
+					onClose={() => {
+						closed = true;
+					}}
+					onUpdated={() => {}}
+					onDeleted={() => {}}
+				/>
+			</Wrap>,
+		);
+		const name = getByTestId("media-detail").querySelector("#detail-name") as HTMLInputElement;
+		await user.clear(name);
+		await user.type(name, "renamed.jpg");
+
+		await act(async () => {
+			await user.click(getByTestId("detail-delete-btn"));
+		});
+		expect(getByTestId("detail-delete-confirm")).toBeTruthy();
+		expect(queryByTestId("detail-save-btn")).toBeNull();
+
+		await act(async () => {
+			await user.click(getByTestId("detail-delete-cancel-btn"));
+		});
+		expect(closed).toBe(false);
+		expect(deleteCalled).toBe(false);
+		expect(queryByTestId("detail-delete-confirm")).toBeNull();
+		expect(getByTestId("detail-save-btn")).toBeTruthy();
+		expect(
+			(getByTestId("media-detail").querySelector("#detail-name") as HTMLInputElement).value,
+		).toBe("renamed.jpg");
+	});
+});
+
+describe("MediaDetail: the created date follows the admin locale", () => {
+	test("a uk panel shows the date in Ukrainian whatever the browser locale", async () => {
+		const Wrap = wrap(() => new Response("{}"));
+		const { getByTestId } = render(
+			<I18nProvider locale="uk" languages={{ uk: async () => ({}) }}>
+				<Wrap>
+					<MediaDetail
+						item={ITEM_IMG}
+						folders={[]}
+						onClose={() => {}}
+						onUpdated={() => {}}
+						onDeleted={() => {}}
+					/>
+				</Wrap>
+			</I18nProvider>,
+		);
+		await waitFor(() =>
+			expect(getByTestId("media-detail").textContent).toContain("15 січ. 2024"),
+		);
+	});
+
+	test("an en panel shows it in English", async () => {
+		const Wrap = wrap(() => new Response("{}"));
+		const { getByTestId } = render(
+			<I18nProvider locale="en" languages={{ en: async () => ({}), uk: async () => ({}) }}>
+				<Wrap>
+					<MediaDetail
+						item={ITEM_IMG}
+						folders={[]}
+						onClose={() => {}}
+						onUpdated={() => {}}
+						onDeleted={() => {}}
+					/>
+				</Wrap>
+			</I18nProvider>,
+		);
+		await waitFor(() =>
+			expect(getByTestId("media-detail").textContent).toContain("Jan 15, 2024"),
+		);
 	});
 });
 
