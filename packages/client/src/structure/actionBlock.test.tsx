@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render } from "@testing-library/react";
 import { toast } from "sonner";
+import { errorFromBody } from "../data/envelope";
 import { renderNode } from "../render/structureRenderer";
 import { isExternalUrl } from "./actionBlock";
 import { type StructureNode, s } from "./structure";
@@ -60,6 +61,23 @@ describe("Action error reporting outside a form", () => {
 			fireEvent.click(btn);
 		});
 		expect(toastErrorSpy.mock.calls[0]?.[0]).toBe("row boom");
+	});
+
+	test("A refusal the data client throws (403) shows the server's message, not a generic one", async () => {
+		const node = s.stack([
+			s.action({
+				name: "deny",
+				handler: async () => {
+					throw errorFromBody({ message: "Only the owner may publish." }, 403);
+				},
+			}),
+		]);
+		const Wrap = wrap(() => new Response("{}"));
+		const { findByTestId } = render(<Wrap>{renderNode(node)}</Wrap>);
+		await act(async () => {
+			fireEvent.click(await findByTestId("action-deny"));
+		});
+		expect(toastErrorSpy.mock.calls[0]?.[0]).toBe("Only the owner may publish.");
 	});
 
 	test("Unexpected form schema errors are surfaced instead of treated as validation failures", async () => {
