@@ -51,7 +51,7 @@ class ReorderablePostsPage extends Page
                         ->align('right'),
                 ])
                 ->reorderable('sort_order')
-                ->recordUrl(fn (Post $post) => "/admin/posts/{$post->id}/edit")
+                ->recordUrl(fn (Post $post) => PostEditPage::url(['post' => $post->id]))
                 ->paginate(50, [25, 50, 100])
                 ->query(fn () => Post::query())
                 ->toNode(),

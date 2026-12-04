@@ -227,6 +227,50 @@ describe("TableGrid record URL + empty-state config", () => {
 		expect(routerVisit).toHaveBeenCalledWith("/admin/posts/1");
 	});
 
+	test("in a reorderable table, the handle and the click that ends a drag do not navigate", () => {
+		routerVisit.mockClear();
+		const { getByTestId, getByText } = renderGrid({
+			rows: [{ id: "1", title: "Hello", views: 7, _recordUrl: "/admin/posts/1" }],
+			columns: [...COLUMNS, { name: "views", label: "Views", kind: "number" }],
+			recordUrl: true,
+			reorderColumn: "sort_order",
+			reorderEnabled: true,
+		});
+		const handle = getByTestId("reorder-handle-1");
+		const cell = getByText("7");
+		const pointer = { isPrimary: true, button: 0, pointerId: 1 };
+
+		// A plain click on the handle is not a row click.
+		fireEvent.pointerDown(handle, pointer);
+		fireEvent.pointerUp(document, pointer);
+		fireEvent.click(handle);
+		expect(routerVisit).toHaveBeenCalledTimes(0);
+
+		// A drag past the activation distance, then the click the browser fires.
+		fireEvent.pointerDown(handle, { ...pointer, clientX: 10, clientY: 10 });
+		fireEvent.pointerMove(document, { ...pointer, clientX: 10, clientY: 40 });
+		fireEvent.pointerUp(document, { ...pointer, clientX: 10, clientY: 40 });
+		fireEvent.click(cell);
+		expect(routerVisit).toHaveBeenCalledTimes(0);
+	});
+
+	test("in a reorderable table, a click on a plain cell still opens the record", async () => {
+		routerVisit.mockClear();
+		// dnd-kit drops its post-drag click guard 50ms after a drag ends.
+		await new Promise((resolve) => setTimeout(resolve, 60));
+		const { getByText } = renderGrid({
+			rows: [{ id: "1", title: "Hello", views: 7, _recordUrl: "/admin/posts/1" }],
+			columns: [...COLUMNS, { name: "views", label: "Views", kind: "number" }],
+			recordUrl: true,
+			reorderColumn: "sort_order",
+			reorderEnabled: true,
+		});
+		const cell = getByText("7");
+		fireEvent.pointerDown(cell);
+		fireEvent.click(cell);
+		expect(routerVisit).toHaveBeenCalledWith("/admin/posts/1");
+	});
+
 	test("rows stay non-clickable without recordUrl even if a url is present", () => {
 		const { getByTestId } = renderGrid({
 			rows: [{ id: "1", title: "a", _recordUrl: "/admin/posts/1" }],
