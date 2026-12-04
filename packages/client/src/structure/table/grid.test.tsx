@@ -211,6 +211,22 @@ describe("TableGrid record URL + empty-state config", () => {
 		expect(visit).toHaveBeenCalledWith("/admin/posts/1");
 	});
 
+	test("a reorderable table keeps its record links", () => {
+		routerVisit.mockClear();
+		const { getByRole, getByTestId } = renderGrid({
+			rows: [{ id: "1", title: "Hello", _recordUrl: "/admin/posts/1" }],
+			recordUrl: true,
+			reorderColumn: "sort_order",
+			reorderEnabled: true,
+		});
+		expect(getByTestId("reorder-handle-1")).not.toBeNull();
+		const link = getByRole("link", { name: "Hello" });
+		expect(link.getAttribute("href")).toBe("/admin/posts/1");
+		fireEvent.pointerDown(link);
+		fireEvent.click(link);
+		expect(routerVisit).toHaveBeenCalledWith("/admin/posts/1");
+	});
+
 	test("rows stay non-clickable without recordUrl even if a url is present", () => {
 		const { getByTestId } = renderGrid({
 			rows: [{ id: "1", title: "a", _recordUrl: "/admin/posts/1" }],

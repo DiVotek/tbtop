@@ -11,7 +11,8 @@ use Tbtop\Admin\Pages\Page;
 /**
  * Dedicated reorder demo. Kept separate from PostsIndexPage because that page
  * pins defaultSort('created_at','desc'), which would win over the reorder
- * column and break persisted order. No rowClick here — the row is a drag target.
+ * column and break persisted order. No rowClick action here, but each row links
+ * to its record: the drag starts only from the handle.
  */
 class ReorderablePostsPage extends Page
 {
@@ -50,6 +51,7 @@ class ReorderablePostsPage extends Page
                         ->align('right'),
                 ])
                 ->reorderable('sort_order')
+                ->recordUrl(fn (Post $post) => "/admin/posts/{$post->id}/edit")
                 ->paginate(50, [25, 50, 100])
                 ->query(fn () => Post::query())
                 ->toNode(),
