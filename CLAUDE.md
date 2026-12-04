@@ -3,7 +3,9 @@
 Admin pages written in a PHP DSL (`S` builder, Filament-shaped), serialized to StructureNode
 JSON, shipped as Inertia props and rendered by a React client. **No Livewire.** Laravel owns
 the backend (auth, validation, queues, DB), the DSL owns page composition, the client owns
-rendering. Open work: `docs/backlog.md` (it lags the code; verify a "gap" against source).
+rendering. Not built, so don't assume it: registration, passkeys, CSV import, cross-model record
+search, multi-tenancy, a PHP API for table URL state (it is client-only). Open work:
+`docs/backlog.md` (it lags the code; verify a "gap" against source).
 
 - `packages/php/` → `tbtop/admin` (composer): DSL, HTTP controllers, auth base pages, media.
 - `packages/client/` → `@tbtop/inertia-admin` (npm): the React interpreter.
@@ -40,6 +42,7 @@ If you can't place it from this table, ask.
 - **Deprecating a PHP method:** removal timing in `VERSIONING.md`.
 - **PHP size:** file ≤200 lines, function ≤50, ≤2 nesting levels (oxlint enforces this for TS
   only). DSL builders are exempt for their fluent method lists, not for their logic.
+- **Bug** → a failing regression test first, then the fix.
 - **DSL tests** assert the serialized node a consumer relies on, not builder state.
 - Most client files are `.tsx` even without JSX — glob `name.ts*`.
 

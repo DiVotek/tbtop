@@ -26,7 +26,12 @@ const files = (await $`git ls-files`.text())
 
 const offenders: string[] = [];
 for (const file of files) {
-	const lines = (await Bun.file(file).text()).split("\n");
+	const text = await Bun.file(file).text();
+	// A NUL byte means binary (git uses the same test).
+	if (text.includes("\0")) {
+		continue;
+	}
+	const lines = text.split("\n");
 	lines.forEach((line, i) => {
 		if (NON_LATIN_LETTER.test(line)) {
 			offenders.push(`${file}:${i + 1}: ${line.trim().slice(0, 120)}`);
