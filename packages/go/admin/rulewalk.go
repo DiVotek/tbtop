@@ -119,8 +119,9 @@ func fieldRules(ctx *Ctx, field Field, key string) map[string][]string {
 	}
 	entries := withOptionsRule(core, core.RuleList())
 	if isListField(field) {
-		// A rule-less checkbox list or toggle buttons keeps the plain baseline.
-		if _, isSelect := field.(*SelectField); len(entries) > 0 || isSelect {
+		// A checkbox list / toggle buttons splits only when its options imply `in`:
+		// its declared rules otherwise keep applying to the whole value.
+		if _, isSelect := field.(*SelectField); isSelect || len(entries) > len(core.RuleList()) {
 			return splitRules(key, entries, nil)
 		}
 	}
