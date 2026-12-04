@@ -12,7 +12,7 @@ Consult `<docs>/testing.md` (found via `.agents/skills/writing-laravel-go-apps/s
 - Test your application, never the framework. Assume routing, built-in validation rules, middleware plumbing, queue workers, and `schedule:run` work—do not write tests that manually invoke `schedule:run` or verify framework internals.
 - Lead with straightforward HTTP feature tests. Send real requests through `client.Get`, `client.Post`, `client.Put`, `client.Patch`, `client.Delete`, and `client.PostJSON`, fake side-effect subsystems, and assert the response, database state, and dispatched work.
 - Test jobs, listeners, and scheduled logic directly in their own test files. Organize scheduled tasks so the underlying job or function can be called directly in a dedicated test file rather than through the scheduler.
-- Test observable behavior with the real test database (never mock the query builder) and framework fakes. Create test records inline with factories and named states (e.g., `client.Create(factories.User.Unverified())`), and prefer real tests over throwaway verification scripts.
+- Test observable behavior with the real test database (never mock the query builder) and framework fakes. Create test records inline with factories and named states (e.g., `client.Create(factories.User.State(factories.Unverified))`), and prefer real tests over throwaway verification scripts.
 
 ### Endpoint Coverage Checklist
 
