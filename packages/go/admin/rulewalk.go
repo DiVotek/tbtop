@@ -57,7 +57,7 @@ func attributesOf(ctx *Ctx, field Field, key string) map[string]string {
 	if rows := core.childFields(); len(rows) > 0 {
 		maps.Copy(out, attributesUnder(ctx, rows, key+".*."))
 	}
-	if isMultipleField(field) {
+	if isMultipleField(field) || isListField(field) {
 		for k, v := range own {
 			out[k+".*"] = v
 		}
@@ -70,6 +70,19 @@ func attributesOf(ctx *Ctx, field Field, key string) map[string]string {
 func isMultipleField(field Field) bool {
 	switch field.(type) {
 	case *SelectField, *UploadField:
+		return field.core().opts["multiple"] == true
+	}
+
+	return false
+}
+
+// isListField is a value checked per element under key.*: a checkbox list, or
+// a multiple select / toggle buttons.
+func isListField(field Field) bool {
+	switch field.(type) {
+	case *CheckboxListField:
+		return true
+	case *SelectField, *ToggleButtonsField:
 		return field.core().opts["multiple"] == true
 	}
 
@@ -101,13 +114,16 @@ func fieldRules(ctx *Ctx, field Field, key string) map[string][]string {
 	if core.IsTranslatable() {
 		return translatableRules(ctx, field, key)
 	}
-	if sel, ok := field.(*SelectField); ok && sel.IsMultiple() {
-		return splitRules(key, withOptionsRule(core, core.RuleList()), nil)
-	}
 	if up, ok := field.(*UploadField); ok {
 		return uploadRules(up, key, core.RuleList())
 	}
 	entries := withOptionsRule(core, core.RuleList())
+	if isListField(field) {
+		// A rule-less checkbox list or toggle buttons keeps the plain baseline.
+		if _, isSelect := field.(*SelectField); len(entries) > 0 || isSelect {
+			return splitRules(key, entries, nil)
+		}
+	}
 	if len(entries) == 0 {
 		entries = []string{"nullable"}
 	}
@@ -212,10 +228,14 @@ var choiceKinds = []string{"select", "radio", "checkboxlist", "togglebuttons", "
 
 // withOptionsRule adds `in` over a choice field's fixed options, server-side only
 // (the wire keeps the rules as declared): nullable too when nothing requires a value.
-// AllowAnyValue, Creatable and an async source opt out.
+// AllowAnyValue, Creatable, an async source and a declared in: rule opt out.
+// Values are quoted like Laravel's Rule::in, so a comma or quote survives.
 func withOptionsRule(core *fieldCore, rules []string) []string {
 	options, fixed := core.opts["options"].([]any)
 	if !fixed || core.anyValue || core.opts["async"] == true || !slices.Contains(choiceKinds, core.kind) {
+		return rules
+	}
+	if slices.ContainsFunc(rules, func(rule string) bool { return ruleName(rule) == "in" }) {
 		return rules
 	}
 	values := make([]any, 0, len(options))
@@ -229,7 +249,21 @@ func withOptionsRule(core *fieldCore, rules []string) []string {
 		out = append(out, "nullable")
 	}
 
-	return append(out, "in:"+joinValues(values))
+	return append(out, "in:"+quotedValues(values))
+}
+
+// quotedValues is Rule::in's parameter list: each value in double quotes, a
+// quote doubled, duplicates dropped.
+func quotedValues(values []any) string {
+	parts := make([]string, 0, len(values))
+	for _, value := range values {
+		part := `"` + strings.ReplaceAll(phpString(value), `"`, `""`) + `"`
+		if !slices.Contains(parts, part) {
+			parts = append(parts, part)
+		}
+	}
+
+	return strings.Join(parts, ",")
 }
 
 func demandsValue(rule string) bool {

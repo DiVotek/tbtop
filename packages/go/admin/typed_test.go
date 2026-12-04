@@ -256,8 +256,19 @@ func TestTheOptionsRuleAppliesPerElementAndCanBeDropped(t *testing.T) {
 		t.Fatalf("errs = %v, want tags.1", errs)
 	}
 	list := s.CheckboxList("tags").Options(Opt("a", "A"))
-	if errs := validateFields(t, map[string]any{"tags": []any{"a", "x"}}, list); len(errs["tags"]) == 0 {
-		t.Fatalf("errs = %v, want tags", errs)
+	if errs := validateFields(t, map[string]any{"tags": []any{"a", "x"}}, list); len(errs["tags.1"]) == 0 {
+		t.Fatalf("errs = %v, want tags.1", errs)
+	}
+	if errs := validateFields(t, map[string]any{"tags": "a"}, list); len(errs["tags"]) == 0 {
+		t.Fatalf("a bare string must not pass a checkbox list: %v", errs)
+	}
+	own := s.Select("status").Options(Opt("a", "A"), Opt("b", "B")).Rules("in:b")
+	if errs := validateFields(t, map[string]any{"status": "a"}, own); len(errs["status"]) == 0 {
+		t.Fatalf("a declared in: rule must win: %v", errs)
+	}
+	quoted := s.Select("q").Options(Opt(`a,"b"`, "x"))
+	if errs := validateFields(t, map[string]any{"q": `a,"b"`}, quoted); len(errs) > 0 {
+		t.Fatalf("a comma or quote must survive the rule: %v", errs)
 	}
 	open := s.Select("status").Options(Opt("a", "A")).AllowAnyValue()
 	if errs := validateFields(t, map[string]any{"status": "x"}, open); len(errs) > 0 {
@@ -288,7 +299,7 @@ func TestAnEnumColumnIsABadge(t *testing.T) {
 		t.Fatalf("badge = %+v", got)
 	}
 	inline := Col("status").SelectColumn().Enum[status]()
-	if rules := inline.cellRules(); !strings.Contains(strings.Join(rules, "|"), "in:draft,live") {
+	if rules := inline.cellRules(); !strings.Contains(strings.Join(rules, "|"), `in:"draft","live"`) {
 		t.Fatalf("inline select rules = %v", rules)
 	}
 }
