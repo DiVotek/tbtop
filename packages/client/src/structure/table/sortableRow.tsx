@@ -18,7 +18,9 @@ import { TableRow } from "./tableRow";
 type SaveCellArgs = { column: string; id: string; value: unknown };
 
 // rowClick is intentionally absent: a reorderable table does not support
-// row-click (drag and click conflict), so it is never forwarded to TableRow.
+// row-click actions, so it is never forwarded to TableRow. Record URLs are
+// forwarded: drag starts only from the handle, and dnd-kit swallows the click
+// that ends a drag, so the record link and row navigation stay safe.
 interface SortableRowProps {
 	row: Record<string, unknown>;
 	columns: TableColumn[];
@@ -27,6 +29,8 @@ interface SortableRowProps {
 	onToggle: (id: string) => void;
 	hasBulk: boolean;
 	hasRowActions: boolean;
+	recordUrl?: boolean;
+	recordUrlNewTab?: boolean;
 	saveCell?: (args: SaveCellArgs) => Promise<unknown>;
 }
 
@@ -72,6 +76,8 @@ export function SortableRow(props: SortableRowProps) {
 			onToggle={props.onToggle}
 			hasBulk={props.hasBulk}
 			hasRowActions={props.hasRowActions}
+			recordUrl={props.recordUrl}
+			recordUrlNewTab={props.recordUrlNewTab}
 			saveCell={props.saveCell}
 			dragRef={setNodeRef}
 			dragStyle={style}
