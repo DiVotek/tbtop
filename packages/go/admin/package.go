@@ -29,7 +29,7 @@ import (
 type Admin struct {
 	panels []*Panel
 	err    error
-	// zone is APP_TIMEZONE, the zone of a panel without Timezone.
+	// zone is APP_TIMEZONE, the zone of every panel: a panel has none of its own.
 	zone *time.Location
 }
 

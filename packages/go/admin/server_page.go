@@ -38,9 +38,7 @@ func (p *Panel) buildCtx(r *web.Request, locales func(*web.Request) ([]string, s
 	if def != "" {
 		ctx.DefaultContentLocale = def
 	}
-	if p.Timezone != nil {
-		ctx.Timezone = p.Timezone
-	} else if a := From(r.Context()); a != nil && a.zone != nil {
+	if a := From(r.Context()); a != nil && a.zone != nil {
 		ctx.Timezone = a.zone
 	}
 	ctx.UnsavedGuard = !p.DisableUnsavedGuard
@@ -199,6 +197,7 @@ func (p *Panel) sharedProps(r *web.Request, ctx *Ctx) (map[string]any, error) {
 		"messages":             p.clientMessages(ctx.Locale),
 		"contentLocales":       ctx.ContentLocales,
 		"defaultContentLocale": ctx.DefaultLocale(),
+		"timezone":             ctx.location().String(),
 		"notifications":        map[string]any{"pollInterval": p.Notifications.pollProp()},
 		"palette":              p.paletteProp(ctx),
 	}, nil
