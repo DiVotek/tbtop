@@ -255,10 +255,16 @@ describe("page-scoped endpoints", () => {
 		const refused = await call("data/Signups?period=999999d");
 		expect(refused.status).toBe(422);
 		expect(Object.keys(refused.body.errors)).toEqual(["period"]);
-		for (const query of ["range[]=year", "range=year&range=month"]) {
+		const single = "The range param must be a single value.";
+		const cases: [string, string[]][] = [
+			["range[]=year", [single]],
+			// "month" is not one of the select's static options either.
+			["range=year&range=month", ["The selected range is invalid.", single]],
+		];
+		for (const [query, errors] of cases) {
 			const array = await call(`data/signups?${query}`);
 			expect(array.status).toBe(422);
-			expect(array.body.errors.range).toEqual(["The range param must be a single value."]);
+			expect(array.body.errors.range).toEqual(errors);
 		}
 	});
 
