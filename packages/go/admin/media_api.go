@@ -17,11 +17,13 @@ type MediaImport struct {
 	Alt string
 }
 
-// MediaItem is a library item as ImportMedia returns it: its id and the URL
-// of the original file (relative when the disk's URL base is).
+// MediaItem is a library item as ImportMedia and AddMedia return it: its id
+// and the URL of the original file (relative when the disk's URL base is).
 type MediaItem struct {
 	ID  int64
 	URL string
+	// Existed: AddMedia found the item under its Key and added nothing.
+	Existed bool
 }
 
 // MediaRefusal is a file the library refused. Reason is the key of its
@@ -50,10 +52,8 @@ func (p *Panel) ImportMedia(ctx context.Context, in MediaImport) (MediaItem, err
 	file, err := p.download(ctx, in.URL)
 	if err == nil {
 		var row mediaRow
-		if row, err = p.createMedia(ctx, file, in.FolderID, in.Name, in.Alt); err == nil {
-			url, _ := mediaItem(ctx, row)["url"].(string)
-
-			return MediaItem{ID: row.ID, URL: url}, nil
+		if row, err = p.createMedia(ctx, file, in.FolderID, in.Name, in.Alt, ""); err == nil {
+			return MediaItem{ID: row.ID, URL: mediaURL(ctx, row)}, nil
 		}
 	}
 	var refusal *ingestError

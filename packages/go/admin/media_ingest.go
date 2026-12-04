@@ -133,9 +133,9 @@ func discard(ctx context.Context, stored storedMedia) {
 	}
 }
 
-// createMedia stores the file and inserts its row (alt "" leaves it null); a
-// failed insert removes the files.
-func (p *Panel) createMedia(ctx context.Context, file incoming, folderID *int64, name, alt string) (mediaRow, error) {
+// createMedia stores the file and inserts its row (alt and key "" leave them
+// null); a failed insert removes the files.
+func (p *Panel) createMedia(ctx context.Context, file incoming, folderID *int64, name, alt, key string) (mediaRow, error) {
 	stored, err := p.store(ctx, file)
 	if err != nil {
 		return mediaRow{}, err
@@ -151,6 +151,9 @@ func (p *Panel) createMedia(ctx context.Context, file incoming, folderID *int64,
 	values["name"] = fallbackTo(name, file.name)
 	if alt != "" {
 		values["alt"] = alt
+	}
+	if key != "" {
+		values[mediaKeyColumn] = key
 	}
 	values["created_at"], values["updated_at"] = now, now
 	id, err := mediaQuery().InsertGetID(ctx, values)

@@ -16,6 +16,7 @@ var All = []db.Migration{
 	{Name: "2026_12_02_000005_create_notifications_table", Run: createNotificationsTable},
 	{Name: "2026_12_02_000006_create_personal_access_tokens_table", Run: createPersonalAccessTokensTable},
 	admin.MediaMigration,
+	admin.MediaKeyMigration,
 	{Name: "2026_12_03_000001_create_media_table", Run: createMediaTable},
 	{Name: "2026_12_03_000002_add_cover_media_id_to_posts_table", Run: addCoverMediaIDToPostsTable},
 }
