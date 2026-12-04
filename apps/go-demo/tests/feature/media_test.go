@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -454,6 +456,55 @@ func TestImportMediaAddsAFileForAPackage(t *testing.T) {
 		t.Errorf("a private address = %v, want blocked_url", err)
 	}
 	client.AssertDatabaseCount("tbtop_media", 1)
+}
+
+// A host's import adds a local file with an upload's processing; a second add
+// under the same Key returns the first item without reading the file again.
+func TestAddMediaAddsALocalFileOnceUnderItsKey(t *testing.T) {
+	client := librarian(t)
+	p := admin.From(client.Context()).Panel("admin")
+	photo := filepath.Join(t.TempDir(), "Brand_Model_1.jpg")
+	if err := os.WriteFile(photo, pngOf(1200, 800), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	item, err := p.AddMedia(client.Context(), admin.MediaFile{Path: photo, Key: "Brand_Model_1.jpg", Alt: "Brand Model"})
+	if err != nil || item.ID == 0 || item.Existed || !strings.HasSuffix(item.URL, ".png") {
+		t.Fatalf("AddMedia = %+v, %v", item, err)
+	}
+	client.AssertDatabaseHas("tbtop_media", map[string]any{"id": item.ID, "name": "Brand_Model_1.jpg", "alt": "Brand Model", "mime": "image/png", "source_key": "Brand_Model_1.jpg"})
+	if files := stored(t, client, item.ID); len(files) != 4 {
+		t.Errorf("stored files = %v, want the original and the thumb, sm and md variants", files)
+	}
+
+	if err := os.Remove(photo); err != nil {
+		t.Fatal(err)
+	}
+	again, err := p.AddMedia(client.Context(), admin.MediaFile{Path: photo, Key: "Brand_Model_1.jpg"})
+	if err != nil || again.ID != item.ID || again.URL != item.URL || !again.Existed {
+		t.Fatalf("second AddMedia = %+v, %v, want item %d again", again, err, item.ID)
+	}
+	found, ok, err := p.FindMedia(client.Context(), "Brand_Model_1.jpg")
+	if err != nil || !ok || found.ID != item.ID {
+		t.Errorf("FindMedia = %+v, %v, %v", found, ok, err)
+	}
+	if _, ok, err := p.FindMedia(client.Context(), "Brand_Model_2.jpg"); ok || err != nil {
+		t.Errorf("FindMedia of an unknown key = %v, %v", ok, err)
+	}
+
+	from, err := p.AddMedia(client.Context(), admin.MediaFile{Body: bytes.NewReader(pngOf(10, 10)), Name: "dot.png"})
+	if err != nil || from.ID == item.ID {
+		t.Fatalf("AddMedia from bytes = %+v, %v", from, err)
+	}
+	_, err = p.AddMedia(client.Context(), admin.MediaFile{Body: strings.NewReader("<html>"), Name: "page.html", Key: "page"})
+	var refusal *admin.MediaRefusal
+	if !errors.As(err, &refusal) || refusal.Reason != "mime_not_allowed" {
+		t.Errorf("an html file = %v, want a mime_not_allowed refusal", err)
+	}
+	if _, err := p.AddMedia(client.Context(), admin.MediaFile{Body: bytes.NewReader(pngOf(10, 10)), Name: "long.png", Key: strings.Repeat("k", 192)}); err == nil {
+		t.Error("a Key over 191 bytes was taken")
+	}
+	client.AssertDatabaseCount("tbtop_media", 2)
 }
 
 func TestMediaUploadSanitizesSVGAndRefusesABrokenOne(t *testing.T) {
