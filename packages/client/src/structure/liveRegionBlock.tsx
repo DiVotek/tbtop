@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isTabletopError } from "../data/envelope";
 import { readDeps, useFieldDependencies } from "../fields/fieldDependencies";
 import type { RenderProps } from "../render/blockRegistry";
 import { useClientActionContext } from "./actionContext";
@@ -90,6 +91,10 @@ export function LiveRegionBlock({ options, renderChild }: RenderProps<LiveRegion
 }
 
 function extractMessage(err: unknown): string {
+	// A refusal the data client threw (403, 409…) carries the server's message.
+	if (isTabletopError(err) && err.message) {
+		return err.message;
+	}
 	if (err instanceof Error) {
 		return err.message;
 	}

@@ -93,3 +93,57 @@ describe("ActionGroup as=buttons (default)", () => {
 		expect(getByTestId("action-group-trigger").textContent).toContain("Actions");
 	});
 });
+
+describe("ActionGroup as=dropdown with a modal action", () => {
+	async function openMenu(getByTestId: (id: string) => HTMLElement) {
+		await act(async () => {
+			const trigger = getByTestId("action-group-trigger");
+			fireEvent.pointerDown(trigger, { bubbles: true, cancelable: true, isPrimary: true });
+			fireEvent.click(trigger);
+		});
+	}
+
+	test("the modal outlives the menu: a click inside it keeps it, Save posts", async () => {
+		let saved: unknown = null;
+		const node = s.actionGroup(
+			"More",
+			[
+				s.action({
+					name: "rename",
+					label: "Rename",
+					modal: {
+						title: "Rename",
+						body: (sb) =>
+							sb.form({}, [
+								sb.text({ name: "title" }),
+								sb.action({
+									name: "save",
+									label: "Save",
+									handler: async (c) => {
+										saved = c.form?.data ?? {};
+									},
+								}),
+							]),
+					},
+				}),
+			],
+			"dropdown",
+		);
+		const Wrap = wrap(() => new Response("{}"));
+		const { getByTestId, findByTestId, queryByTestId } = render(
+			<Wrap>{renderNode(node)}</Wrap>,
+		);
+		await openMenu(getByTestId);
+		await act(async () => {
+			fireEvent.click(await findByTestId("action-rename"));
+		});
+		const save = await findByTestId("action-save");
+		expect(queryByTestId("action-group-menu")).toBeNull();
+		// A click inside the dialog used to close the menu and the modal with it.
+		await act(async () => {
+			fireEvent.pointerDown(save, { bubbles: true, cancelable: true, isPrimary: true });
+			fireEvent.click(save);
+		});
+		expect(saved).not.toBeNull();
+	});
+});
