@@ -61,6 +61,8 @@ func TestAGateErrorIsAFailureNotARefusal(t *testing.T) {
 		switch user {
 		case "banned":
 			return &admin.HTTPError{Status: http.StatusForbidden, Message: "No access."}
+		case "statusless":
+			return &admin.HTTPError{Message: "No access."}
 		case "broken":
 			return errors.New("database down")
 		}
@@ -78,6 +80,7 @@ func TestAGateErrorIsAFailureNotARefusal(t *testing.T) {
 	ping := map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"}
 
 	client.WithHeader("X-User", "banned").PostJSON("/api/admin/mcp", ping).AssertForbidden()
+	client.WithHeader("X-User", "statusless").PostJSON("/api/admin/mcp", ping).AssertForbidden()
 	client.WithHeader("X-User", "broken").PostJSON("/api/admin/mcp", ping).AssertStatus(http.StatusInternalServerError)
 	if len(reported) != 1 || !strings.Contains(reported[0].Error(), "database down") {
 		t.Errorf("reported %v", reported)

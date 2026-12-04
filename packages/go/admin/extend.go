@@ -66,14 +66,18 @@ func (p *Panel) runPackages() error {
 	return nil
 }
 
-// isNilPackage is a nil package, also a nil pointer in the interface.
+// isNilPackage is a nil package, also a nil pointer (map, slice, func…)
+// in the interface.
 func isNilPackage(pkg Package) bool {
 	if pkg == nil {
 		return true
 	}
-	v := reflect.ValueOf(pkg)
+	switch v := reflect.ValueOf(pkg); v.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan, reflect.Interface:
+		return v.IsNil()
+	}
 
-	return v.Kind() == reflect.Pointer && v.IsNil()
+	return false
 }
 
 // gate answers a signed-in user the panel's Gates refuse; nil lets the request on.

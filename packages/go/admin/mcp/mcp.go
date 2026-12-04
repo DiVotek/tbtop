@@ -103,7 +103,12 @@ func (s *Server) gateRefused(err error) *web.Response {
 	var denial *auth.Denial
 	switch {
 	case errors.As(err, &httpErr):
-		return rpcError(nil, -32001, or(httpErr.Message, "This action is unauthorized."), httpErr.Status)
+		status := http.StatusForbidden
+		if httpErr.Status != 0 {
+			status = httpErr.Status
+		}
+
+		return rpcError(nil, -32001, or(httpErr.Message, "This action is unauthorized."), status)
 	case errors.As(err, &denial):
 		status := http.StatusForbidden
 		if denial.Status != 0 {
