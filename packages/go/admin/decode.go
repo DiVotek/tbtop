@@ -13,7 +13,7 @@ import (
 
 /* Typed decoding of validated data into the host's Go types. The client's
 formats live here, not in every app: a select or relation id as 3 or "3", a
-date or datetime string (wall clock in Panel.Timezone), "" / null as the zero
+date or datetime string (wall clock in APP_TIMEZONE), "" / null as the zero
 or nil, translations as a map per locale, uploads as stored paths. A value
 that does not fit answers 422 on its own dotted path (sections.0.heading). */
 
