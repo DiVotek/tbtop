@@ -501,6 +501,9 @@ func TestAddMediaAddsALocalFileOnceUnderItsKey(t *testing.T) {
 	if !errors.As(err, &refusal) || refusal.Reason != "mime_not_allowed" {
 		t.Errorf("an html file = %v, want a mime_not_allowed refusal", err)
 	}
+	if _, err := p.AddMedia(client.Context(), admin.MediaFile{Body: bytes.NewReader(pngOf(10, 10)), Name: "long.png", Key: strings.Repeat("k", 192)}); err == nil {
+		t.Error("a Key over 191 bytes was taken")
+	}
 	client.AssertDatabaseCount("tbtop_media", 2)
 }
 

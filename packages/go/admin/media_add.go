@@ -29,7 +29,9 @@ type MediaFile struct {
 	Mime string
 	// Key makes the add idempotent: an item added before with this Key is
 	// returned as is, without reading the file. Use the source file name or
-	// any id of the caller's; "" always adds. Needs MediaKeyMigration.
+	// any id of the caller's, at most 191 bytes; "" always adds. Keys compare
+	// by the database's collation (case-insensitive on MySQL's default).
+	// Needs MediaKeyMigration.
 	Key string
 	// FolderID is the folder it goes in; nil for the root.
 	FolderID *int64
@@ -42,7 +44,10 @@ type MediaFile struct {
 // one. List it after MediaMigration.
 var MediaKeyMigration = db.Migration{Name: "2026_12_04_000001_add_source_key_to_tbtop_media", Run: addMediaKey}
 
-const mediaKeyColumn = "source_key"
+const (
+	mediaKeyColumn = "source_key"
+	mediaKeyMax    = 191
+)
 
 func addMediaKey(ctx context.Context) error {
 	exists, err := schema.HasColumn(ctx, mediaTable, mediaKeyColumn)
@@ -51,7 +56,7 @@ func addMediaKey(ctx context.Context) error {
 	}
 
 	return schema.Alter(ctx, mediaTable, func(t *schema.Blueprint) {
-		t.String(mediaKeyColumn).Length(191).Nullable().Unique()
+		t.String(mediaKeyColumn).Length(mediaKeyMax).Nullable().Unique()
 	})
 }
 
@@ -64,6 +69,9 @@ func addMediaKey(ctx context.Context) error {
 func (p *Panel) AddMedia(ctx context.Context, in MediaFile) (MediaItem, error) {
 	if p.Media == nil {
 		return MediaItem{}, errors.New("admin: AddMedia needs Panel.Media")
+	}
+	if len(in.Key) > mediaKeyMax {
+		return MediaItem{}, fmt.Errorf("admin: AddMedia Key is longer than %d bytes", mediaKeyMax)
 	}
 	if in.Key != "" {
 		if item, found, err := p.FindMedia(ctx, in.Key); err != nil || found {
