@@ -34,9 +34,20 @@ export function instantOfWallClock(local: string, timeZone: string | undefined):
 	if (Number.isNaN(asUtc)) {
 		return null;
 	}
-	const guess = asUtc - offsetAt(asUtc, timeZone);
-	return new Date(asUtc - offsetAt(guess, timeZone));
+	// The offsets a day either side cover any one transition: a clock that
+	// one of them reads back is real (the earlier one in a DST overlap), a
+	// clock neither does is in a gap and takes the offset before it.
+	const before = offsetAt(asUtc - DAY, timeZone);
+	const after = offsetAt(asUtc + DAY, timeZone);
+	for (const offset of [before, after]) {
+		if (offsetAt(asUtc - offset, timeZone) === offset) {
+			return new Date(asUtc - offset);
+		}
+	}
+	return new Date(asUtc - before);
 }
+
+const DAY = 86_400_000;
 
 interface Parts {
 	year: number;
