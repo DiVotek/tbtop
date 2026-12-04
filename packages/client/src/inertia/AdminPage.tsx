@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useMemo } from "react";
 import { Toaster, toast } from "sonner";
 import { AdminLayout } from "../app/AdminLayout";
 import { type Appearance, MAX_WIDTH_CLASS } from "../app/appearance";
+import { AppTimeZoneProvider } from "../app/appTimeZone";
 import { AuthUserProvider } from "../app/authUser";
 import { CenterLayout } from "../app/CenterLayout";
 import { PanelFavicon } from "../app/PanelFavicon";
@@ -49,6 +50,8 @@ interface AdminPageProps {
 		messages?: Record<string, string>;
 		contentLocales?: string[];
 		defaultContentLocale?: string;
+		/** The app's IANA zone: datetimes show and are entered as its wall clock. */
+		timezone?: string;
 		appearance?: Appearance | null;
 		user?: AuthUser | null;
 	};
@@ -110,57 +113,62 @@ export function AdminPage() {
 
 	return (
 		<ClientProvider apiBase={apiBase}>
-			<AuthUserProvider user={tbtop?.user ?? null}>
-				<PageParamsProvider params={params ?? {}}>
-					<ContentLocaleConfigProvider
-						config={{ locales: contentLocales, defaultLocale: defaultContentLocale }}
-					>
-						<PageSubtitleProvider>
-							<ModalStackProvider>
-								<FlashEffects flash={flash} />
-								<Head title={title} />
-								<PanelFavicon />
-								<div className={`mx-auto flex ${maxWidth} flex-col gap-6 p-6`}>
-									{showPageHeader && breadcrumbs && (
-										<Breadcrumbs items={breadcrumbs} />
-									)}
-									{showPageHeader && (
-										<div
-											className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between"
-											data-testid="page-header"
-										>
-											<div className="min-w-0">
-												<h1 className="text-2xl font-semibold tracking-tight break-words">
-													{title}
-												</h1>
-												<PageSubtitle staticSubtitle={subtitle} />
-											</div>
-											{headerActionBags.ok ? (
-												<PageHeaderActions
-													actions={headerActionBags.value}
-												/>
-											) : (
-												<PageContentErrorPanel
-													error={headerActionBags.error}
-													t={t}
-												/>
-											)}
-										</div>
-									)}
-									<PageContentErrorBoundary resetKey={page.url}>
-										{node.ok ? (
-											renderNode(node.value)
-										) : (
-											<PageContentErrorPanel error={node.error} t={t} />
+			<AppTimeZoneProvider timeZone={tbtop?.timezone}>
+				<AuthUserProvider user={tbtop?.user ?? null}>
+					<PageParamsProvider params={params ?? {}}>
+						<ContentLocaleConfigProvider
+							config={{
+								locales: contentLocales,
+								defaultLocale: defaultContentLocale,
+							}}
+						>
+							<PageSubtitleProvider>
+								<ModalStackProvider>
+									<FlashEffects flash={flash} />
+									<Head title={title} />
+									<PanelFavicon />
+									<div className={`mx-auto flex ${maxWidth} flex-col gap-6 p-6`}>
+										{showPageHeader && breadcrumbs && (
+											<Breadcrumbs items={breadcrumbs} />
 										)}
-									</PageContentErrorBoundary>
-								</div>
-							</ModalStackProvider>
-						</PageSubtitleProvider>
-						<Toaster />
-					</ContentLocaleConfigProvider>
-				</PageParamsProvider>
-			</AuthUserProvider>
+										{showPageHeader && (
+											<div
+												className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between"
+												data-testid="page-header"
+											>
+												<div className="min-w-0">
+													<h1 className="text-2xl font-semibold tracking-tight break-words">
+														{title}
+													</h1>
+													<PageSubtitle staticSubtitle={subtitle} />
+												</div>
+												{headerActionBags.ok ? (
+													<PageHeaderActions
+														actions={headerActionBags.value}
+													/>
+												) : (
+													<PageContentErrorPanel
+														error={headerActionBags.error}
+														t={t}
+													/>
+												)}
+											</div>
+										)}
+										<PageContentErrorBoundary resetKey={page.url}>
+											{node.ok ? (
+												renderNode(node.value)
+											) : (
+												<PageContentErrorPanel error={node.error} t={t} />
+											)}
+										</PageContentErrorBoundary>
+									</div>
+								</ModalStackProvider>
+							</PageSubtitleProvider>
+							<Toaster />
+						</ContentLocaleConfigProvider>
+					</PageParamsProvider>
+				</AuthUserProvider>
+			</AppTimeZoneProvider>
 		</ClientProvider>
 	);
 }
