@@ -9,6 +9,7 @@ import (
 	"github.com/DiVotek/tbtop/packages/go/admin"
 	"github.com/DiVotek/tbtop/packages/go/admin/mcp"
 	laravel "go.laravel.com"
+	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/web"
@@ -61,6 +62,8 @@ func TestAGateErrorIsAFailureNotARefusal(t *testing.T) {
 		switch user {
 		case "banned":
 			return &admin.HTTPError{Status: http.StatusForbidden, Message: "No access."}
+		case "hidden":
+			return auth.DenyAsNotFound()
 		case "statusless":
 			return &admin.HTTPError{Message: "No access."}
 		case "broken":
@@ -80,6 +83,7 @@ func TestAGateErrorIsAFailureNotARefusal(t *testing.T) {
 	ping := map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"}
 
 	client.WithHeader("X-User", "banned").PostJSON("/api/admin/mcp", ping).AssertForbidden()
+	client.WithHeader("X-User", "hidden").PostJSON("/api/admin/mcp", ping).AssertNotFound()
 	client.WithHeader("X-User", "statusless").PostJSON("/api/admin/mcp", ping).AssertForbidden()
 	client.WithHeader("X-User", "broken").PostJSON("/api/admin/mcp", ping).AssertStatus(http.StatusInternalServerError)
 	if len(reported) != 1 || !strings.Contains(reported[0].Error(), "database down") {

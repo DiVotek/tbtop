@@ -66,14 +66,15 @@ func (p *Panel) runPackages() error {
 	return nil
 }
 
-// isNilPackage is a nil package, also a nil pointer (map, slice, func…)
-// in the interface.
+// isNilPackage is a nil package, also a nil pointer in the interface. A
+// nil map or slice package type may work from its zero value, so it is
+// left to run.
 func isNilPackage(pkg Package) bool {
 	if pkg == nil {
 		return true
 	}
 	switch v := reflect.ValueOf(pkg); v.Kind() {
-	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan, reflect.Interface:
+	case reflect.Pointer, reflect.Interface:
 		return v.IsNil()
 	}
 
