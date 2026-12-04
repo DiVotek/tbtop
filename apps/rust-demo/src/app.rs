@@ -9,9 +9,11 @@ use tbtop_admin::prelude::{AuthUser, TabletopServiceProvider};
 use crate::models::User;
 use crate::{admin, routes};
 
+laravel::db::migrations!(fn migrations = "database/migrations");
+
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
-        .with_migrations(laravel::db::migrations!("database/migrations"))
+        .with_migrations(migrations())
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })

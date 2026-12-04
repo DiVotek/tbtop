@@ -12,7 +12,7 @@ use laravel::axum::http::request::Parts;
 use laravel::http::{
     IntoResponse, Json, Middleware, Next, Redirect, Request, Response, StatusCode,
 };
-use laravel::routing::CurrentRoute;
+use laravel::routing::Params;
 use laravel::session::Session;
 use serde_json::json;
 
@@ -323,11 +323,13 @@ impl<St: Send + Sync> FromRequestParts<St> for ResolvedPage {
         if !page.is_public() {
             req.authorize().await?;
         }
-        let route_params = parts
-            .extensions
-            .get::<CurrentRoute>()
-            .map(|route| route.params().to_vec())
-            .unwrap_or_default();
+        // laravel-rust 0.2 keeps the matched route on the request context rather than in the
+        // extensions; `Params` reads either.
+        let route_params: Vec<(String, String)> =
+            Params::<HashMap<String, String>>::from_request_parts(parts, state)
+                .await
+                .map(|Params(map)| map.into_iter().collect())
+                .unwrap_or_default();
         let (params, slug) = page_params(page.path(), &route_params);
         req.ctx.params = params;
         if !page.can_view(&req.ctx) {

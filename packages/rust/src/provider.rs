@@ -16,6 +16,10 @@ use crate::error::AdminError;
 use crate::server::TabletopAdmin;
 use crate::server::context::GuardResolver;
 
+// The media library's tables (see `TabletopServiceProvider::register`).
+#[cfg(feature = "database")]
+laravel::db::migrations!(fn migrations = "database/migrations");
+
 /// Holds one or more [`TabletopAdmin`] panels registered in a Laravel for Rust application
 /// (a container singleton).
 #[derive(Clone)]
@@ -145,8 +149,7 @@ impl ServiceProvider for TabletopServiceProvider {
             .iter()
             .any(|p| p.media.as_ref().is_some_and(|m| m.uses_package_tables()))
         {
-            app.migrations()
-                .add(laravel::db::migrations!("database/migrations"));
+            app.migrations().add(migrations());
         }
 
         let panels: Vec<Arc<TabletopAdmin>> = self.panels.iter().cloned().map(Arc::new).collect();

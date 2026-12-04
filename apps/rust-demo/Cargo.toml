@@ -17,6 +17,6 @@ path = "src/main.rs"
 
 [dependencies]
 tbtop-admin = { path = "../../packages/rust", features = ["database-sqlite"] }
-laravel = { package = "laravel-rust", version = "0.1", default-features = false, features = ["inertia", "database-sqlite"] }
+laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["inertia", "database-sqlite"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
