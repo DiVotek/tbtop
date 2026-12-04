@@ -96,11 +96,13 @@ fn collect_rules(
 
 /// The entries of one non-translatable value under `key`.
 fn field_rules(field: &FieldBuilder, key: &str, entries: Vec<Rule>) -> Vec<(String, Vec<Rule>)> {
+    let declared = entries.len();
     let entries = with_options_rule(static_option_values(field), entries);
     match field.kind() {
         "select" if field.is_multiple() => multiple_select_rules(key, entries),
-        // A rule-less checkbox list or toggle buttons keeps the plain `nullable` baseline.
-        _ if is_list(field) && !entries.is_empty() => multiple_select_rules(key, entries),
+        // A checkbox list / toggle buttons splits only when its options imply `in`: its
+        // declared rules otherwise keep applying to the whole value.
+        _ if is_list(field) && entries.len() > declared => multiple_select_rules(key, entries),
         "upload" if field.is_multiple() => multiple_upload_rules(field, key, entries),
         "upload" => vec![(key.to_string(), single_upload_rules(entries))],
         _ if entries.is_empty() => vec![(key.to_string(), vec![Rule::Nullable])],
