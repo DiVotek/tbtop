@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { I18nProvider } from "../i18n/i18n";
 import { MediaList } from "./mediaList";
 import type { MediaFolder, MediaItem } from "./types";
 
@@ -130,5 +131,21 @@ describe("MediaList", () => {
 			await user.click(getByTestId("media-list-sort-date"));
 		});
 		expect(sorted).toEqual(["created_at"]);
+	});
+
+	test("the file date follows the admin locale, not the browser's", async () => {
+		const { getByTestId, findByText } = render(
+			<I18nProvider locale="uk" languages={{ uk: async () => ({}) }}>
+				<MediaList
+					folders={[]}
+					items={[ITEM_IMG]}
+					onSelect={() => {}}
+					onSelectFolder={() => {}}
+					onSort={() => {}}
+				/>
+			</I18nProvider>,
+		);
+		await findByText("15.01.2024");
+		expect(getByTestId("media-list-row-img1").textContent).not.toContain("1/15/2024");
 	});
 });

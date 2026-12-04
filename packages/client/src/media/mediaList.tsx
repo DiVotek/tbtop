@@ -3,9 +3,12 @@
  * Folders render as the first rows (navigate on click), then file rows. Pure
  * presentation: pagination/toolbar/empty-state stay in MediaGrid.
  */
+
 import { ChevronDownIcon, ChevronUpIcon, FolderIcon } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
-import { useTranslation } from "../i18n/i18n";
+import { useAppTimeZone } from "../app/appTimeZone";
+import { formatDayNumeric } from "../fields/dateValue";
+import { useLocale, useTranslation } from "../i18n/i18n";
 import { cn } from "../lib/cn";
 import { Badge } from "../ui/badge";
 import { fileKindOf } from "./fileType";
@@ -175,6 +178,8 @@ function FileRow({
 	onSelect: (item: MediaItem) => void;
 	selected: boolean;
 }): ReactNode {
+	const { locale } = useLocale();
+	const timeZone = useAppTimeZone();
 	const { ext } = fileKindOf(item.mime, item.name);
 	return (
 		<tr
@@ -212,7 +217,7 @@ function FileRow({
 				)}
 			</td>
 			<td className={cn(CELL, "whitespace-nowrap text-muted-foreground")}>
-				{new Date(item.createdAt).toLocaleDateString()}
+				{formatDayNumeric(new Date(item.createdAt), locale, timeZone)}
 			</td>
 		</tr>
 	);

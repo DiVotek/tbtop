@@ -16,6 +16,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { ClientProvider, createAdminClient } from "../data/client";
+import { I18nProvider } from "../i18n/i18n";
 import { clearBlockRegistry } from "../render/blockRegistry";
 import { ensureBuiltinsRegistered } from "../render/registerBuiltins";
 import { type FetchHandler, makeTestFetch, makeTestXhr } from "../testFixtures";
@@ -905,6 +906,46 @@ describe("MediaDetail: delete confirmation", () => {
 		expect(queryByTestId("detail-delete-confirm")).toBeNull();
 		expect(getByTestId("detail-save-btn")).toBeTruthy();
 		expect(document.activeElement).toBe(getByTestId("detail-delete-btn"));
+	});
+});
+
+describe("MediaDetail: the created date follows the admin locale", () => {
+	test("a uk panel shows the date in the uk format whatever the browser locale", async () => {
+		const Wrap = wrap(() => new Response("{}"));
+		const { getByTestId } = render(
+			<I18nProvider locale="uk" languages={{ uk: async () => ({}) }}>
+				<Wrap>
+					<MediaDetail
+						item={ITEM_IMG}
+						folders={[]}
+						onClose={() => {}}
+						onUpdated={() => {}}
+						onDeleted={() => {}}
+					/>
+				</Wrap>
+			</I18nProvider>,
+		);
+		await waitFor(() =>
+			expect(getByTestId("media-detail").textContent).toContain("15.01.2024"),
+		);
+	});
+
+	test("an en panel shows it in the en format", async () => {
+		const Wrap = wrap(() => new Response("{}"));
+		const { getByTestId } = render(
+			<I18nProvider locale="en" languages={{ en: async () => ({}), uk: async () => ({}) }}>
+				<Wrap>
+					<MediaDetail
+						item={ITEM_IMG}
+						folders={[]}
+						onClose={() => {}}
+						onUpdated={() => {}}
+						onDeleted={() => {}}
+					/>
+				</Wrap>
+			</I18nProvider>,
+		);
+		await waitFor(() => expect(getByTestId("media-detail").textContent).toContain("1/15/2024"));
 	});
 });
 
