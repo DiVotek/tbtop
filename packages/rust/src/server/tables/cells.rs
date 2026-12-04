@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::dsl::Effects;
+use crate::dsl::rule_walker::{option_values, with_options_rule};
 use crate::dsl::table::InlineSaveCtx;
 use crate::error::AdminError;
 use crate::server::context::ResolvedPage;
@@ -55,9 +56,15 @@ pub(crate) async fn update(
     if col.editable_as.is_none() {
         return Err(AdminError::forbidden("Column is not editable."));
     }
-    if !col.editable_rules.is_empty() {
+    let cell_rules = match (&col.editable_as, &col.editable_options) {
+        (Some(kind), Some(options)) if kind == "select" => {
+            with_options_rule(Some(option_values(options)), col.editable_rules.clone())
+        }
+        _ => col.editable_rules.clone(),
+    };
+    if !cell_rules.is_empty() {
         let data: Map<String, Value> = [(col.name.clone(), value)].into_iter().collect();
-        let rules = [(col.name.clone(), col.editable_rules.clone())];
+        let rules = [(col.name.clone(), cell_rules)];
         // `unique` / `exists` on an inline edit ask the table's own driver.
         let mut validator = page.admin().validator().driver(driver(&page, &table)?);
         if let Some(label) = &col.label {

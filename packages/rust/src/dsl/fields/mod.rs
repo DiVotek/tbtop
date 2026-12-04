@@ -124,6 +124,8 @@ pub struct FieldBuilder<K = Dynamic> {
     pub nested_fields: Vec<FieldBuilder>,
     /// Per-locale rule sets of a translatable field (`rules_for_locale`), server-only.
     locale_rules: Vec<(String, Vec<Rule>)>,
+    /// Opts out of the `in` rule static options imply (`allow_any_value`), server-only.
+    pub(crate) any_value: bool,
     _kind: PhantomData<fn() -> K>,
 }
 
@@ -148,6 +150,7 @@ impl<K> Clone for FieldBuilder<K> {
             disabled_ranges_fn: self.disabled_ranges_fn.clone(),
             nested_fields: self.nested_fields.clone(),
             locale_rules: self.locale_rules.clone(),
+            any_value: self.any_value,
             _kind: PhantomData,
         }
     }
@@ -207,6 +210,7 @@ impl<K> FieldBuilder<K> {
             disabled_ranges_fn: None,
             nested_fields: Vec::new(),
             locale_rules: Vec::new(),
+            any_value: false,
             _kind: PhantomData,
         }
     }
@@ -230,6 +234,7 @@ impl<K> FieldBuilder<K> {
             disabled_ranges_fn: self.disabled_ranges_fn,
             nested_fields: self.nested_fields,
             locale_rules: self.locale_rules,
+            any_value: self.any_value,
             _kind: PhantomData,
         }
     }

@@ -75,6 +75,13 @@ impl<K: HasOptions> FieldBuilder<K> {
     pub fn inline(self) -> Self {
         self.put("inline", true)
     }
+
+    /// Drops the `in` rule static options imply, for values the list does not hold (a
+    /// legacy value on old records, options narrowed per user).
+    pub fn allow_any_value(mut self) -> Self {
+        self.any_value = true;
+        self
+    }
 }
 
 impl<K: HasAsyncOptions> FieldBuilder<K> {

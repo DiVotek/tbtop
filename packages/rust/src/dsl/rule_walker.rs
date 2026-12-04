@@ -8,6 +8,7 @@
 
 use super::fields::FieldBuilder;
 use super::rules::Rule;
+use serde_json::Value;
 
 /// Whole-field rules: on `key.*` the implicit family never runs for `[]`. `distinct` is not
 /// one: it compares sibling `key.*` values, so on `key` it would always pass.
@@ -95,8 +96,11 @@ fn collect_rules(
 
 /// The entries of one non-translatable value under `key`.
 fn field_rules(field: &FieldBuilder, key: &str, entries: Vec<Rule>) -> Vec<(String, Vec<Rule>)> {
+    let entries = with_options_rule(static_option_values(field), entries);
     match field.kind() {
         "select" if field.is_multiple() => multiple_select_rules(key, entries),
+        // A rule-less checkbox list or toggle buttons keeps the plain `nullable` baseline.
+        _ if is_list(field) && !entries.is_empty() => multiple_select_rules(key, entries),
         "upload" if field.is_multiple() => multiple_upload_rules(field, key, entries),
         "upload" => vec![(key.to_string(), single_upload_rules(entries))],
         _ if entries.is_empty() => vec![(key.to_string(), vec![Rule::Nullable])],
@@ -127,6 +131,73 @@ fn translatable_rules(
         }
     }
     out
+}
+
+/// The kinds whose static options bound the value.
+const CHOICE_KINDS: [&str; 4] = ["select", "radio", "checkboxlist", "togglebuttons"];
+
+/// Whether the value is a list checked per element under `key.*`: a checkbox list, or a
+/// multiple select / toggle buttons.
+fn is_list(field: &FieldBuilder) -> bool {
+    field.kind() == "checkboxlist"
+        || (matches!(field.kind(), "select" | "togglebuttons") && field.is_multiple())
+}
+
+/// The values a choice field's static options bound it to; `None` for an open source (an
+/// async or creatable select) or after `allow_any_value`.
+fn static_option_values(field: &FieldBuilder) -> Option<Vec<String>> {
+    let open = field.any_value
+        || field.options.get("async").and_then(Value::as_bool) == Some(true)
+        || field.options.contains_key("create");
+    if open || !CHOICE_KINDS.contains(&field.kind()) {
+        return None;
+    }
+    field
+        .options
+        .get("options")?
+        .as_array()
+        .map(|items| option_values(items))
+}
+
+/// The `value`s of a wire option list, as the strings form data carries.
+pub(crate) fn option_values(items: &[Value]) -> Vec<String> {
+    items
+        .iter()
+        .filter_map(|o| o.get("value"))
+        .map(|v| match v {
+            Value::String(s) => s.clone(),
+            Value::Bool(true) => "1".into(),
+            Value::Null | Value::Bool(false) => String::new(),
+            other => other.to_string(),
+        })
+        .collect()
+}
+
+/// `rules` plus the `in` rule fixed option `values` imply (PHP `StaticOptionsRule`):
+/// `nullable` first when nothing demands a value, so an empty value stays legal. A
+/// declared `in` rule wins; no options, no rule.
+pub(crate) fn with_options_rule(values: Option<Vec<String>>, mut rules: Vec<Rule>) -> Vec<Rule> {
+    let Some(values) = values else { return rules };
+    if values.is_empty() || rules.iter().any(|r| matches!(r, Rule::In(_))) {
+        return rules;
+    }
+    let demands = rules.iter().any(|r| {
+        matches!(
+            r,
+            Rule::Nullable | Rule::Required | Rule::Filled | Rule::Present | Rule::Accepted
+        )
+    });
+    if !demands {
+        rules.push(Rule::Nullable);
+    }
+    let mut unique: Vec<String> = Vec::with_capacity(values.len());
+    for value in values {
+        if !unique.contains(&value) {
+            unique.push(value);
+        }
+    }
+    rules.push(Rule::In(unique));
+    rules
 }
 
 /// `key` gets `array` and the field-level rules; `key.*` the rest, when there are any.
@@ -221,7 +292,7 @@ fn collect_attributes(
         } else {
             vec![(path.clone(), label.to_string())]
         };
-        if matches!(field.kind(), "select" | "upload") && field.is_multiple() {
+        if is_list(field) || (field.kind() == "upload" && field.is_multiple()) {
             out.extend(
                 own.iter()
                     .map(|(key, label)| (format!("{key}.*"), label.clone())),
@@ -305,6 +376,57 @@ mod tests {
                 ("gallery.*", "string"),
                 ("docs", "array|max:9"),
                 ("docs.*", "string"),
+            ])
+        );
+    }
+
+    /// Static options imply `in` (PHP `StaticOptionsRule`): `nullable` first unless a rule
+    /// demands a value, per element for a list, none for an open source, after
+    /// `allow_any_value` or next to a declared `in`.
+    #[test]
+    fn static_options_imply_an_in_rule() {
+        use crate::dsl::fields::FieldOption;
+        let opts = || {
+            [
+                FieldOption::new("draft", "Draft"),
+                FieldOption::new("published", "Published").disabled(true),
+            ]
+        };
+        let s = S::new();
+        let fields = [
+            s.select("status").options(opts()).erase(),
+            s.radio("kind").options(opts()).required().erase(),
+            s.togglebuttons("mode")
+                .options(opts())
+                .rules("string")
+                .erase(),
+            s.checkboxlist("tags").options(opts()).erase(),
+            s.select("labels")
+                .multiple()
+                .options(opts())
+                .rules("required")
+                .erase(),
+            s.select("role").options(opts()).rules("in:draft").erase(),
+            s.radio("legacy").options(opts()).allow_any_value().erase(),
+            s.select("author")
+                .options_using(|_, _| async { Ok(Vec::new()) })
+                .erase(),
+            s.checkboxlist("bare").erase(),
+        ];
+        assert_eq!(
+            strings(rule_entries_of(fields.iter(), &ContentLocales::default())),
+            pairs(&[
+                ("status", "nullable|in:draft,published"),
+                ("kind", "required|in:draft,published"),
+                ("mode", "string|nullable|in:draft,published"),
+                ("tags", "array|nullable"),
+                ("tags.*", "in:draft,published"),
+                ("labels", "array|required"),
+                ("labels.*", "in:draft,published"),
+                ("role", "in:draft"),
+                ("legacy", "nullable"),
+                ("author", "nullable"),
+                ("bare", "nullable"),
             ])
         );
     }

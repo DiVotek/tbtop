@@ -650,8 +650,9 @@ impl Column {
         self
     }
 
-    /// An inline select (`kind: select` unless a kind is set). Options alone validate
-    /// nothing: add `Rule::In` through [`rules`](Self::rules).
+    /// An inline select (`kind: select` unless a kind is set). Its static
+    /// [`options`](Self::options) imply a `Rule::In` over their values, unless
+    /// [`rules`](Self::rules) declares its own.
     pub fn select_column(mut self) -> Self {
         self.assert_writable("select_column");
         self.kind.get_or_insert_with(|| "select".into());
