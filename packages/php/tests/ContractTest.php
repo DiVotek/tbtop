@@ -37,7 +37,10 @@ it('kitchen-sink serialization matches the committed fixture snapshot', function
         file_put_contents(FIXTURE_PATH, $current."\n");
     }
 
-    expect($current."\n")->toBe((string) file_get_contents(FIXTURE_PATH));
+    expect($current."\n")->toBe(
+        (string) file_get_contents(FIXTURE_PATH),
+        'kitchen-sink.json drifted from the DSL. If the wire change is intended, regenerate with UPDATE_FIXTURES=1 vendor/bin/pest --filter Contract and review the diff; an unexpected diff means the wire shape broke.',
+    );
 });
 
 it('a richtext with embeds serializes its embeds as options.embeds, outside the child lists', function () {

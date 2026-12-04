@@ -17,7 +17,7 @@ it('FieldKindParity: every built-in kind class make() matches s->kind() output',
     $viaS = json_encode($s->$kind('x'));
     $viaClass = json_encode(S::makeField($kind, 'x'));
 
-    expect($viaClass)->toBe($viaS);
+    expect($viaClass)->toBe($viaS, "S::makeField('{$kind}') and \$s->{$kind}() build different nodes: add the kind=>class entry to S::kindMap() so both paths build the same Field class.");
 })->with(S::BUILT_IN_KINDS);
 
 /**
@@ -35,7 +35,7 @@ it('FieldKindParity: every BUILT_IN_KINDS entry is registered in the kindMap', f
     $registered = S::builtInKindClasses();
 
     foreach (S::BUILT_IN_KINDS as $kind) {
-        expect($registered)->toHaveKey($kind);
+        expect($registered)->toHaveKey($kind, message: "Built-in kind '{$kind}' is listed in S::BUILT_IN_KINDS but missing from S::kindMap().");
         expect(is_subclass_of($registered[$kind], Field::class))->toBeTrue();
     }
 });
@@ -61,5 +61,5 @@ it('FieldKindParity: every BUILT_IN_KINDS entry has an @method annotation on S',
 
     $expected = array_diff(S::BUILT_IN_KINDS, $filterBarOnly);
 
-    expect(array_values(array_diff($expected, $annotated)))->toBe([]);
+    expect(array_values(array_diff($expected, $annotated)))->toBe([], 'Add an @method line on S for each kind listed.');
 });
