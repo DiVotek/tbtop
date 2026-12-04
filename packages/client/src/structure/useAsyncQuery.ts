@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isTabletopError } from "../data/envelope";
 import { useLatest } from "../lib/useLatest";
 import type { ClientActionContext } from "./types";
 
@@ -129,6 +130,10 @@ function useRefetchTicks() {
 }
 
 function extractMessage(err: unknown): string {
+	// A refusal the data client threw (403, 409…) carries the server's message.
+	if (isTabletopError(err) && err.message) {
+		return err.message;
+	}
 	if (err instanceof Error) {
 		return err.message;
 	}

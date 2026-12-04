@@ -1,6 +1,7 @@
 import { Link } from "@inertiajs/react";
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { isTabletopError } from "../data/envelope";
 import { fieldErrorsFromZodIssues, liftNestedErrors } from "../inertia/fieldErrors";
 import { isExternalUrl } from "../lib/externalUrl";
 import { Button } from "../ui/button";
@@ -188,6 +189,10 @@ function reportActionError(err: unknown, ctx: ClientActionContext): void {
 }
 
 function extractMessage(err: unknown): string {
+	// A refusal the data client threw (403, 409…) carries the server's message.
+	if (isTabletopError(err) && err.message) {
+		return err.message;
+	}
 	if (err instanceof Error && err.message) {
 		return err.message;
 	}
