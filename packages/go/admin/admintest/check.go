@@ -19,10 +19,13 @@ import (
 //	panel.CheckPages(adminpanel.Panel(), map[string]admintest.Params{
 //		"posts/{post}/edit": {"post": postID},
 //	})
+//
+// A Public page that redirects the signed-in user (a sign-in screen behind
+// auth.RedirectIfAuthenticated) passes: visit it as a guest in its own test.
 func (p *Panel) CheckPages(panel *admin.Panel, params map[string]Params) {
 	p.t.Helper()
 	for _, page := range panel.Pages {
-		if failure := p.checkPage(page.Path, params); failure != "" {
+		if failure := p.checkPage(page, params); failure != "" {
 			p.t.Errorf("admintest: page [%s]: %s", page.Path, failure)
 		}
 	}
@@ -33,7 +36,8 @@ func (p *Panel) CheckPages(panel *admin.Panel, params map[string]Params) {
 	}
 }
 
-func (p *Panel) checkPage(path string, params map[string]Params) string {
+func (p *Panel) checkPage(pg *admin.Page, params map[string]Params) string {
+	path := pg.Path
 	values, given := params[path]
 	if missing := missingParams(path, values); len(missing) > 0 {
 		if !given {
@@ -44,6 +48,9 @@ func (p *Panel) checkPage(path string, params map[string]Params) string {
 	}
 	page := p.Page(path, values)
 	v := page.visit
+	if pg.Public && v.response.Status >= 300 && v.response.Status < 400 {
+		return ""
+	}
 	if !v.rendered() {
 		return answered(v.response)
 	}

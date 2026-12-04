@@ -38,8 +38,19 @@ func unprocessable(message string) error {
 //	return nil, admin.Invalid(admin.ValidationErrors{"slug": {"This slug is taken."}})
 func Invalid(errs ValidationErrors) error { return invalid(errs) }
 
-// fieldErrors are the errors of an Invalid refusal; false for any other error.
+// fieldErrors are the errors of an Invalid refusal or of the framework's
+// *web.InputError (what auth.Attempt returns for wrong credentials, as PHP's
+// ValidationException); false for any other error.
 func fieldErrors(err error) (ValidationErrors, bool) {
+	var input *web.InputError
+	if errors.As(err, &input) && len(input.Fields) > 0 {
+		errs := ValidationErrors{}
+		for _, f := range input.Fields {
+			errs[f.Field] = append(errs[f.Field], f.Messages...)
+		}
+
+		return errs, true
+	}
 	var refusal *HTTPError
 	if !errors.As(err, &refusal) || refusal.Status != http.StatusUnprocessableEntity {
 		return nil, false
@@ -199,6 +210,9 @@ func jsonStatus(status int, message string) *web.Response {
 // errorResponse answers an HTTPError with its JSON body, an auth denial with its
 // status (403 by default), a missing record with 404; anything else fails the request.
 func errorResponse(err error) *web.Response {
+	if errs, ok := fieldErrors(err); ok {
+		err = invalid(errs)
+	}
 	var httpErr *HTTPError
 	if errors.As(err, &httpErr) {
 		body := map[string]any{"message": httpErr.Message}

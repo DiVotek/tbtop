@@ -1,7 +1,6 @@
 package feature_test
 
 import (
-	"net/url"
 	"testing"
 
 	"go.laravel.com/laraveltest"
@@ -15,7 +14,11 @@ func TestGuestsAreSentToTheLoginPage(t *testing.T) {
 	client := tests.New(t)
 
 	client.Get("/admin").AssertRedirect("/admin/login")
-	client.Get("/admin/login").AssertOK().AssertInertia("Login")
+	client.Get("/admin/login").
+		AssertOK().
+		AssertInertia("admin/page").
+		AssertProp("layout", "center").
+		AssertProp("title", "Sign in")
 }
 
 func TestTheSeededAdminSignsIn(t *testing.T) {
@@ -24,7 +27,8 @@ func TestTheSeededAdminSignsIn(t *testing.T) {
 
 	admin := seededAdmin(t, client)
 
-	client.Post("/admin/login", url.Values{"email": {"admin@admin.com"}, "password": {"password"}}).
+	client.From("/admin/login").
+		PostJSON("/admin/login/forms/login", map[string]any{"email": "admin@admin.com", "password": "password"}).
 		AssertRedirect("/admin").
 		AssertAuthenticatedAs(&admin)
 }
@@ -34,9 +38,28 @@ func TestAWrongPasswordIsRejected(t *testing.T) {
 	client.Seed("database")
 
 	client.From("/admin/login").
-		Post("/admin/login", url.Values{"email": {"admin@admin.com"}, "password": {"wrong"}}).
+		PostJSON("/admin/login/forms/login", map[string]any{"email": "admin@admin.com", "password": "wrong"}).
 		AssertRedirectBackWithErrors("email").
 		AssertGuest()
+}
+
+func TestAGuestSignsInBackToThePageTheyOpened(t *testing.T) {
+	client := tests.New(t)
+	client.Seed("database")
+
+	client.Get("/admin/posts").AssertRedirect("/admin/login")
+	client.From("/admin/login").
+		PostJSON("/admin/login/forms/login", map[string]any{"email": "admin@admin.com", "password": "password"}).
+		AssertRedirect("/admin/posts")
+}
+
+func TestASignedInAdminSkipsTheLoginPage(t *testing.T) {
+	client := tests.New(t)
+	client.Seed("database")
+
+	admin := seededAdmin(t, client)
+
+	client.ActingAs(&admin).Get("/admin/login").AssertRedirect("/")
 }
 
 func TestTheSignedInAdminSeesTheDashboard(t *testing.T) {

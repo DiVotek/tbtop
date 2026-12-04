@@ -3,8 +3,9 @@ package admin
 import (
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
+
+	"go.laravel.com/web"
 )
 
 var (
@@ -42,7 +43,10 @@ type ModalQuery func(ctx *ActionCtx) (map[string]any, error)
 // ActionCtx is what a handler receives.
 type ActionCtx struct {
 	*Ctx
-	Request *http.Request
+	// Request is the framework request, as PageCtx.Request: session, auth and the client
+	// IP live in its state, so a submit can sign the user in (auth.Attempt(ctx.Request, ...)).
+	// Its *http.Request is ctx.Request.Request.
+	Request *web.Request
 	// Form is the validated form payload (declared keys only) when the action needs NeedForm.
 	Form map[string]any
 	// Row is the clicked table row when the action needs NeedRow.

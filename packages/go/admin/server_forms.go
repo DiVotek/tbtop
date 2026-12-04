@@ -82,7 +82,7 @@ func (c *endpointCtx) baseActionCtx(payload map[string]any) *ActionCtx {
 
 	return &ActionCtx{
 		Ctx:       c.ctx(),
-		Request:   c.r.Request,
+		Request:   c.r,
 		Form:      bag(payload["form"]),
 		Row:       bag(payload["row"]),
 		Selection: selection,
