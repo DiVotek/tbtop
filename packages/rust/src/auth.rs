@@ -108,8 +108,23 @@ async fn gate_allows(user: &AuthUser) -> Result<bool, AdminError> {
     }
 }
 
+/// The request's session, while a panel request is being handled; `None` outside one or
+/// on a route without a session. PHP's `$ctx->request->session()`: a custom sign-in form
+/// reads or writes session state through it.
+pub fn current_session() -> Option<Session> {
+    CURRENT_SESSION.try_with(Clone::clone).ok().flatten()
+}
+
+/// The client's address (behind trusted proxies, the one they report), while a panel
+/// request is being handled; `None` outside one. PHP's `$ctx->request->ip()`: a custom
+/// sign-in form throttles by it.
+pub fn current_client_ip() -> Option<IpAddr> {
+    CURRENT_CLIENT_IP.try_with(|ip| *ip).ok()
+}
+
 /// The page the panel sent the guest away from (taken out of the session), else `fallback`.
-fn intended_or(fallback: String) -> String {
+/// A custom sign-in form redirects there once [`RequestAuth::attempt`] succeeds.
+pub fn intended_or(fallback: String) -> String {
     CURRENT_SESSION
         .try_with(|session| {
             session

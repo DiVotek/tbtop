@@ -9,7 +9,7 @@ use laravel::auth::{Authenticatable, RememberToken, UserProvider};
 use laravel::hash::{self, PasswordHash};
 use laravel::testing::prelude::*;
 use serde_json::json;
-use tbtop_admin::auth::current_auth;
+use tbtop_admin::auth::{current_auth, current_client_ip, current_session, intended_or};
 use tbtop_admin::prelude::{
     AdminError, AuthUser, Effects, FormSubmitCtx, LoginPage, Node, Page, PanelConfig, PanelGate,
     ProfilePage, S, TabletopAdmin, TabletopServiceProvider, ValidationErrors,
@@ -100,6 +100,65 @@ async fn whoami() -> laravel::Result<laravel::http::Response> {
     Ok(Json(json!({ "email": user.map(|u| u.email) })).into_response())
 }
 
+/// A host's own sign-in page, not the package's LoginPage: any form handler signs in
+/// through the request's guard, as PHP's `$ctx->request` lets a custom page do.
+struct CustomSignIn;
+
+#[async_trait]
+impl Page for CustomSignIn {
+    fn path(&self) -> &str {
+        "enter"
+    }
+
+    fn title(&self) -> &str {
+        "Enter"
+    }
+
+    fn layout(&self) -> &str {
+        "center"
+    }
+
+    fn in_nav(&self) -> bool {
+        false
+    }
+
+    fn is_public(&self) -> bool {
+        true
+    }
+
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
+        let form = s
+            .form(
+                "enter",
+                (
+                    s.text("email").label("Email").required(),
+                    s.password("password").label("Password").required(),
+                ),
+            )
+            .on_submit(custom_sign_in);
+        Ok(s.stack((form,)))
+    }
+}
+
+async fn custom_sign_in(ctx: FormSubmitCtx) -> Result<Effects, AdminError> {
+    let auth = current_auth().ok_or_else(|| AdminError::internal_message("no guard"))?;
+    if current_session().is_none() || current_client_ip().is_none() {
+        return Err(AdminError::internal_message("no session or client ip"));
+    }
+    let field = |name: &str| ctx.data[name].as_str().unwrap_or_default().to_string();
+    if auth
+        .attempt(&field("email"), &field("password"), false)
+        .await?
+        .is_none()
+    {
+        return Err(AdminError::Validation(ValidationErrors::from([(
+            "email".to_string(),
+            vec!["Nope.".to_string()],
+        )])));
+    }
+    Ok(Effects::new().redirect(intended_or("/admin/dash".into())))
+}
+
 /// Whether the gate lets the customer in, as if an admin granted them access. Only the
 /// gate test touches the customer.
 static CUSTOMER_GRANTED: AtomicBool = AtomicBool::new(false);
@@ -125,6 +184,7 @@ async fn app() -> laravel::Application {
         TabletopAdmin::in_memory(PanelConfig::new("admin", "/admin").require_auth("/admin/login"))
             .page(Dashboard)
             .page(LoginPage::new().redirect_to("/admin/dash"))
+            .page(CustomSignIn)
             .page(
                 ProfilePage::new(|_| async { Ok(Effects::new()) })
                     .on_update_password(change_password),
@@ -566,4 +626,40 @@ async fn a_guest_signs_in_back_to_the_page_they_opened() {
     fresh
         .assert_status(303)
         .assert_header("location", "/admin/dash");
+}
+
+#[tokio::test]
+async fn a_host_form_signs_in_through_the_request_guard() {
+    let app = app().await;
+
+    let turned_away = app.get("/admin/dash?tab=3").await;
+    app.get("/admin/enter")
+        .with_cookies_from(&turned_away)
+        .await
+        .assert_status(200);
+
+    let wrong = app
+        .post("/admin/enter/forms/enter")
+        .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
+        .with_cookies_from(&turned_away)
+        .json(json!({ "email": "admin@admin.com", "password": "wrong" }))
+        .await;
+    // A wrong password goes back to the form with the error flashed.
+    wrong.assert_status(303);
+
+    let signed_in = app
+        .post("/admin/enter/forms/enter")
+        .header("x-inertia", "true")
+        .header("x-inertia-version", "1")
+        .with_cookies_from(&turned_away)
+        .json(json!({ "email": "admin@admin.com", "password": "password" }))
+        .await;
+    signed_in
+        .assert_status(303)
+        .assert_header("location", "/admin/dash?tab=3");
+    app.get("/admin/dash")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_status(200);
 }
