@@ -77,6 +77,7 @@ it('static options: a value outside the options is refused, an empty one is not'
         ->and($passes(['status' => 'draft', 'tags' => ['draft', 'nope']]))->toBeFalse()
         ->and($passes(['status' => 'draft', 'tags' => 'draft']))->toBeFalse()
         ->and($passes(['status' => null, 'tags' => null]))->toBeTrue()
+        ->and($passes(['status' => '', 'tags' => []]))->toBeTrue()
         ->and($passes(['status' => 'published', 'tags' => ['published']]))->toBeTrue();
 });
 
