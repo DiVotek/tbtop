@@ -31,7 +31,9 @@ for (const file of files) {
 	if (text.includes("\0")) {
 		continue;
 	}
-	const lines = text.split("\n");
+	// Rust keeps unit tests inline: everything after #[cfg(test)] is test data.
+	const testStart = file.endsWith(".rs") ? text.indexOf("#[cfg(test)]") : -1;
+	const lines = (testStart === -1 ? text : text.slice(0, testStart)).split("\n");
 	lines.forEach((line, i) => {
 		if (NON_LATIN_LETTER.test(line)) {
 			offenders.push(`${file}:${i + 1}: ${line.trim().slice(0, 120)}`);
