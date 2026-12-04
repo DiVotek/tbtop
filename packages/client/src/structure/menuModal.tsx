@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type { ActionOptionsBag } from "./actionBlock.shared";
+import { MenuModalContext } from "./menuModalContext";
 import { ActionModal } from "./modalActionBlock";
 
 /**
@@ -29,12 +30,21 @@ export function useMenuModal() {
 	return { menuOpen, setMenuOpen, openModal, modal, modalOpen, setModalOpen, onCloseAutoFocus };
 }
 
-/** The modal a menu item opened, rendered outside the menu. */
+/**
+ * The modal a menu item opened, rendered outside the menu. A modal action
+ * inside it opens its own modal, not one in a menu around this one.
+ */
 export function MenuModalOutlet({ state }: { state: ReturnType<typeof useMenuModal> }) {
 	if (!state.modal) {
 		return null;
 	}
 	return (
-		<ActionModal opts={state.modal} open={state.modalOpen} onOpenChange={state.setModalOpen} />
+		<MenuModalContext.Provider value={null}>
+			<ActionModal
+				opts={state.modal}
+				open={state.modalOpen}
+				onOpenChange={state.setModalOpen}
+			/>
+		</MenuModalContext.Provider>
 	);
 }
