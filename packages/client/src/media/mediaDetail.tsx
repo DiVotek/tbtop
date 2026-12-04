@@ -2,9 +2,11 @@
  * MediaDetail — side panel / responsive dialog for a selected MediaItem.
  * Shows preview, inline name/alt editing, folder move, replace, delete.
  */
+
 import { UploadIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useAppTimeZone } from "../app/appTimeZone";
 import { isTabletopError } from "../data/envelope";
 import { formatDayNumeric } from "../fields/dateValue";
 import { OpenTagsForm } from "../fields/tagsOpen";
@@ -98,6 +100,7 @@ function DetailShell({
 }: DetailShellProps): ReactNode {
 	const t = useTranslation();
 	const { locale } = useLocale();
+	const timeZone = useAppTimeZone();
 	const client = useMediaClient();
 
 	const [name, setName] = useState(item.name);
@@ -201,7 +204,7 @@ function DetailShell({
 				<dt className="text-muted-foreground">{t("media.detail.size")}</dt>
 				<dd>{formatBytes(item.size)}</dd>
 				<dt className="text-muted-foreground">{t("media.detail.created")}</dt>
-				<dd>{formatDayNumeric(new Date(item.createdAt), locale)}</dd>
+				<dd>{formatDayNumeric(new Date(item.createdAt), locale, timeZone)}</dd>
 			</dl>
 
 			{/* Name */}

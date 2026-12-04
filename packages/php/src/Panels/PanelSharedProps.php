@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Auth;
 use Tbtop\Admin\I18n\LocaleService;
 use Tbtop\Admin\Navigation\NavBuilder;
 
-/** The `tbtop` shared Inertia prop: the active panel's chrome, locale and signed-in user. */
+/** The `tbtop` shared Inertia prop: the active panel's chrome, locale, app timezone and signed-in user. */
 final class PanelSharedProps
 {
     /** @return array<string, mixed>|null */
@@ -42,6 +42,9 @@ final class PanelSharedProps
             'messages' => LocaleService::messagesFor($locale),
             'contentLocales' => LocaleService::contentLocales(),
             'defaultContentLocale' => LocaleService::defaultContentLocale(),
+            // The panel has no zone of its own: the client shows and reads
+            // datetimes as this zone's wall clock, the one the server stores.
+            'timezone' => date_default_timezone_get(),
             'notifications' => [
                 'pollInterval' => $pollSeconds !== null ? $pollSeconds * 1000 : null,
             ],
