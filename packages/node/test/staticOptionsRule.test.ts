@@ -18,7 +18,7 @@ describe("static options imply an in rule (StaticOptionsRule.php)", () => {
 		).toEqual({
 			status: ["nullable", 'in:"draft","published"'],
 			kind: ["required", 'in:"draft","published"'],
-			mode: ["string", 'in:"draft","published",""'],
+			mode: ["string", "nullable", 'in:"draft","published"'],
 		});
 	});
 
@@ -30,16 +30,16 @@ describe("static options imply an in rule (StaticOptionsRule.php)", () => {
 				s.togglebuttons("modes").multiple().options(opts).rules("max:2"),
 			]),
 		).toEqual({
-			tags: ["nullable", "array"],
+			tags: ["array", "nullable"],
 			"tags.*": ['in:"draft","published"'],
 			labels: ["array", "required"],
 			"labels.*": ['in:"draft","published"'],
-			modes: ["array", "max:2"],
+			modes: ["array", "max:2", "nullable"],
 			"modes.*": ['in:"draft","published"'],
 		});
 	});
 
-	test("open option sources and an own in rule get none", () => {
+	test("open option sources, allowAnyValue() and an own in rule get none", () => {
 		expect(
 			collectRules([
 				s.select("author").query(() => []),
@@ -50,6 +50,7 @@ describe("static options imply an in rule (StaticOptionsRule.php)", () => {
 				s.select("role").options(opts).rules("in:draft"),
 				s.select("empty"),
 				s.checkboxlist("bare"),
+				s.radio("legacy").options(opts).allowAnyValue(),
 			]),
 		).toEqual({
 			author: ["nullable"],
@@ -57,6 +58,7 @@ describe("static options imply an in rule (StaticOptionsRule.php)", () => {
 			role: ["in:draft"],
 			empty: ["nullable"],
 			bare: ["nullable"],
+			legacy: ["nullable"],
 		});
 	});
 

@@ -76,9 +76,8 @@ final class EditableColumnController
     private function validateValue(Column $col, string $columnName, mixed $value): mixed
     {
         $rules = $col->editRuleEntries();
-        $options = $col->isEditableSelect() ? StaticOptionsRule::forOptions($col->editOptionEntries(), $rules) : null;
-        if ($options !== null) {
-            $rules = [...($rules === [] ? ['nullable'] : $rules), $options];
+        if ($col->isEditableSelect()) {
+            $rules = StaticOptionsRule::forOptions($col->editOptionEntries(), $rules);
         }
         if ($rules === []) {
             return $value;

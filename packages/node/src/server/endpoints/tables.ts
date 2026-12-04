@@ -63,16 +63,14 @@ const saveCell: Endpoint = {
 	},
 };
 
-/** The cell's rules, plus the `in` an inline select's static options imply. */
+/** The cell's rules, plus what an inline select's static options imply. */
 function cellRules(
-	{ editAs, editRules: own, editOptions }: ColumnState,
+	{ editAs, editRules, editOptions }: ColumnState,
 	name: string,
 ): Record<string, string[]> {
-	const implied = editAs === "select" ? staticOptionsRuleForOptions(editOptions, own) : null;
-	if (implied !== null) {
-		return { [name]: [...(own.length === 0 ? ["nullable"] : own), implied] };
-	}
-	return own.length > 0 ? { [name]: own } : {};
+	const rules =
+		editAs === "select" ? staticOptionsRuleForOptions(editOptions, editRules) : editRules;
+	return rules.length > 0 ? { [name]: rules } : {};
 }
 
 async function findRow(ctx: EndpointCtx, query: unknown, id: unknown): Promise<Row> {

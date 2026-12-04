@@ -22,7 +22,7 @@ it('static options: select, radio and single toggle buttons get in on their key'
     expect($form->collectRules())->toBe([
         'status' => ['nullable', 'in:"draft","published"'],
         'kind' => ['required', 'in:"draft","published"'],
-        'mode' => ['string', 'in:"draft","published",""'],
+        'mode' => ['string', 'nullable', 'in:"draft","published"'],
     ]);
 });
 
@@ -35,16 +35,16 @@ it('static options: list fields check each element under key.*', function () {
     ]);
 
     expect($form->collectRules())->toBe([
-        'tags' => ['nullable', 'array'],
+        'tags' => ['array', 'nullable'],
         'tags.*' => ['in:"draft","published"'],
         'labels' => ['array', 'required'],
         'labels.*' => ['in:"draft","published"'],
-        'modes' => ['array', 'max:2'],
+        'modes' => ['array', 'max:2', 'nullable'],
         'modes.*' => ['in:"draft","published"'],
     ]);
 });
 
-it('static options: open option sources and an own in rule get none', function () {
+it('static options: open option sources, allowAnyValue() and an own in rule get none', function () {
     $s = new S;
     $form = $s->form('post', [
         $s->select('author')->query(fn () => []),
@@ -52,6 +52,7 @@ it('static options: open option sources and an own in rule get none', function (
         $s->select('role')->options(staticOptionsList())->rules('in:draft'),
         $s->select('empty'),
         $s->checkboxlist('bare'),
+        $s->radio('legacy')->options(staticOptionsList())->allowAnyValue(),
     ]);
 
     expect($form->collectRules())->toBe([
@@ -60,6 +61,7 @@ it('static options: open option sources and an own in rule get none', function (
         'role' => ['in:draft'],
         'empty' => ['nullable'],
         'bare' => ['nullable'],
+        'legacy' => ['nullable'],
     ]);
 });
 

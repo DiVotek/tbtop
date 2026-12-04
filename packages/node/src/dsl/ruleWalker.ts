@@ -96,35 +96,18 @@ function fromField(field: Field, prefix: string): Rules {
 	if (field.isTranslatableField()) {
 		return translatableRules(field, key);
 	}
-	if (field instanceof Select && field.isMultiple()) {
-		return listRules(field, key, false);
-	}
 	if (field instanceof Upload) {
 		return uploadRules(field, key, field.ruleEntries());
 	}
-	const own = field.ruleEntries();
-	if (isListField(field) && staticOptionsRuleForField(field, []) !== null) {
-		return listRules(field, key, own.length === 0);
+	const entries = staticOptionsRuleForField(field, field.ruleEntries());
+	if (isListField(field)) {
+		// A rule-less checkbox list or toggle buttons keeps the plain baseline.
+		return entries.length === 0 && !(field instanceof Select)
+			? { [key]: ["nullable"] }
+			: splitRules(key, entries, []);
 	}
 	// Rule-less fields get a permissive baseline so they stay in the validated payload.
-	const entries = own.length === 0 ? ["nullable"] : own;
-	const options = staticOptionsRuleForField(field, entries);
-	return { [key]: options === null ? entries : [...entries, options] };
-}
-
-/**
- * A list value — a multiple select, or a checkbox list / multiple toggle
- * buttons with static options: `array` (after `nullable` for a rule-less one)
- * plus the field-level rules on `key`, the rest on each element, the
- * static-options `in` among them.
- */
-function listRules(field: Field, key: string, nullable: boolean): Rules {
-	const rules = splitRules(key, field.ruleEntries(), []);
-	const own = rules[key] ?? [];
-	const element = rules[`${key}.*`] ?? [];
-	const options = staticOptionsRuleForField(field, element);
-	const out: Rules = { ...rules, [key]: nullable ? ["nullable", ...own] : own };
-	return options === null ? out : { ...out, [`${key}.*`]: [...element, options] };
+	return { [key]: entries.length === 0 ? ["nullable"] : entries };
 }
 
 function translatableRules(field: Field, key: string): Rules {

@@ -13,36 +13,41 @@ use Tbtop\Admin\Dsl\Fields\ToggleButtons;
  * The `in` rule a fixed option list implies: a select, radio, checkbox list or
  * toggle buttons with static options() accepts only those values, and so does
  * an inline select column. A select whose options come from query() or that is
- * creatable() gets none — its values are open.
+ * creatable(), a field with allowAnyValue(), and one that declares its own
+ * `in:` rule get none.
  *
- * Disabled options stay accepted: a record may already hold one. The rule
- * never rejects an empty value — that is `required`'s job — so when the field
- * is neither nullable nor required, '' joins the list ((string) null === '').
- * A list value (checkbox list, multiple select or toggle buttons) is checked
- * per element under `key.*`.
- * A field that already declares its own `in:` rule keeps it alone.
+ * Disabled options stay accepted: a record may already hold one. An empty
+ * value stays legal unless a rule demands one: `nullable` joins the rules when
+ * none of nullable/required/filled/present/accepted is there (a conditional
+ * required_if still lets a hidden field send null). A list value (checkbox
+ * list, multiple select or toggle buttons) is checked per element under
+ * `key.*` — RuleWalker splits the list.
  */
 final class StaticOptionsRule
 {
+    private const DEMANDS_VALUE = ['nullable', 'required', 'filled', 'present', 'accepted'];
+
     /**
-     * The rule for a form field, or null when it has none.
+     * $entries plus the rules the field's static options imply.
      *
-     * @param  list<string>  $entries  The rules already collected for the value key.
+     * @param  list<string>  $entries
+     * @return list<string>
      */
-    public static function forField(Field $field, array $entries): ?string
+    public static function forField(Field $field, array $entries): array
     {
-        return self::rule(self::fieldValues($field), $entries, ! self::isList($field));
+        return self::apply(self::fieldValues($field), $entries);
     }
 
     /**
-     * The rule for an inline-editable select column's static options.
+     * $entries plus the rules an inline select column's options imply.
      *
      * @param  list<array{value: string, label?: string}>  $options
      * @param  list<string>  $entries
+     * @return list<string>
      */
-    public static function forOptions(array $options, array $entries): ?string
+    public static function forOptions(array $options, array $entries): array
     {
-        return self::rule(array_column($options, 'value'), $entries, true);
+        return self::apply(array_column($options, 'value'), $entries);
     }
 
     /** Whether the field's value is a list, each element checked under `key.*`. */
@@ -55,7 +60,8 @@ final class StaticOptionsRule
     /** @return list<string>|null */
     private static function fieldValues(Field $field): ?array
     {
-        if (! ($field instanceof Select || $field instanceof Radio || $field instanceof CheckboxList || $field instanceof ToggleButtons)) {
+        $fixed = $field instanceof Select || $field instanceof Radio || $field instanceof CheckboxList || $field instanceof ToggleButtons;
+        if (! $fixed || $field->isAnyValueAllowed()) {
             return null;
         }
         $options = $field->toNode()->options;
@@ -68,45 +74,35 @@ final class StaticOptionsRule
     }
 
     /**
-     * $blank: whether a null value may reach the rule — never for a list
-     * element, where null is not a choice.
-     *
      * @param  list<mixed>|null  $values
      * @param  list<string>  $entries
+     * @return list<string>
      */
-    private static function rule(?array $values, array $entries, bool $blank): ?string
+    private static function apply(?array $values, array $entries): array
     {
-        if ($values === null || $values === [] || self::declaresIn($entries)) {
-            return null;
+        if ($values === null || $values === [] || self::hasRule($entries, ['in'])) {
+            return $entries;
         }
-        $values = array_map('strval', $values);
-        if ($blank && ! in_array('', $values, true) && ! self::rejectsNull($entries)) {
-            $values[] = '';
+        if (! self::hasRule($entries, self::DEMANDS_VALUE)) {
+            $entries[] = 'nullable';
         }
+        $entries[] = (string) Rule::in(array_values(array_unique(array_map('strval', $values))));
 
-        return (string) Rule::in(array_values(array_unique($values)));
+        return $entries;
     }
 
-    /** @param  list<string>  $entries */
-    private static function declaresIn(array $entries): bool
+    /**
+     * @param  list<string>  $entries
+     * @param  list<string>  $names
+     */
+    private static function hasRule(array $entries, array $names): bool
     {
         foreach ($entries as $entry) {
-            if (str_starts_with($entry, 'in:')) {
+            if (in_array(explode(':', $entry, 2)[0], $names, true)) {
                 return true;
             }
         }
 
         return false;
-    }
-
-    /**
-     * A null value never reaches `in` here: `nullable` skips it and `required`
-     * fails first, ending the attribute's run.
-     *
-     * @param  list<string>  $entries
-     */
-    private static function rejectsNull(array $entries): bool
-    {
-        return in_array('nullable', $entries, true) || in_array('required', $entries, true);
     }
 }

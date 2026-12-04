@@ -823,7 +823,8 @@ final class Column implements JsonSerializable
      * class expands to its cases (value = ->value, ->name for a pure enum;
      * label from HasLabel, else the case name); descriptions are dropped. On a
      * selectColumn() the list implies validation: the cell accepts only these
-     * values or an empty one, unless rules() declares its own `in:` rule.
+     * values, and an empty one unless a rule demands it; rules() with its own
+     * `in:` rule replaces the implied one.
      *
      * @param  list<array{value: mixed, label: string}>|class-string<UnitEnum>  $options
      */

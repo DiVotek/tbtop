@@ -601,12 +601,14 @@ $s->radio('status')->options(OrderStatus::class)->default(OrderStatus::Pending)
   and CheckboxList string-cast an int value themselves, but casting keeps the data consistent.
 - **The option list is validated.** Static `options()` on a Select, Radio, CheckboxList or
   ToggleButtons, enum or array form, add an `in` rule over their values when the rules are
-  collected: the server accepts only those values (disabled ones included) or an empty value,
-  which stays `required()`'s job. A list value (CheckboxList, `multiple()`) gets `array` on
-  `key` and the `in` on each element under `key.*`. A Select with `query()` or `creatable()`
-  gets none, and neither does a field that declares its own `in:` rule. An inline
-  `selectColumn()` gets the same rule from its `options()`. `Rule::enum(OrderStatus::class)`
-  still adds the enum check on top when you want it.
+  collected: the server accepts only those values (disabled ones included). An empty value
+  stays legal: `nullable` joins the rules unless one of `required`, `nullable`, `filled`,
+  `present` or `accepted` is there (a `requiredIf` field hidden by its condition still sends
+  null). A list value (CheckboxList, `multiple()`) gets `array` on `key` and the `in` on each
+  element under `key.*`. A Select with `query()` or `creatable()` gets none, and neither does a
+  field that declares its own `in:` rule or calls `allowAnyValue()` (for a legacy value on
+  old records, or options narrowed per user). An inline `selectColumn()` gets the same rule
+  from its `options()`.
 
 The same enum drives a badge: `Column::make('status')->badge(OrderStatus::class)` (see the
 badge paragraph in [authoring-pages.md](./authoring-pages.md)).

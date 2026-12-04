@@ -36,9 +36,9 @@ trait HasOptions
      *
      * On Select, Radio, CheckboxList and ToggleButtons the list implies
      * validation: the server accepts only these values (disabled ones
-     * included) or an empty one, each element for a list value. Not on a
-     * Select with query() or creatable(), nor when the field declares its own
-     * `in:` rule.
+     * included), each element for a list value, and an empty value unless a
+     * rule demands one. Not on a Select with query() or creatable(), after
+     * allowAnyValue(), nor when the field declares its own `in:` rule.
      *
      * @param  list<array{value: mixed, label: string, description?: string, disabled?: bool, display?: array<string, string>}>|class-string<\UnitEnum>  $options
      */

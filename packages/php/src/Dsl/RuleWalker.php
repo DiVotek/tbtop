@@ -233,9 +233,6 @@ final class RuleWalker
         if ($field->isTranslatableField()) {
             return self::fromTranslatableField($field, $prefix);
         }
-        if ($field instanceof Select && $field->isMultiple()) {
-            return self::fromListField($field, $prefix, ['array']);
-        }
         if ($field instanceof Upload) {
             return self::fromUploadField($field, $prefix);
         }
@@ -244,40 +241,38 @@ final class RuleWalker
         // Rule-less fields get a permissive baseline so validate()
         // still includes them in the validated payload.
         $entries = $field->ruleEntries();
-        if (StaticOptionsRule::isList($field) && StaticOptionsRule::forField($field, []) !== null) {
-            return self::fromListField($field, $prefix, $entries === [] ? ['nullable', 'array'] : ['array']);
+        if (StaticOptionsRule::isList($field)) {
+            return self::fromListField($field, $key, StaticOptionsRule::forField($field, $entries));
         }
-        $entries = $entries === [] ? ['nullable'] : $entries;
-        $options = StaticOptionsRule::forField($field, $entries);
+        $entries = StaticOptionsRule::forField($field, $entries);
 
-        return [$key => self::withEmbedsRule($field, $options === null ? $entries : [...$entries, $options])];
+        return [$key => self::withEmbedsRule($field, $entries === [] ? ['nullable'] : $entries)];
     }
 
     /**
-     * A list value — a multiple select, or a checkbox list / multiple toggle
-     * buttons with static options: $fieldRules plus the field-level rules on
-     * `key`, the rest on each element under `key.*`, the static-options `in`
-     * among them.
+     * A list value — a multiple select, checkbox list or multiple toggle
+     * buttons: `array` plus the field-level rules on `key`, the rest (the
+     * static-options `in` among them) on each element under `key.*`. A checkbox
+     * list or toggle buttons with no rules at all keeps the plain baseline.
      *
-     * @param  list<string>  $fieldRules
+     * @param  list<string>  $entries
      * @return array<string, list<string>>
      */
-    private static function fromListField(Field $field, string $prefix, array $fieldRules): array
+    private static function fromListField(Field $field, string $key, array $entries): array
     {
-        $key = $prefix.$field->name;
+        if ($entries === [] && ! $field instanceof Select) {
+            return [$key => ['nullable']];
+        }
+        $fieldRules = ['array'];
         $elementRules = [];
 
-        foreach ($field->ruleEntries() as $entry) {
+        foreach ($entries as $entry) {
             $name = str_contains($entry, ':') ? substr($entry, 0, strpos($entry, ':')) : $entry;
             if (! self::isFieldLevel($name)) {
                 $elementRules[] = $entry;
             } elseif ($entry !== 'array') {
                 $fieldRules[] = $entry;
             }
-        }
-        $options = StaticOptionsRule::forField($field, $elementRules);
-        if ($options !== null) {
-            $elementRules[] = $options;
         }
 
         $rules = [$key => $fieldRules];
