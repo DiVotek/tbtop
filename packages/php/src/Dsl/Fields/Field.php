@@ -53,6 +53,9 @@ abstract class Field implements JsonSerializable
     /** @var array<string, list<string>> locale => rule list */
     private array $localeRules = [];
 
+    /** Server-only: opts out of the `in` rule static options() imply. */
+    private bool $anyValue = false;
+
     abstract protected function kind(): string;
 
     public function __construct(public readonly string $name) {}
@@ -147,6 +150,22 @@ abstract class Field implements JsonSerializable
         $this->ruleList = $this->appendRules($this->ruleList, $rules);
 
         return $this;
+    }
+
+    /**
+     * Drop the `in` rule static options() imply, for values the list does not
+     * hold (a legacy value on old records, options narrowed per user).
+     */
+    public function allowAnyValue(bool $state = true): static
+    {
+        $this->anyValue = $state;
+
+        return $this;
+    }
+
+    public function isAnyValueAllowed(): bool
+    {
+        return $this->anyValue;
     }
 
     /**

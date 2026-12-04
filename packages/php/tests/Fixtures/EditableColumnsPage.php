@@ -53,7 +53,7 @@ class EditableColumnsPage extends Page
                             $record->save();
                         }),
                     // Inline (sync) select: persists exactly like a text value via
-                    // the same /cells endpoint; validation stays server-side via rules().
+                    // the same /cells endpoint; its static options imply the in rule.
                     Column::make('status')
                         ->label('Status')
                         ->selectColumn()
@@ -61,7 +61,7 @@ class EditableColumnsPage extends Page
                             ['value' => 'draft', 'label' => 'Draft'],
                             ['value' => 'published', 'label' => 'Published'],
                         ])
-                        ->rules('required|in:draft,published')
+                        ->rules('required')
                         ->onSave(function (mixed $record, mixed $value): Effects {
                             $record->status = $value;
                             $record->save();
