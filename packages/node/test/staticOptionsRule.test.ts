@@ -73,6 +73,7 @@ describe("static options imply an in rule (StaticOptionsRule.php)", () => {
 		);
 		expect((await validate({ status: "draft", tags: "draft" }, rules)).ok).toBe(false);
 		expect((await validate({ status: null, tags: null }, rules)).ok).toBe(true);
+		expect((await validate({ other: "x", status: null, tags: null }, rules)).ok).toBe(false);
 		expect((await validate({ status: "published", tags: ["published"] }, rules)).ok).toBe(true);
 	});
 
