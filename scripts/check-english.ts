@@ -4,7 +4,7 @@
 import { $ } from "bun";
 
 const DATA_PATH =
-	/(^|\/)(tests?|__tests__|fixtures?|seeders|factories|lang|locales?|i18n)\/|\.test\.tsx?$|Test(Case)?\.php$/;
+	/(^|\/)(tests?|__tests__|fixtures?|seeders|factories|lang|locales?|i18n)\/|\.test\.tsx?$|_test\.go$|Test(Case)?\.php$/;
 const BINARY = /\.(png|jpe?g|gif|webp|ico|svg|woff2?|ttf|lock|lockb|sqlite)$/;
 
 const ALLOWED: Record<string, string> = {
@@ -15,6 +15,8 @@ const ALLOWED: Record<string, string> = {
 	"packages/php/src/Dsl/Concerns/HasLocalePlaceholder.php": "translatable locale-map example",
 	"packages/node/src/dsl/fields/strings.ts": "translatable locale-map example",
 	"docs/ai/api/fields.md": "generated from the HasLocalePlaceholder docblock",
+	"packages/go/admin/fields_text.go": "translatable locale-map example",
+	"packages/go/admin/panel.go": "translated block label example",
 	".claude/skills/smoke/SKILL.md": "maintainer's trigger phrases",
 };
 
