@@ -163,9 +163,21 @@ describe("Datetime in the app time zone", () => {
 		});
 	}
 
-	test("a wall clock in a DST gap moves forward by the gap", async () => {
+	test("a wall clock in a DST gap moves forward by the gap, east and west of UTC", async () => {
 		expect(await typeInZone("Europe/Kyiv", "2026-03-29T03:30")).toBe(
 			"2026-03-29T01:30:00.000Z",
+		);
+		expect(await typeInZone("America/New_York", "2026-03-08T02:30")).toBe(
+			"2026-03-08T07:30:00.000Z",
+		);
+	});
+
+	test("a wall clock in a DST overlap is its first occurrence", async () => {
+		expect(await typeInZone("Europe/Kyiv", "2026-10-25T03:30")).toBe(
+			"2026-10-25T00:30:00.000Z",
+		);
+		expect(await typeInZone("America/New_York", "2026-11-01T01:30")).toBe(
+			"2026-11-01T05:30:00.000Z",
 		);
 	});
 
