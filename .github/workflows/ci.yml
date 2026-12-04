@@ -62,7 +62,11 @@ jobs:
         run: vendor/bin/pest
 
       - name: Contract fixture drift
-        run: git diff --exit-code -- ../contracts
+        run: |
+          git diff --exit-code -- ../contracts || {
+            echo "::error::Contract fixtures drifted. If the wire change is intended, run UPDATE_FIXTURES=1 vendor/bin/pest --filter Contract in packages/php, review the diff and commit it."
+            exit 1
+          }
 
   client:
     name: Client (tsc + bun test)
@@ -189,6 +193,9 @@ jobs:
 
       - name: biome (format check)
         run: bun run format:check
+
+      - name: English-only public text
+        run: bun run check:english
 
       - name: Composer require parity (root vs packages/php)
         run: php scripts/check-composer-require-parity.php
