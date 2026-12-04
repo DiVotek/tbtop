@@ -1,6 +1,8 @@
 package mcp_test
 
 import (
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -49,4 +51,36 @@ func TestAGuestTokenAnswers401(t *testing.T) {
 	}})
 
 	client.PostJSON("/api/admin/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"}).AssertUnauthorized()
+}
+
+// A panel gate's refusal keeps its status on MCP; any other gate error is a
+// failure (500), not a refusal.
+func TestAGateErrorIsAFailureNotARefusal(t *testing.T) {
+	p := panel("posts")
+	p.Gates = []admin.PanelGate{func(_ *web.Request, user any) error {
+		switch user {
+		case "banned":
+			return &admin.HTTPError{Status: http.StatusForbidden, Message: "No access."}
+		case "broken":
+			return errors.New("database down")
+		}
+
+		return nil
+	}}
+	var reported []error
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
+		admin.New(p),
+		mcp.New(p, mcp.Config{
+			Authenticate: func(r *web.Request) any { return r.Header.Get("X-User") },
+			Report:       func(err error) { reported = append(reported, err) },
+		}),
+	}})
+	ping := map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"}
+
+	client.WithHeader("X-User", "banned").PostJSON("/api/admin/mcp", ping).AssertForbidden()
+	client.WithHeader("X-User", "broken").PostJSON("/api/admin/mcp", ping).AssertStatus(http.StatusInternalServerError)
+	if len(reported) != 1 || !strings.Contains(reported[0].Error(), "database down") {
+		t.Errorf("reported %v", reported)
+	}
+	client.WithHeader("X-User", "ada").PostJSON("/api/admin/mcp", ping).AssertOK()
 }

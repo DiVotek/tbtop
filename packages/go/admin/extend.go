@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/web"
@@ -14,11 +15,15 @@ import (
 // Gates. The host lists it on the panel it builds:
 //
 //	panel := &admin.Panel{Prefix: "/admin", User: ..., Packages: []admin.Package{site}}
-//	Packages: []laravel.Package{site, admin.New(panel)}
+//
+// and installs the panel as usual, beside the package's own application part:
+//
+//	laravel.Options{Packages: []laravel.Package{site, admin.New(panel)}}
 //
 // admin.New calls ExtendPanel once per panel, in the order of Panel.Packages and
 // before the panel's start checks, so a page a package adds is checked like
-// the host's own. An error stops the application's start.
+// the host's own. An error stops the application's start, and every later
+// admin.New of the same panel returns it again.
 type Package interface {
 	ExtendPanel(p *Panel) error
 }
@@ -32,14 +37,25 @@ type Package interface {
 // LoginPath, or AllowGuests lets them in).
 type PanelGate func(r *web.Request, user any) error
 
-// extend runs the panel's packages once.
+// extend runs the panel's packages once; a failure is kept, so a panel that
+// half extended never starts.
 func (p *Panel) extend() error {
 	if p == nil || p.extended {
+		if p != nil {
+			return p.extendErr
+		}
+
 		return nil
 	}
 	p.extended = true
+	p.extendErr = p.runPackages()
+
+	return p.extendErr
+}
+
+func (p *Panel) runPackages() error {
 	for i, pkg := range p.Packages {
-		if pkg == nil {
+		if isNilPackage(pkg) {
 			return fmt.Errorf("admin: Packages[%d] is nil", i)
 		}
 		if err := pkg.ExtendPanel(p); err != nil {
@@ -48,6 +64,16 @@ func (p *Panel) extend() error {
 	}
 
 	return nil
+}
+
+// isNilPackage is a nil package, also a nil pointer in the interface.
+func isNilPackage(pkg Package) bool {
+	if pkg == nil {
+		return true
+	}
+	v := reflect.ValueOf(pkg)
+
+	return v.Kind() == reflect.Pointer && v.IsNil()
 }
 
 // gate answers a signed-in user the panel's Gates refuse; nil lets the request on.

@@ -253,7 +253,8 @@ type Panel struct {
 	// panel gate in PHP; every gate must pass. See PanelGate.
 	Gates []PanelGate
 
-	extended bool
+	extended  bool
+	extendErr error
 }
 
 var pathParam = regexp.MustCompile(`^\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
