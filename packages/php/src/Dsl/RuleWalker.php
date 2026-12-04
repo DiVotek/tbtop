@@ -240,11 +240,13 @@ final class RuleWalker
         $key = $prefix.$field->name;
         // Rule-less fields get a permissive baseline so validate()
         // still includes them in the validated payload.
-        $entries = $field->ruleEntries();
-        if (StaticOptionsRule::isList($field)) {
-            return self::fromListField($field, $key, StaticOptionsRule::forField($field, $entries));
+        $own = $field->ruleEntries();
+        $entries = StaticOptionsRule::forField($field, $own);
+        // A checkbox list / toggle buttons splits only when its options imply `in`:
+        // its declared rules otherwise keep applying to the whole value.
+        if (StaticOptionsRule::isList($field) && ($field instanceof Select || $entries !== $own)) {
+            return self::fromListField($field, $key, $entries);
         }
-        $entries = StaticOptionsRule::forField($field, $entries);
 
         return [$key => self::withEmbedsRule($field, $entries === [] ? ['nullable'] : $entries)];
     }
@@ -252,17 +254,13 @@ final class RuleWalker
     /**
      * A list value — a multiple select, checkbox list or multiple toggle
      * buttons: `array` plus the field-level rules on `key`, the rest (the
-     * static-options `in` among them) on each element under `key.*`. A checkbox
-     * list or toggle buttons with no rules at all keeps the plain baseline.
+     * static-options `in` among them) on each element under `key.*`.
      *
      * @param  list<string>  $entries
      * @return array<string, list<string>>
      */
     private static function fromListField(Field $field, string $key, array $entries): array
     {
-        if ($entries === [] && ! $field instanceof Select) {
-            return [$key => ['nullable']];
-        }
         $fieldRules = ['array'];
         $elementRules = [];
 

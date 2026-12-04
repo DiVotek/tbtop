@@ -52,6 +52,7 @@ it('static options: open option sources, allowAnyValue() and an own in rule get 
         $s->select('role')->options(staticOptionsList())->rules('in:draft'),
         $s->select('empty'),
         $s->checkboxlist('bare'),
+        $s->checkboxlist('plain')->rules('max:3'),
         $s->radio('legacy')->options(staticOptionsList())->allowAnyValue(),
     ]);
 
@@ -61,6 +62,7 @@ it('static options: open option sources, allowAnyValue() and an own in rule get 
         'role' => ['in:draft'],
         'empty' => ['nullable'],
         'bare' => ['nullable'],
+        'plain' => ['max:3'],
         'legacy' => ['nullable'],
     ]);
 });

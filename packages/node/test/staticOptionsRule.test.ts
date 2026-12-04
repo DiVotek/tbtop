@@ -50,6 +50,7 @@ describe("static options imply an in rule (StaticOptionsRule.php)", () => {
 				s.select("role").options(opts).rules("in:draft"),
 				s.select("empty"),
 				s.checkboxlist("bare"),
+				s.checkboxlist("plain").rules("max:3"),
 				s.radio("legacy").options(opts).allowAnyValue(),
 			]),
 		).toEqual({
@@ -58,6 +59,7 @@ describe("static options imply an in rule (StaticOptionsRule.php)", () => {
 			role: ["in:draft"],
 			empty: ["nullable"],
 			bare: ["nullable"],
+			plain: ["max:3"],
 			legacy: ["nullable"],
 		});
 	});

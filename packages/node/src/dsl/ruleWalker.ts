@@ -99,12 +99,12 @@ function fromField(field: Field, prefix: string): Rules {
 	if (field instanceof Upload) {
 		return uploadRules(field, key, field.ruleEntries());
 	}
-	const entries = staticOptionsRuleForField(field, field.ruleEntries());
-	if (isListField(field)) {
-		// A rule-less checkbox list or toggle buttons keeps the plain baseline.
-		return entries.length === 0 && !(field instanceof Select)
-			? { [key]: ["nullable"] }
-			: splitRules(key, entries, []);
+	const own = field.ruleEntries();
+	const entries = staticOptionsRuleForField(field, own);
+	// A checkbox list / toggle buttons splits only when its options imply `in`:
+	// its declared rules otherwise keep applying to the whole value.
+	if (isListField(field) && (field instanceof Select || entries !== own)) {
+		return splitRules(key, entries, []);
 	}
 	// Rule-less fields get a permissive baseline so they stay in the validated payload.
 	return { [key]: entries.length === 0 ? ["nullable"] : entries };
