@@ -26,12 +26,12 @@ export function filled(value: unknown): boolean {
 	return !Array.isArray(value) || value.length > 0;
 }
 
-/** In Laravel, a JSON number in `in:1,2` matches loosely: compare as strings. */
+/** In Laravel, a JSON number in `in:1,2` matches loosely: compare as strings; null reads as "". */
 function matchesAny(value: unknown, params: string[]): boolean {
 	if (typeof value === "boolean") {
 		return params.includes(value ? "true" : "false") || params.includes(value ? "1" : "0");
 	}
-	return params.includes(value === null ? "null" : String(value));
+	return params.includes(value === null || value === undefined ? "" : String(value));
 }
 
 export function size(input: RuleInput): number {

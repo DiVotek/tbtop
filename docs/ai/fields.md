@@ -599,9 +599,14 @@ $s->radio('status')->options(OrderStatus::class)->default(OrderStatus::Pending)
 - **Int-backed enums**: option values are strings on the wire, so string-cast the form data
   (`record(['priority' => (string) $order->priority->value])`). Select, Radio, ToggleButtons
   and CheckboxList string-cast an int value themselves, but casting keeps the data consistent.
-- **No validation is implied**, for the enum form as for the array form. Add
-  `Rule::enum(OrderStatus::class)` for a backed enum. `Rule::enum()` needs `tryFrom`, so validate a
-  pure enum with `Rule::in(array_column(Draft::cases(), 'name'))`.
+- **The option list is validated.** Static `options()` on a Select, Radio, CheckboxList or
+  ToggleButtons, enum or array form, add an `in` rule over their values when the rules are
+  collected: the server accepts only those values (disabled ones included) or an empty value,
+  which stays `required()`'s job. A list value (CheckboxList, `multiple()`) gets `array` on
+  `key` and the `in` on each element under `key.*`. A Select with `query()` or `creatable()`
+  gets none, and neither does a field that declares its own `in:` rule. An inline
+  `selectColumn()` gets the same rule from its `options()`. `Rule::enum(OrderStatus::class)`
+  still adds the enum check on top when you want it.
 
 The same enum drives a badge: `Column::make('status')->badge(OrderStatus::class)` (see the
 badge paragraph in [authoring-pages.md](./authoring-pages.md)).

@@ -10,6 +10,22 @@ Each breaking change gets a `###` entry under its release's heading, in the PR
 that makes the change. The release tooling refuses a breaking release whose
 heading has none.
 
+## 0.9 → 0.10
+
+### Static options validate the submitted value
+
+`options()` on a Select, Radio, CheckboxList or ToggleButtons, and on an inline
+`selectColumn()`, used to be display-only: the server accepted any value unless the field
+declared its own rule. The option list now adds an `in` rule over its values when the rules
+are collected, in PHP and in Node. A value outside the list answers 422; an empty value still
+passes unless the field is `required()`, and a disabled option is still accepted. A list value
+(CheckboxList, `multiple()`) also gets `array`, with the `in` on each element under `key.*`.
+
+A Select with `query()` or `creatable()` is unchanged, and so is a field that declares its
+own `in:` rule. If a field must accept values it does not list (a legacy value on old
+records, options narrowed per user), declare that set yourself with `->rules('in:…')`, or
+serve the options from `query()`.
+
 ## 0.8 → 0.9
 
 ### `@inertiajs/react` is a peer dependency of `@tbtop/inertia-admin`

@@ -32,9 +32,13 @@ trait HasOptions
      * An enum class expands to {value, label, description?}: value = ->value
      * (->name for a pure enum), label from HasLabel else the case name,
      * description from HasDescription. An int-backed enum still ships string
-     * values, so seed record()/default() with strings. No validation is
-     * implied: add Rule::enum(X::class) for a backed enum, or
-     * Rule::in(array_column(X::cases(), 'name')) for a pure one.
+     * values, so seed record()/default() with strings.
+     *
+     * On Select, Radio, CheckboxList and ToggleButtons the list implies
+     * validation: the server accepts only these values (disabled ones
+     * included) or an empty one, each element for a list value. Not on a
+     * Select with query() or creatable(), nor when the field declares its own
+     * `in:` rule.
      *
      * @param  list<array{value: mixed, label: string, description?: string, disabled?: bool, display?: array<string, string>}>|class-string<\UnitEnum>  $options
      */
