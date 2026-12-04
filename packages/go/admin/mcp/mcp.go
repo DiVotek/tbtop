@@ -29,6 +29,7 @@ import (
 	"github.com/DiVotek/tbtop/packages/go/admin"
 	"github.com/DiVotek/tbtop/packages/go/admin/internal/agent"
 	laravel "go.laravel.com"
+	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
@@ -94,6 +95,33 @@ func (s *Server) tools() agent.Tools { return agent.Of(s.panel) }
 
 func (s *Server) path() string { return strings.Trim(or(s.config.Path, "mcp"), "/") }
 
+// gateRefused answers a panel gate's error as admin.PanelGate says: an
+// *admin.HTTPError or an auth.Denial refuses with its status, any other
+// error is a failure, reported and answered 500.
+func (s *Server) gateRefused(err error) *web.Response {
+	var httpErr *admin.HTTPError
+	var denial *auth.Denial
+	switch {
+	case errors.As(err, &httpErr):
+		status := http.StatusForbidden
+		if httpErr.Status != 0 {
+			status = httpErr.Status
+		}
+
+		return rpcError(nil, -32001, or(httpErr.Message, "This action is unauthorized."), status)
+	case errors.As(err, &denial):
+		status := http.StatusForbidden
+		if denial.Status != 0 {
+			status = denial.Status
+		}
+
+		return rpcError(nil, -32001, or(denial.Message, "This action is unauthorized."), status)
+	}
+	s.report(fmt.Errorf("mcp: panel gate: %w", err))
+
+	return rpcError(nil, -32603, "Internal error.", http.StatusInternalServerError)
+}
+
 func (s *Server) report(err error) {
 	if s.config.Report != nil {
 		s.config.Report(err)
@@ -115,7 +143,7 @@ func (s *Server) serve(r *web.Request) *web.Response {
 		return rpcError(nil, -32001, "Unauthenticated.", http.StatusUnauthorized)
 	}
 	if err := s.panel.Admits(r, user); err != nil {
-		return rpcError(nil, -32001, "This action is unauthorized.", http.StatusForbidden)
+		return s.gateRefused(err)
 	}
 	settings := &agent.Settings{FetchRemote: s.config.FetchRemote, Report: s.report}
 	ctx := agent.WithCall(r.Context(), user, settings)

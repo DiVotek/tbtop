@@ -70,6 +70,23 @@ func TestAPackageErrorStopsTheApplication(t *testing.T) {
 	}
 }
 
+func TestAFailedExtensionFailsEveryStart(t *testing.T) {
+	panel := gatedPanel(brokenPackage{})
+	if err := startErr(panel); err == nil {
+		t.Fatal("the first start passed")
+	}
+	if err := startErr(panel); err == nil || !strings.Contains(err.Error(), "no database") {
+		t.Fatalf("a second start of the half-extended panel: %v", err)
+	}
+}
+
+func TestANilPointerPackageIsAStartError(t *testing.T) {
+	err := startErr(gatedPanel((*shop)(nil)))
+	if err == nil || !strings.Contains(err.Error(), "Packages[0] is nil") {
+		t.Fatalf("start error = %v", err)
+	}
+}
+
 func TestAPackageGateRefusesASignedInUser(t *testing.T) {
 	client := install(t, gatedPanel(&shop{}))
 	banned := client.WithHeader("X-User", "banned")
