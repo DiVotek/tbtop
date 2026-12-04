@@ -5,6 +5,7 @@
 	"packageManager": "bun@1.4.4",
 	"scripts": {
 		"lint": "oxlint",
+		"check:english": "bun scripts/check-english.ts",
 		"lint:fix": "oxlint --fix && biome check --write --linter-enabled=false",
 		"format": "biome check --write --linter-enabled=false",
 		"format:check": "biome check --linter-enabled=false",
