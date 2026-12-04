@@ -24,7 +24,10 @@ on each element under `key.*`.
 
 A Select with `query()` or `creatable()` is unchanged, and so is a field that declares its
 own `in:` rule. If a field must accept values it does not list (a legacy value on old
-records, options narrowed per user), add `->allowAnyValue()`.
+records, options narrowed per user), add `->allowAnyValue()`. The rule checks the whole
+submitted form, so a record still holding a value its field no longer lists fails every save
+of that form, not only edits of that field: find such values before upgrading, then fix the
+records or mark the field `allowAnyValue()`.
 
 ## 0.8 → 0.9
 

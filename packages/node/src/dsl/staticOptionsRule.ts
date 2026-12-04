@@ -58,10 +58,18 @@ function apply(values: unknown[] | null, entries: string[]): string[] {
 		return entries;
 	}
 	const out = hasRule(entries, DEMANDS_VALUE) ? [...entries] : [...entries, "nullable"];
-	const list = [...new Set(values.map((v) => String(v ?? "")))];
+	const list = [...new Set(values.map(phpString))];
 	return [...out, `in:${list.map((v) => `"${v.replaceAll('"', '""')}"`).join(",")}`];
 }
 
 function hasRule(entries: string[], names: string[]): boolean {
 	return entries.some((entry) => names.includes(entry.split(":", 1)[0] ?? entry));
+}
+
+/** PHP's `strval`: true is "1", false and null are "". */
+function phpString(value: unknown): string {
+	if (value === true) {
+		return "1";
+	}
+	return value === false || value === null || value === undefined ? "" : String(value);
 }

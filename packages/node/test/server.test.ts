@@ -258,7 +258,7 @@ describe("page-scoped endpoints", () => {
 		for (const query of ["range[]=year", "range=year&range=month"]) {
 			const array = await call(`data/signups?${query}`);
 			expect(array.status).toBe(422);
-			expect(array.body.errors.range).toContain("The range param must be a single value.");
+			expect(array.body.errors.range).toEqual(["The range param must be a single value."]);
 		}
 	});
 
