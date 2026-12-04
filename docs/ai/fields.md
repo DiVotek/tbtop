@@ -608,7 +608,9 @@ $s->radio('status')->options(OrderStatus::class)->default(OrderStatus::Pending)
   element under `key.*`. A Select with `query()` or `creatable()` gets none, and neither does a
   field that declares its own `in:` rule or calls `allowAnyValue()` (for a legacy value on
   old records, or options narrowed per user). An inline `selectColumn()` gets the same rule
-  from its `options()`.
+  from its `options()`. The rule checks the whole submitted form, so a record that still
+  holds a value its field no longer lists fails every save of that form: fix the record or
+  mark the field `allowAnyValue()`.
 
 The same enum drives a badge: `Column::make('status')->badge(OrderStatus::class)` (see the
 badge paragraph in [authoring-pages.md](./authoring-pages.md)).
