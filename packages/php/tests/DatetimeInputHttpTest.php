@@ -28,6 +28,12 @@ afterEach(function (): void {
     date_default_timezone_set($this->previousZone);
 });
 
+it('shares the app timezone, the zone the datetime field shows and reads', function (): void {
+    $this->get('/admin/datetime-input', ['X-Inertia' => 'true'])
+        ->assertOk()
+        ->assertJsonPath('props.tbtop.timezone', 'Europe/Kyiv');
+});
+
 it('stores the instant the user picked as app-timezone wall clock', function (): void {
     // 10:00 picked in Europe/Kyiv (UTC+2 in December), as DateTimeForm submits it.
     $this->from('/admin/datetime-input')

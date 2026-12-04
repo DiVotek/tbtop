@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { AppTimeZoneProvider } from "../app/appTimeZone";
 import { I18nProvider } from "../i18n/i18n";
 import { renderNode } from "../render/structureRenderer";
 import { s } from "../structure/structure";
@@ -142,3 +143,80 @@ describe("DateCell", () => {
 		);
 	});
 });
+
+describe("Datetime in the app time zone", () => {
+	// Two zones far from each other, so the test means the same on any machine.
+	for (const [zone, shown, typed, sent] of [
+		["Europe/Kyiv", "2026-12-03T10:12", "2026-07-01T10:00", "2026-07-01T07:00:00.000Z"],
+		["America/New_York", "2026-12-03T03:12", "2026-07-01T10:00", "2026-07-01T14:00:00.000Z"],
+	] as const) {
+		test(`the form shows and reads ${zone}'s wall clock, not the browser's`, async () => {
+			const shownView = render(
+				<AppTimeZoneProvider timeZone={zone}>
+					<DateTimeForm name="at" value="2026-12-03T08:12:00Z" onChange={() => {}} />
+				</AppTimeZoneProvider>,
+			);
+			expect((shownView.container.querySelector("input") as HTMLInputElement).value).toBe(
+				shown,
+			);
+			expect(await typeInZone(zone, typed)).toBe(sent);
+		});
+	}
+
+	test("a wall clock in a DST gap moves forward by the gap, east and west of UTC", async () => {
+		expect(await typeInZone("Europe/Kyiv", "2026-03-29T03:30")).toBe(
+			"2026-03-29T01:30:00.000Z",
+		);
+		expect(await typeInZone("America/New_York", "2026-03-08T02:30")).toBe(
+			"2026-03-08T07:30:00.000Z",
+		);
+	});
+
+	test("a wall clock in a DST overlap is its first occurrence", async () => {
+		expect(await typeInZone("Europe/Kyiv", "2026-10-25T03:30")).toBe(
+			"2026-10-25T00:30:00.000Z",
+		);
+		expect(await typeInZone("America/New_York", "2026-11-01T01:30")).toBe(
+			"2026-11-01T05:30:00.000Z",
+		);
+	});
+
+	test("the cell shows the app zone's clock, as the form does", async () => {
+		const { container } = render(
+			<I18nProvider locale="uk" languages={{ uk: async () => ({}) }}>
+				<AppTimeZoneProvider timeZone="America/New_York">
+					<DateTimeCell value="2026-12-03T08:12:00Z" />
+				</AppTimeZoneProvider>
+			</I18nProvider>,
+		);
+		await waitFor(() =>
+			expect(container.querySelector("time")?.textContent).toContain("03:12"),
+		);
+		expect(container.querySelector("time")?.textContent).toContain("03.12.2026");
+	});
+
+	test("an unknown zone name falls back to the browser's zone", () => {
+		const { container } = render(
+			<AppTimeZoneProvider timeZone="Mars/Base">
+				<DateTimeForm name="at" value={ISO} onChange={() => {}} />
+			</AppTimeZoneProvider>,
+		);
+		const d = new Date(ISO);
+		const pad = (n: number) => String(n).padStart(2, "0");
+		expect((container.querySelector("input") as HTMLInputElement).value).toBe(
+			`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+		);
+	});
+});
+
+async function typeInZone(zone: string, typed: string): Promise<string | null | undefined> {
+	const captured: (string | null)[] = [];
+	const user = userEvent.setup();
+	const { container } = render(
+		<AppTimeZoneProvider timeZone={zone}>
+			<DateTimeForm name="at" value={null} onChange={(next) => captured.push(next)} />
+		</AppTimeZoneProvider>,
+	);
+	await user.type(container.querySelector("input") as HTMLInputElement, typed);
+	return captured.at(-1);
+}

@@ -16,6 +16,7 @@ import {
 import { useClientActionContext } from "./actionContext";
 import { FormError, FormSkeleton } from "./defaults";
 import { parseKeybinding, registerKeybinding } from "./keybinding";
+import { useMenuModalHost } from "./menuModalContext";
 import { ModalProvider, useNearestModal } from "./modalContext";
 import { ModalDataProvider } from "./modalDataContext";
 import { useModalStack } from "./modalStack";
@@ -44,6 +45,8 @@ export function ModalActionBlock({
 	const triggerClass = actionTriggerClass(opts, plain);
 	const buttonRef = useRef<HTMLButtonElement | null>(null);
 	const [open, setOpen] = useState(false);
+	// In a dropdown menu the menu's owner renders the modal (menuModal.tsx).
+	const menuHost = useMenuModalHost();
 
 	useEffect(() => {
 		if (!opts.keybinding) {
@@ -66,13 +69,13 @@ export function ModalActionBlock({
 					size={buttonSize}
 					className={triggerClass}
 					disabled={disabled}
-					onClick={() => setOpen(true)}
+					onClick={() => (menuHost ? menuHost(opts) : setOpen(true))}
 					data-testid={`action-${actionKey(opts)}`}
 				>
 					<ActionLabel opts={opts} />
 				</Button>
 			</MaybeTooltip>
-			<ActionModal opts={opts} open={open} onOpenChange={setOpen} />
+			{!menuHost && <ActionModal opts={opts} open={open} onOpenChange={setOpen} />}
 		</>
 	);
 }
