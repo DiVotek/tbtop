@@ -118,7 +118,7 @@ func (c *Client) check() error {
 		return nil
 	}
 	switch {
-	case c.Namespace == "" || strings.ContainsAny(c.Namespace, "/\\ "):
+	case c.Namespace == "" || strings.HasPrefix(c.Namespace, ".") || strings.ContainsAny(c.Namespace, "/\\ "):
 		return fmt.Errorf("admin: Client.Namespace %q must be one path segment, such as tbtop-admin", c.Namespace)
 	case c.Files == nil:
 		return fmt.Errorf("admin: Client %q has no Files", c.Namespace)

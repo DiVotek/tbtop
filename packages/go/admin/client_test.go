@@ -133,6 +133,7 @@ func TestAPackageBundleReplacesTheDefaultAndTheHostsWins(t *testing.T) {
 func TestABundleThePanelCannotLoadStopsTheStart(t *testing.T) {
 	for name, c := range map[string]*admin.Client{
 		"no namespace": {Files: fstest.MapFS{}, Entry: "app.tsx"},
+		"dot namespace": {Namespace: "..", Files: ownBundle("x").Files, Entry: "main.tsx"},
 		"no files":     {Namespace: "x", Entry: "app.tsx"},
 		"no manifest":  {Namespace: "x", Files: fstest.MapFS{}, Entry: "app.tsx"},
 		"no entry":     {Namespace: "x", Files: ownBundle("x").Files, Entry: "app.tsx"},

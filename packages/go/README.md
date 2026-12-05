@@ -67,7 +67,8 @@ The panel serves its own prebuilt React client: the build of
 [`packages/client/standalone`](../client/standalone), embedded in this module with `go:embed`
 (about 3.5 MB, 0.8 MB gzipped) and served under `/vendor/tbtop-admin/`. Its pages render
 through the package's own root view, so a host needs no Vite, no `app.html` and no `app.tsx`
-for the panel; the host's `inertia.Middleware` is skipped on the panel's routes, and its
+for the panel; the host's `inertia.Middleware` is skipped on the panel's routes (its shared
+props and options do not reach the panel, which shares its own), and its
 public site keeps its own build.
 
 Which client a panel loads, first match wins:
