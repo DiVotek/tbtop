@@ -98,8 +98,19 @@ import { defineFieldClient } from "@tbtop/inertia-admin";
 defineFieldClient("rating", Rating);
 ```
 
-Build it with Vite, `base: "./"`, `build.manifest: true` and those six modules in
-`build.rollupOptions.external`, then embed the output and add it:
+Build it with Vite and `adminPlugin()` from `@tbtop/inertia-admin/vite`: it makes those six
+modules external, sets `base: "./"` and the manifest the panel reads, and drops from the
+plugin's CSS every rule the admin's stylesheet already has. Then embed the output and add it:
+
+```ts
+// vite.config.ts
+import { adminPlugin } from "@tbtop/inertia-admin/vite";
+
+export default defineConfig({
+	plugins: [react(), tailwindcss(), adminPlugin()],
+	build: { outDir: "rating/bundle", rollupOptions: { input: "rating.tsx" } },
+});
+```
 
 ```go
 //go:embed all:rating/bundle
@@ -113,7 +124,13 @@ panel.ClientPlugins = append(panel.ClientPlugins,
 `plugin.css` gives the plugin the admin's tokens, variants and utilities and emits only the
 utilities its own files use (no preflight). A package appends its plugin in `ExtendPanel`, as
 the cms does. Plugins need a client that shares its modules (the default one); a
-`HostClient()` panel imports them in the host's own entry instead.
+`HostClient()` panel imports them in the host's own entry instead: there the plugins packages
+add are left out (logged), and a plugin the host sets itself stops the start.
+
+Two Tailwind builds cannot share one cascade order: a utility only the plugin has, loaded
+after the admin's stylesheet, wins over an admin variant on the same property
+(`inline-grid md:hidden` in a plugin, with `md:hidden` from the admin). Keep a plugin's
+classes on its own elements.
 
 After a change in `packages/client/src`, rebuild the embedded bundle in the same commit:
 `bun run build:standalone` in `packages/client` (CI and the release fail on a stale one).

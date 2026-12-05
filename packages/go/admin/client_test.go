@@ -190,3 +190,28 @@ func TestPluginsNeedAClientThatSharesItsModules(t *testing.T) {
 		t.Error("a plugin without a manifest started")
 	}
 }
+
+// pluginPackage adds a client plugin, as the cms does.
+type pluginPackage struct{ plugin *admin.Client }
+
+func (pkg pluginPackage) ExtendPanel(p *admin.Panel) error {
+	p.ClientPlugins = append(p.ClientPlugins, pkg.plugin)
+
+	return nil
+}
+
+func TestAPackagesPluginIsLeftOutOnAHostClientPanel(t *testing.T) {
+	panel := postsPanel()
+	panel.Client = admin.HostClient()
+	panel.Packages = []admin.Package{pluginPackage{plugin: ownBundle("tbtop-cms")}}
+	if err := startErr(panel); err != nil {
+		t.Fatalf("a HostClient panel with a package's plugin did not start: %v", err)
+	}
+	if len(panel.ClientPlugins) != 0 {
+		t.Errorf("the package's plugin stayed: %v", panel.ClientPlugins)
+	}
+
+	withDefault := postsPanel()
+	withDefault.Packages = []admin.Package{pluginPackage{plugin: ownBundle("tbtop-cms")}}
+	install(t, withDefault).Get("/admin/posts").AssertOK().AssertSee("/vendor/tbtop-cms/assets/main-1.js")
+}

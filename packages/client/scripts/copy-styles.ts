@@ -31,3 +31,16 @@ for (const file of files) {
 	await mkdir(dirname(`${out}/${file}`), { recursive: true });
 	await Bun.write(`${out}/${file}`, shipped);
 }
+
+// The prebuilt client's stylesheet, for @tbtop/inertia-admin/vite's
+// adminPluginCss: a plugin drops the rules this stylesheet already has. It
+// exists on a branch with the Go admin (packages/go/admin/client/bundle).
+const bundle = `${import.meta.dir}/../../go/admin/client/bundle`;
+const manifest = Bun.file(`${bundle}/.vite/manifest.json`);
+if (await manifest.exists()) {
+	const chunks = Object.values((await manifest.json()) as Record<string, { css?: string[] }>);
+	const sheets = chunks.flatMap((chunk) => chunk.css ?? []);
+	const css = await Promise.all(sheets.map((file) => Bun.file(`${bundle}/${file}`).text()));
+	await mkdir(`${out}/standalone`, { recursive: true });
+	await Bun.write(`${out}/standalone/admin.css`, css.join("\n"));
+}

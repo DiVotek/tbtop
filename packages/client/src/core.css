@@ -8,6 +8,8 @@
    preset) and styles/<name>.css (one preset); see scripts/sync-presets.ts. */
 
 @source "./**/*.{ts,tsx}";
+/* The Vite helper is build-time code: its comments name classes. */
+@source not "./vite";
 
 :root {
 	/* shadcn v4 base radius; --radius-sm/md/lg/xl above derive from it and

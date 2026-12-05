@@ -1,1 +1,5 @@
 @import "../src/styles.css";
+/* Tailwind also scans the Vite root (this folder) for class names: a comment
+   in plugin.mjs naming a class would change the bundle. src/ is scanned by
+   core.css's own @source. */
+@source not "./";

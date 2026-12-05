@@ -25,7 +25,13 @@
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js"
 		},
+		"./vite": {
+			"types": "./dist/vite/index.d.ts",
+			"import": "./dist/vite/index.js"
+		},
 		"./styles.css": "./dist/styles.css",
+		"./plugin.css": "./dist/plugin.css",
+		"./theme.css": "./dist/theme.css",
 		"./styles/*": "./dist/styles/*"
 	},
 	"publishConfig": {
@@ -76,6 +82,7 @@
 		"input-otp": "^1.4.2",
 		"lexical": "^0.44.0",
 		"lucide-react": "^0.469.0",
+		"postcss": "^8.5",
 		"react-colorful": "^5",
 		"react-day-picker": "^9",
 		"react-hook-form": "^7.75.0",
@@ -97,7 +104,6 @@
 		"@types/react-dom": "^19.2.3",
 		"@vitejs/plugin-react": "^6.0.3",
 		"happy-dom": "^21.0.4",
-		"postcss": "^8.5",
 		"react": "^19.2.4",
 		"react-dom": "^19.2.4",
 		"tailwindcss": "^4.3.2",
