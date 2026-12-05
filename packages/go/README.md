@@ -61,6 +61,38 @@ The host app owns auth: a real panel also sets `User`, `LoginPath` and `Logout`.
 [`apps/go-demo/panel`](../../apps/go-demo/panel) for that, and for forms, actions, media and
 the MCP server.
 
+## The client
+
+The panel serves its own prebuilt React client: the build of
+[`packages/client/standalone`](../client/standalone), embedded in this module with `go:embed`
+(about 3.5 MB, 0.8 MB gzipped) and served under `/vendor/tbtop-admin/`. Its pages render
+through the package's own root view, so a host needs no Vite, no `app.html` and no `app.tsx`
+for the panel; the host's `inertia.Middleware` is skipped on the panel's routes, and its
+public site keeps its own build.
+
+Which client a panel loads, first match wins:
+
+1. `Panel.Client` the host set: its own bundle, or `admin.HostClient()` for the host's Vite
+   build and root view (how [`apps/go-demo`](../../apps/go-demo) develops the client).
+2. The client a panel `Package` sets in `ExtendPanel` while `Panel.Client` is nil: a package
+   with its own field clients or blocks ships the admin client and its parts as one bundle.
+3. `admin.DefaultClient()`.
+
+A host with field clients or blocks of its own builds an entry like
+`packages/client/standalone/app.tsx` that imports its registrations first, with
+`manifest: true` and `base: "./"`, embeds the output and sets it:
+
+```go
+//go:embed all:admin-client
+var adminClient embed.FS
+
+files, _ := fs.Sub(adminClient, "admin-client")
+panel.Client = &admin.Client{Namespace: "my-admin", Files: files, Entry: "app.tsx"}
+```
+
+After a change in `packages/client/src`, rebuild the embedded bundle in the same commit:
+`bun run build:standalone` in `packages/client` (CI and the release fail on a stale one).
+
 ## Testing
 
 ```bash

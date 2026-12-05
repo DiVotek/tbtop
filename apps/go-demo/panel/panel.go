@@ -28,6 +28,10 @@ func Admin() *admin.Panel {
 		Prefix:    "/admin",
 		Brand:     "Tabletop Go",
 		LoginPath: "/admin/login",
+		// The demo builds the admin client from packages/client/src with Vite
+		// (hot reload while the client changes). A host without a client of
+		// its own leaves Client nil and gets the prebuilt one.
+		Client: admin.HostClient(),
 		User: func(r *web.Request) any {
 			return models.CurrentUser(r.Context())
 		},

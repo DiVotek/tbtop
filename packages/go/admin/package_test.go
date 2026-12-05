@@ -159,8 +159,9 @@ func TestAMoreSpecificPageWins(t *testing.T) {
 }
 
 // inertiaGet visits a page as the client does after its first load: JSON back.
+// It sends the default client's version, as the loaded bundle does.
 func inertiaGet(client *laraveltest.Client, path string) *webtest.Response {
-	return client.WithHeader("X-Inertia", "true").Get(path)
+	return client.WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", admin.DefaultClient().Version()).Get(path)
 }
 
 func TestPanelURLFillsParams(t *testing.T) {

@@ -1,0 +1,81 @@
+{
+  "../src/fields/crop/cropDialog.tsx": {
+    "file": "assets/cropDialog-Bhse5-v3.js",
+    "name": "cropDialog",
+    "src": "../src/fields/crop/cropDialog.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "app.tsx"
+    ]
+  },
+  "../src/fields/dateCalendar.tsx": {
+    "file": "assets/dateCalendar-CGWUEmPK.js",
+    "name": "dateCalendar",
+    "src": "../src/fields/dateCalendar.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "app.tsx",
+      "_calendar-CduFo4Uv.js"
+    ]
+  },
+  "../src/fields/daterangeCalendar.tsx": {
+    "file": "assets/daterangeCalendar-CGUcdaO7.js",
+    "name": "daterangeCalendar",
+    "src": "../src/fields/daterangeCalendar.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "app.tsx",
+      "_calendar-CduFo4Uv.js"
+    ]
+  },
+  "../src/fields/richtext/richtextField.tsx": {
+    "file": "assets/richtextField-DwYZAzX3.js",
+    "name": "richtextField",
+    "src": "../src/fields/richtext/richtextField.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "app.tsx",
+      "_richtextConfig-CwCT81wv.js"
+    ]
+  },
+  "../src/fields/richtext/richtextView.tsx": {
+    "file": "assets/richtextView-BMwlaL3z.js",
+    "name": "richtextView",
+    "src": "../src/fields/richtext/richtextView.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_richtextConfig-CwCT81wv.js",
+      "app.tsx"
+    ]
+  },
+  "_calendar-CduFo4Uv.js": {
+    "file": "assets/calendar-CduFo4Uv.js",
+    "name": "calendar",
+    "imports": [
+      "app.tsx"
+    ]
+  },
+  "_richtextConfig-CwCT81wv.js": {
+    "file": "assets/richtextConfig-CwCT81wv.js",
+    "name": "richtextConfig",
+    "imports": [
+      "app.tsx"
+    ]
+  },
+  "app.tsx": {
+    "file": "assets/app-BjRpjB25.js",
+    "name": "app",
+    "src": "app.tsx",
+    "isEntry": true,
+    "dynamicImports": [
+      "../src/fields/richtext/richtextView.tsx",
+      "../src/fields/dateCalendar.tsx",
+      "../src/fields/daterangeCalendar.tsx",
+      "../src/fields/richtext/richtextField.tsx",
+      "../src/fields/crop/cropDialog.tsx"
+    ],
+    "css": [
+      "assets/app-EEBE0v9m.css"
+    ]
+  }
+}

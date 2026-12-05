@@ -161,6 +161,11 @@ type Panel struct {
 	Middleware []web.Middleware
 	Brand      string
 	Pages      []*Page
+	// Client is the browser client the panel's pages load: nil is the one a
+	// Package set, else DefaultClient, the admin's prebuilt bundle, so the host
+	// needs no client build. HostClient() keeps the host's own Vite build and
+	// root view. A Package sets it in ExtendPanel only while it is nil.
+	Client *Client
 	// User reads the signed-in user; nil (or a nil result) is a guest.
 	User func(r *web.Request) any
 	// LoginPath is where guests visiting a non-public page go.

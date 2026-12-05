@@ -91,6 +91,19 @@ jobs:
       - name: Test
         run: bun test
 
+      # The Go admin embeds packages/client/standalone's build: a client
+      # change rebuilds it in the same commit, or the Go module ships the old
+      # client.
+      - name: Go admin bundle is current
+        run: |
+          [ -d ../go/admin/client/bundle ] || exit 0
+          bun run build:standalone
+          if [ -n "$(git status --porcelain -- ../go/admin/client/bundle)" ]; then
+            git status --short -- ../go/admin/client/bundle
+            echo "::error::packages/go/admin/client/bundle is stale: run bun run build:standalone in packages/client and commit it."
+            exit 1
+          fi
+
   node:
     needs: changes
     if: needs.changes.outputs.node == 'true'
