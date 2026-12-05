@@ -96,7 +96,7 @@ jobs:
       # client.
       - name: Go admin bundle is current
         run: |
-          [ -d ../go/admin/client/bundle ] || exit 0
+          [ -f ../go/go.mod ] || exit 0  # no Go module on this branch
           bun run build:standalone
           if [ -n "$(git status --porcelain -- ../go/admin/client/bundle)" ]; then
             git status --short -- ../go/admin/client/bundle
