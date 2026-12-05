@@ -75,21 +75,41 @@ Which client a panel loads, first match wins:
 
 1. `Panel.Client` the host set: its own bundle, or `admin.HostClient()` for the host's Vite
    build and root view (how [`apps/go-demo`](../../apps/go-demo) develops the client).
-2. The client a panel `Package` sets in `ExtendPanel` while `Panel.Client` is nil: a package
-   with its own field clients or blocks ships the admin client and its parts as one bundle.
+2. The client a panel `Package` sets in `ExtendPanel` while `Panel.Client` is nil.
 3. `admin.DefaultClient()`.
 
-A host with field clients or blocks of its own builds an entry like
-`packages/client/standalone/app.tsx` that imports its registrations first, with
-`manifest: true` and `base: "./"`, embeds the output and sets it:
+### Plugins: your own fields on top
+
+Field clients and blocks of a package or the host load on top of the client as
+`Panel.ClientPlugins`, with no rebuild of the admin. The default client shares `react`,
+`react-dom`, `react-dom/client`, `react/jsx-runtime`, `@inertiajs/react` and
+`@tbtop/inertia-admin` through an import map, so a plugin imports them as usual and its
+registrations land in the admin's registry. The panel loads every plugin before the client
+starts.
+
+```tsx
+// rating.tsx, the plugin's entry
+import "./rating.css"; // @import "@tbtop/inertia-admin/plugin.css"; @source ".";
+import { defineFieldClient } from "@tbtop/inertia-admin";
+defineFieldClient("rating", Rating);
+```
+
+Build it with Vite, `base: "./"`, `build.manifest: true` and those six modules in
+`build.rollupOptions.external`, then embed the output and add it:
 
 ```go
-//go:embed all:admin-client
-var adminClient embed.FS
+//go:embed all:rating/bundle
+var rating embed.FS
 
-files, _ := fs.Sub(adminClient, "admin-client")
-panel.Client = &admin.Client{Namespace: "my-admin", Files: files, Entry: "app.tsx"}
+files, _ := fs.Sub(rating, "rating/bundle")
+panel.ClientPlugins = append(panel.ClientPlugins,
+	&admin.Client{Namespace: "blog-rating", Files: files, Entry: "rating.tsx"})
 ```
+
+`plugin.css` gives the plugin the admin's tokens, variants and utilities and emits only the
+utilities its own files use (no preflight). A package appends its plugin in `ExtendPanel`, as
+the cms does. Plugins need a client that shares its modules (the default one); a
+`HostClient()` panel imports them in the host's own entry instead.
 
 After a change in `packages/client/src`, rebuild the embedded bundle in the same commit:
 `bun run build:standalone` in `packages/client` (CI and the release fail on a stale one).

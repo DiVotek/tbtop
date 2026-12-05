@@ -1,0 +1,8 @@
+/* Styles of an admin plugin (a field client or block loaded on top of the
+   prebuilt client): the admin's tokens, variants and utilities, and only the
+   utilities its own files use. No preflight and no base layer: the admin's
+   stylesheet already has them. Import it from the plugin's entry CSS and add
+   @source for the plugin's files. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "./theme.css";

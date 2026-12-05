@@ -216,7 +216,7 @@ func (p *Panel) routes(route *routing.Router) {
 	if c := p.client(); !c.host {
 		// The panel's bundle has its own root view and version: its Inertia
 		// replaces the host's on the panel's routes.
-		route = route.Without(inertia.Middleware{}).Middleware(clientRoot{panel: p, client: c})
+		route = route.Without(inertia.Middleware{}).Middleware(newClientRoot(p))
 	}
 	route.Middleware(p.Middleware...).Group(func(route *routing.Router) {
 		for _, page := range p.Pages {

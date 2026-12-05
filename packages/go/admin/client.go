@@ -6,36 +6,27 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"html"
-	"html/template"
 	"io/fs"
 	"strings"
 	"sync"
-
-	"go.laravel.com/inertia"
-	"go.laravel.com/view"
-	"go.laravel.com/vite"
-	"go.laravel.com/web"
 )
 
-// Client is the browser client a panel's pages load: a Vite build of an entry
-// that resolves the admin/page and admin/error Inertia components. The panel
-// serves its files under /vendor/<Namespace>/ and renders its pages through
-// its own root view, so the host needs no client build, no app.html and no
-// Vite for the panel.
+// Client is a Vite build the panel serves under /vendor/<Namespace>/: the
+// browser client its pages load, or a plugin on top of it. The panel renders
+// its pages through its own root view, so the host needs no client build, no
+// app.html and no Vite for the panel.
 //
 // Which client a panel loads, first match wins:
 //
 //   - Panel.Client the host set: its own bundle, or HostClient() for the
 //     host's Vite build (apps/go-demo).
-//   - The one a Package sets in ExtendPanel, when Panel.Client is still nil:
-//     a package with its own field clients or blocks (the cms) ships the
-//     admin client and its parts as one bundle.
+//   - The one a Package sets in ExtendPanel, when Panel.Client is still nil.
 //   - DefaultClient(), the admin's own prebuilt client.
 //
-// A host with field clients or blocks of its own builds its own entry (see
-// packages/client/standalone) and either sets the result as a Client or
-// keeps HostClient().
+// Field clients and blocks of a package or the host go on top as
+// Panel.ClientPlugins: a small build that imports react, react-dom,
+// @inertiajs/react and @tbtop/inertia-admin from the loaded client (an import
+// map), so it registers into the same registry. See packages/go/README.md.
 type Client struct {
 	// Namespace is where Files are served, /vendor/<Namespace>/; it names the
 	// package that ships them, such as "tbtop-admin" or "tbtop-cms". A
@@ -49,15 +40,13 @@ type Client struct {
 
 	host bool
 
-	once sync.Once
-	tags []clientTag
-	hash string
-	err  error
-}
-
-type clientTag struct {
-	file string
-	css  bool
+	once      sync.Once
+	script    string
+	styles    []string
+	preloads  []string
+	importMap map[string]string
+	hash      string
+	err       error
 }
 
 //go:embed all:client/bundle
@@ -80,18 +69,18 @@ var defaultClient = sync.OnceValue(func() *Client {
 
 // DefaultClient is the admin's prebuilt client, embedded in this package and
 // in step with its version: packages/client/standalone built by
-// `bun run build:standalone` in packages/client.
+// `bun run build:standalone` in packages/client. It shares react, react-dom,
+// @inertiajs/react and @tbtop/inertia-admin with Panel.ClientPlugins.
 func DefaultClient() *Client { return defaultClient() }
 
 // HostClient keeps the panel on the host's own client build: its pages render
 // through the root view and the inertia.Middleware of the host's web group,
 // and the host's Vite entry resolves admin/page and admin/error (as
-// apps/go-demo does). Use it when the host builds the admin client itself.
+// apps/go-demo does). It takes no ClientPlugins: the host's entry imports them.
 func HostClient() *Client { return &Client{host: true} }
 
-// Version is the bundle's Inertia asset version, a hash of its manifest: a
-// visit that sends another one reloads the page in full. Empty for a
-// HostClient, whose version is the host's.
+// Version is the build's hash, from its manifest. Empty for a HostClient,
+// whose version is the host's.
 func (c *Client) Version() string {
 	if c == nil || c.host || c.load() != nil {
 		return ""
@@ -112,8 +101,11 @@ func (p *Panel) client() *Client {
 	return DefaultClient()
 }
 
-// check fails at start on a bundle the panel could not load.
+// check fails at start on a build the panel could not load.
 func (c *Client) check() error {
+	if c == nil {
+		return errors.New("admin: a client is nil")
+	}
 	if c.host {
 		return nil
 	}
@@ -134,138 +126,70 @@ type manifestEntry struct {
 	File    string   `json:"file"`
 	CSS     []string `json:"css"`
 	Imports []string `json:"imports"`
-	IsEntry bool     `json:"isEntry"`
 }
 
-// load reads the manifest once: the entry's stylesheets and script, and the
-// version Inertia compares on each visit.
+// load reads the build once: the entry's script, the stylesheets and chunks
+// it imports, the import map a client shares with plugins, and the hash.
 func (c *Client) load() error {
-	c.once.Do(func() {
-		if c.Files == nil {
-			c.err = fmt.Errorf("admin: Client %q has no Files", c.Namespace)
-
-			return
-		}
-		raw, err := fs.ReadFile(c.Files, ".vite/manifest.json")
-		if err != nil {
-			c.err = fmt.Errorf("admin: Client %q has no Vite manifest (.vite/manifest.json): build it with manifest: true: %w", c.Namespace, err)
-
-			return
-		}
-		var manifest map[string]manifestEntry
-		if err := json.Unmarshal(raw, &manifest); err != nil {
-			c.err = fmt.Errorf("admin: Client %q: read its Vite manifest: %w", c.Namespace, err)
-
-			return
-		}
-		entry, ok := manifest[c.Entry]
-		if !ok || entry.File == "" {
-			c.err = fmt.Errorf("admin: Client %q: its Vite manifest has no entry %q", c.Namespace, c.Entry)
-
-			return
-		}
-		seen := map[string]bool{}
-		c.collectCSS(manifest, c.Entry, seen)
-		c.tags = append(c.tags, clientTag{file: entry.File})
-		h := fnv.New64a()
-		h.Write(raw)
-		c.hash = fmt.Sprintf("%x", h.Sum64())
-	})
+	c.once.Do(func() { c.err = c.read() })
 
 	return c.err
 }
 
-// collectCSS adds the stylesheets of key and of the chunks it imports, once each.
-func (c *Client) collectCSS(manifest map[string]manifestEntry, key string, seen map[string]bool) {
+func (c *Client) read() error {
+	if c.Files == nil {
+		return fmt.Errorf("admin: Client %q has no Files", c.Namespace)
+	}
+	raw, err := fs.ReadFile(c.Files, ".vite/manifest.json")
+	if err != nil {
+		return fmt.Errorf("admin: Client %q has no Vite manifest (.vite/manifest.json): build it with manifest: true: %w", c.Namespace, err)
+	}
+	var manifest map[string]manifestEntry
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return fmt.Errorf("admin: Client %q: read its Vite manifest: %w", c.Namespace, err)
+	}
+	entry, ok := manifest[c.Entry]
+	if !ok || entry.File == "" {
+		return fmt.Errorf("admin: Client %q: its Vite manifest has no entry %q", c.Namespace, c.Entry)
+	}
+	c.script = entry.File
+	c.walk(manifest, c.Entry, map[string]bool{})
+	h := fnv.New64a()
+	h.Write(raw)
+	if shared, err := fs.ReadFile(c.Files, "importmap.json"); err == nil {
+		var m struct {
+			Imports map[string]string `json:"imports"`
+		}
+		if err := json.Unmarshal(shared, &m); err != nil {
+			return fmt.Errorf("admin: Client %q: read its importmap.json: %w", c.Namespace, err)
+		}
+		c.importMap = m.Imports
+		h.Write(shared)
+	}
+	c.hash = fmt.Sprintf("%x", h.Sum64())
+
+	return nil
+}
+
+// walk collects the stylesheets of key and of the chunks it imports, and those
+// chunks to preload, once each.
+func (c *Client) walk(manifest map[string]manifestEntry, key string, seen map[string]bool) {
 	if seen[key] {
 		return
 	}
 	seen[key] = true
 	chunk := manifest[key]
 	for _, imported := range chunk.Imports {
-		c.collectCSS(manifest, imported, seen)
+		if file := manifest[imported].File; file != "" && !seen["js:"+file] {
+			seen["js:"+file] = true
+			c.preloads = append(c.preloads, file)
+		}
+		c.walk(manifest, imported, seen)
 	}
 	for _, file := range chunk.CSS {
 		if !seen["css:"+file] {
 			seen["css:"+file] = true
-			c.tags = append(c.tags, clientTag{file: file, css: true})
+			c.styles = append(c.styles, file)
 		}
 	}
-}
-
-// html is the tags that load the bundle, for the root view's head.
-func (c *Client) html(r *web.Request) template.HTML {
-	nonce := ""
-	if n := vite.CSPNonce(r.Context()); n != "" {
-		nonce = ` nonce="` + html.EscapeString(n) + `"`
-	}
-	var b strings.Builder
-	for _, tag := range c.tags {
-		src := html.EscapeString(view.VendorAsset(r, c.Namespace, tag.file))
-		if tag.css {
-			b.WriteString(`<link rel="stylesheet" href="` + src + `"` + nonce + ">\n")
-		} else {
-			b.WriteString(`<script type="module" src="` + src + `"` + nonce + "></script>\n")
-		}
-	}
-
-	return template.HTML(b.String())
-}
-
-// clientRoot serves a panel's routes with its bundle: Inertia with the
-// package's root view, the bundle's version and no SSR, in place of the
-// host's inertia.Middleware, which the panel's routes skip. Its own type,
-// so routing.Without(inertia.Middleware{}) leaves it in place.
-type clientRoot struct {
-	panel  *Panel
-	client *Client
-}
-
-func (m clientRoot) Handle(r *web.Request, next web.Next) *web.Response {
-	ui := inertia.Middleware{
-		RootView: clientViewNamespace + "::app",
-		Version:  func(*web.Request) string { return m.client.hash },
-	}
-
-	return ui.Handle(r, func(r *web.Request) *web.Response {
-		inertia.WithoutSSR(r)
-		inertia.ViewData(r, "assets", m.client.html(r))
-		inertia.ViewData(r, "lang", m.panel.currentLocale(r, m.panel.user(r)))
-		inertia.ViewData(r, "nonce", vite.CSPNonce(r.Context()))
-
-		return next(r)
-	})
-}
-
-// registerClients serves every panel bundle's files and the root view they
-// render through; HostClient panels need neither.
-func registerClients(panels []*Panel, assets func(string, fs.FS), views func(string, fs.FS)) error {
-	byNamespace := map[string]*Client{}
-	for _, p := range panels {
-		c := p.client()
-		if err := c.check(); err != nil {
-			return fmt.Errorf("panel %q: %w", p.id(), err)
-		}
-		if c.host {
-			continue
-		}
-		if other, taken := byNamespace[c.Namespace]; taken {
-			if other != c {
-				return errors.New("admin: two clients share the namespace " + c.Namespace + "; give each its own Client.Namespace")
-			}
-
-			continue
-		}
-		byNamespace[c.Namespace] = c
-		assets(c.Namespace, c.Files)
-	}
-	if len(byNamespace) > 0 {
-		root, err := fs.Sub(clientViews, "client/views")
-		if err != nil {
-			return err
-		}
-		views(clientViewNamespace, root)
-	}
-
-	return nil
 }

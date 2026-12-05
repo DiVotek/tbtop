@@ -132,16 +132,61 @@ func TestAPackageBundleReplacesTheDefaultAndTheHostsWins(t *testing.T) {
 
 func TestABundleThePanelCannotLoadStopsTheStart(t *testing.T) {
 	for name, c := range map[string]*admin.Client{
-		"no namespace": {Files: fstest.MapFS{}, Entry: "app.tsx"},
+		"no namespace":  {Files: fstest.MapFS{}, Entry: "app.tsx"},
 		"dot namespace": {Namespace: "..", Files: ownBundle("x").Files, Entry: "main.tsx"},
-		"no files":     {Namespace: "x", Entry: "app.tsx"},
-		"no manifest":  {Namespace: "x", Files: fstest.MapFS{}, Entry: "app.tsx"},
-		"no entry":     {Namespace: "x", Files: ownBundle("x").Files, Entry: "app.tsx"},
+		"no files":      {Namespace: "x", Entry: "app.tsx"},
+		"no manifest":   {Namespace: "x", Files: fstest.MapFS{}, Entry: "app.tsx"},
+		"no entry":      {Namespace: "x", Files: ownBundle("x").Files, Entry: "app.tsx"},
 	} {
 		panel := postsPanel()
 		panel.Client = c
 		if err := startErr(panel); err == nil {
 			t.Errorf("%s: the panel started", name)
 		}
+	}
+}
+
+func TestPluginsLoadOnTopOfTheDefaultClient(t *testing.T) {
+	panel := postsPanel()
+	panel.ClientPlugins = []*admin.Client{ownBundle("blog-rating")}
+	client := install(t, panel)
+	app := bundleEntry(t, admin.DefaultClient())
+
+	page := client.Get("/admin/posts").AssertOK().
+		AssertSee(`<script type="importmap">{"imports":{`).
+		AssertSee(`"@tbtop/inertia-admin":"http://example.com/vendor/tbtop-admin/assets/shared-tbtop-inertia-admin-`).
+		AssertSee(`"react":"http://example.com/vendor/tbtop-admin/assets/shared-react-`).
+		AssertSee(`<link rel="stylesheet" href="http://example.com/vendor/blog-rating/assets/main-1.css?id=`).
+		AssertSeeInOrder(`type="importmap"`, `/vendor/blog-rating/assets/main-1.js`, `/vendor/tbtop-admin/`+app)
+	if strings.Count(page.Body, `<script type="module"`) != 2 {
+		t.Fatalf("want the plugin and the client scripts:\n%s", page.Body)
+	}
+	client.Get("/vendor/blog-rating/assets/main-1.js").AssertOK()
+
+	// A plugin changes the panel's version: a page loaded before it reloads.
+	plain := install(t, postsPanel())
+	stale := plain.WithHeader("X-Inertia", "true").Get("/admin/posts").Header.Get("X-Inertia-Version")
+	client.WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", stale).Get("/admin/posts").AssertConflict()
+}
+
+func TestPluginsNeedAClientThatSharesItsModules(t *testing.T) {
+	host := postsPanel()
+	host.Client = admin.HostClient()
+	host.ClientPlugins = []*admin.Client{ownBundle("blog-rating")}
+	if err := startErr(host); err == nil || !strings.Contains(err.Error(), "HostClient") {
+		t.Errorf("a HostClient panel took plugins: %v", err)
+	}
+
+	own := postsPanel()
+	own.Client = ownBundle("site-admin")
+	own.ClientPlugins = []*admin.Client{ownBundle("blog-rating")}
+	if err := startErr(own); err == nil || !strings.Contains(err.Error(), "importmap.json") {
+		t.Errorf("a client without shared modules took plugins: %v", err)
+	}
+
+	broken := postsPanel()
+	broken.ClientPlugins = []*admin.Client{{Namespace: "x", Files: fstest.MapFS{}, Entry: "main.tsx"}}
+	if err := startErr(broken); err == nil {
+		t.Error("a plugin without a manifest started")
 	}
 }

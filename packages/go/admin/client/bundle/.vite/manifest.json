@@ -1,81 +1,223 @@
 {
   "../src/fields/crop/cropDialog.tsx": {
-    "file": "assets/cropDialog-Bhse5-v3.js",
+    "file": "assets/cropDialog-C0KN9xoA.js",
     "name": "cropDialog",
     "src": "../src/fields/crop/cropDialog.tsx",
     "isDynamicEntry": true,
     "imports": [
-      "app.tsx"
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_react-B0Yq0Mhs.js",
+      "_AdminErrorPage-DDkkvcAf.js",
+      "_jsx-runtime-DsDUoChv.js"
     ]
   },
   "../src/fields/dateCalendar.tsx": {
-    "file": "assets/dateCalendar-CGWUEmPK.js",
+    "file": "assets/dateCalendar-BICPm1eF.js",
     "name": "dateCalendar",
     "src": "../src/fields/dateCalendar.tsx",
     "isDynamicEntry": true,
     "imports": [
-      "app.tsx",
-      "_calendar-CduFo4Uv.js"
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_react-B0Yq0Mhs.js",
+      "_AdminErrorPage-DDkkvcAf.js",
+      "_calendar-DiW11ZoI.js",
+      "_jsx-runtime-DsDUoChv.js"
     ]
   },
   "../src/fields/daterangeCalendar.tsx": {
-    "file": "assets/daterangeCalendar-CGUcdaO7.js",
+    "file": "assets/daterangeCalendar-DfUEyJPf.js",
     "name": "daterangeCalendar",
     "src": "../src/fields/daterangeCalendar.tsx",
     "isDynamicEntry": true,
     "imports": [
-      "app.tsx",
-      "_calendar-CduFo4Uv.js"
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_react-B0Yq0Mhs.js",
+      "_AdminErrorPage-DDkkvcAf.js",
+      "_calendar-DiW11ZoI.js",
+      "_jsx-runtime-DsDUoChv.js"
     ]
   },
   "../src/fields/richtext/richtextField.tsx": {
-    "file": "assets/richtextField-DwYZAzX3.js",
+    "file": "assets/richtextField-BMkr2eYh.js",
     "name": "richtextField",
     "src": "../src/fields/richtext/richtextField.tsx",
     "isDynamicEntry": true,
     "imports": [
-      "app.tsx",
-      "_richtextConfig-CwCT81wv.js"
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_AdminErrorPage-DDkkvcAf.js",
+      "_richtextConfig-DE5MeAgg.js",
+      "_react-B0Yq0Mhs.js",
+      "_jsx-runtime-DsDUoChv.js",
+      "_react-dom-CaSll6IN.js"
     ]
   },
   "../src/fields/richtext/richtextView.tsx": {
-    "file": "assets/richtextView-BMwlaL3z.js",
+    "file": "assets/richtextView-DrEP6B1y.js",
     "name": "richtextView",
     "src": "../src/fields/richtext/richtextView.tsx",
     "isDynamicEntry": true,
     "imports": [
-      "_richtextConfig-CwCT81wv.js",
-      "app.tsx"
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_richtextConfig-DE5MeAgg.js",
+      "_jsx-runtime-DsDUoChv.js"
     ]
   },
-  "_calendar-CduFo4Uv.js": {
-    "file": "assets/calendar-CduFo4Uv.js",
-    "name": "calendar",
-    "imports": [
-      "app.tsx"
-    ]
-  },
-  "_richtextConfig-CwCT81wv.js": {
-    "file": "assets/richtextConfig-CwCT81wv.js",
-    "name": "richtextConfig",
-    "imports": [
-      "app.tsx"
-    ]
-  },
-  "app.tsx": {
-    "file": "assets/app-BjRpjB25.js",
-    "name": "app",
-    "src": "app.tsx",
+  "../tbtop-shared:@inertiajs/react": {
+    "file": "assets/shared-inertiajs-react-DjSXtlGr.js",
+    "name": "shared-inertiajs-react",
+    "src": "../tbtop-shared:@inertiajs/react",
     "isEntry": true,
+    "imports": [
+      "_dist-C_j0ygh8.js"
+    ]
+  },
+  "../tbtop-shared:@tbtop/inertia-admin": {
+    "file": "assets/shared-tbtop-inertia-admin-Bya0gWxq.js",
+    "name": "shared-tbtop-inertia-admin",
+    "src": "../tbtop-shared:@tbtop/inertia-admin",
+    "isEntry": true,
+    "imports": [
+      "_AdminErrorPage-DDkkvcAf.js"
+    ]
+  },
+  "../tbtop-shared:react": {
+    "file": "assets/shared-react-DhA94ETQ.js",
+    "name": "shared-react",
+    "src": "../tbtop-shared:react",
+    "isEntry": true,
+    "imports": [
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_react-B0Yq0Mhs.js"
+    ]
+  },
+  "../tbtop-shared:react-dom": {
+    "file": "assets/shared-react-dom-D08D7hd5.js",
+    "name": "shared-react-dom",
+    "src": "../tbtop-shared:react-dom",
+    "isEntry": true,
+    "imports": [
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_react-dom-CaSll6IN.js"
+    ]
+  },
+  "../tbtop-shared:react-dom/client": {
+    "file": "assets/shared-react-dom-client-DfivSa2W.js",
+    "name": "shared-react-dom-client",
+    "src": "../tbtop-shared:react-dom/client",
+    "isEntry": true,
+    "imports": [
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_client-CXrwpbbX.js"
+    ]
+  },
+  "../tbtop-shared:react/jsx-runtime": {
+    "file": "assets/shared-react-jsx-runtime-CxCGCRfQ.js",
+    "name": "shared-react-jsx-runtime",
+    "src": "../tbtop-shared:react/jsx-runtime",
+    "isEntry": true,
+    "imports": [
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_jsx-runtime-DsDUoChv.js"
+    ]
+  },
+  "_AdminErrorPage-DDkkvcAf.js": {
+    "file": "assets/AdminErrorPage-DDkkvcAf.js",
+    "name": "AdminErrorPage",
+    "imports": [
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_dist-C_j0ygh8.js",
+      "_react-B0Yq0Mhs.js",
+      "_react-dom-CaSll6IN.js",
+      "_jsx-runtime-DsDUoChv.js"
+    ],
     "dynamicImports": [
       "../src/fields/richtext/richtextView.tsx",
       "../src/fields/dateCalendar.tsx",
       "../src/fields/daterangeCalendar.tsx",
       "../src/fields/richtext/richtextField.tsx",
       "../src/fields/crop/cropDialog.tsx"
+    ]
+  },
+  "_calendar-DiW11ZoI.js": {
+    "file": "assets/calendar-DiW11ZoI.js",
+    "name": "calendar",
+    "imports": [
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_AdminErrorPage-DDkkvcAf.js",
+      "_react-B0Yq0Mhs.js",
+      "_jsx-runtime-DsDUoChv.js"
+    ]
+  },
+  "_client-CXrwpbbX.js": {
+    "file": "assets/client-CXrwpbbX.js",
+    "name": "client",
+    "imports": [
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_react-B0Yq0Mhs.js",
+      "_react-dom-CaSll6IN.js"
+    ]
+  },
+  "_dist-C_j0ygh8.js": {
+    "file": "assets/dist-C_j0ygh8.js",
+    "name": "dist",
+    "imports": [
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_react-B0Yq0Mhs.js",
+      "_react-dom-CaSll6IN.js",
+      "_client-CXrwpbbX.js"
+    ]
+  },
+  "_jsx-runtime-DsDUoChv.js": {
+    "file": "assets/jsx-runtime-DsDUoChv.js",
+    "name": "jsx-runtime",
+    "imports": [
+      "_rolldown-runtime-BLXQ4ufn.js"
+    ]
+  },
+  "_react-B0Yq0Mhs.js": {
+    "file": "assets/react-B0Yq0Mhs.js",
+    "name": "react",
+    "imports": [
+      "_rolldown-runtime-BLXQ4ufn.js"
+    ]
+  },
+  "_react-dom-CaSll6IN.js": {
+    "file": "assets/react-dom-CaSll6IN.js",
+    "name": "react-dom",
+    "imports": [
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_react-B0Yq0Mhs.js"
+    ]
+  },
+  "_richtextConfig-DE5MeAgg.js": {
+    "file": "assets/richtextConfig-DE5MeAgg.js",
+    "name": "richtextConfig",
+    "imports": [
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_AdminErrorPage-DDkkvcAf.js",
+      "_react-B0Yq0Mhs.js",
+      "_react-dom-CaSll6IN.js",
+      "_jsx-runtime-DsDUoChv.js"
+    ]
+  },
+  "_rolldown-runtime-BLXQ4ufn.js": {
+    "file": "assets/rolldown-runtime-BLXQ4ufn.js",
+    "name": "rolldown-runtime"
+  },
+  "app.tsx": {
+    "file": "assets/app-BhbR7pli.js",
+    "name": "app",
+    "src": "app.tsx",
+    "isEntry": true,
+    "imports": [
+      "_rolldown-runtime-BLXQ4ufn.js",
+      "_dist-C_j0ygh8.js",
+      "_client-CXrwpbbX.js",
+      "_AdminErrorPage-DDkkvcAf.js",
+      "_jsx-runtime-DsDUoChv.js"
     ],
     "css": [
-      "assets/app-EEBE0v9m.css"
+      "assets/app-DGx0dvAK.css"
     ]
   }
 }
