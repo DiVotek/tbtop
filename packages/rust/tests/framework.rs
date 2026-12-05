@@ -180,19 +180,20 @@ async fn app() -> laravel::Application {
     let users = Arc::new(Users::default());
     let seeded = Arc::clone(&users);
 
-    let admin =
-        TabletopAdmin::in_memory(PanelConfig::new("admin", "/admin").require_auth("/admin/login"))
-            .page(Dashboard)
-            .page(LoginPage::new().redirect_to("/admin/dash"))
-            .page(CustomSignIn)
-            .page(
-                ProfilePage::new(|_| async { Ok(Effects::new()) })
-                    .on_update_password(change_password),
-            )
-            .routes(|route| {
-                route.post("/whoami", whoami);
-            })
-            .gate(AdminsOnly);
+    let admin = TabletopAdmin::in_memory(
+        // The requests below send `X-Inertia-Version: 1`.
+        PanelConfig::new("admin", "/admin")
+            .require_auth("/admin/login")
+            .inertia_version("1"),
+    )
+    .page(Dashboard)
+    .page(LoginPage::new().redirect_to("/admin/dash"))
+    .page(CustomSignIn)
+    .page(ProfilePage::new(|_| async { Ok(Effects::new()) }).on_update_password(change_password))
+    .routes(|route| {
+        route.post("/whoami", whoami);
+    })
+    .gate(AdminsOnly);
 
     let app = laravel::Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))

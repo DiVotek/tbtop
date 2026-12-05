@@ -56,8 +56,9 @@ impl inertia::Middleware for PanelInertia {
         )))
     }
 
+    /// `None` falls back to the Vite manifest hash, as the host's own middleware does.
     fn version(&self) -> Option<String> {
-        Some(self.config.inertia_version.clone())
+        self.config.inertia_version.clone()
     }
 }
 

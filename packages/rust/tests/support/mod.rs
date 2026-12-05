@@ -89,6 +89,7 @@ pub trait InertiaVisit {
 impl InertiaVisit for TestRequest {
     fn inertia(self) -> Self {
         self.header("x-inertia", "true")
-            .header("x-inertia-version", "1")
+            // The panel's version is the Vite manifest hash, empty here: no build.
+            .header("x-inertia-version", "")
     }
 }

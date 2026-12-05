@@ -257,7 +257,11 @@ pub struct PanelConfig {
     pub login_url: Option<String>,
     pub require_auth: bool,
     pub inertia_component: String,
-    pub inertia_version: String,
+    /// The asset version Inertia compares with the client's `X-Inertia-Version`. `None`
+    /// (the default) is the hash of the host's Vite manifest, the same version the host's own
+    /// Inertia middleware computes, so the two agree when that middleware also wraps the
+    /// panel's routes in the `web` group. Set it with [`PanelConfig::inertia_version`].
+    pub inertia_version: Option<String>,
     pub head_html: Option<String>,
     pub extra_nav: Vec<NavItem>,
     pub user_menu_items: Vec<UserMenuItem>,
@@ -309,7 +313,7 @@ impl Default for PanelConfig {
             login_url: None,
             require_auth: false,
             inertia_component: "admin/page".into(),
-            inertia_version: "1".into(),
+            inertia_version: None,
             head_html: None,
             extra_nav: Vec::new(),
             user_menu_items: Vec::new(),
@@ -354,6 +358,14 @@ impl PanelConfig {
 
     pub fn favicon(mut self, url: impl Into<String>) -> Self {
         self.brand.favicon = Some(url.into());
+        self
+    }
+
+    /// Pins the panel's Inertia asset version instead of the host's Vite manifest hash. A
+    /// host Inertia middleware in the `web` group answers 409 on every visit unless its
+    /// `version()` returns the same value.
+    pub fn inertia_version(mut self, version: impl Into<String>) -> Self {
+        self.inertia_version = Some(version.into());
         self
     }
 
