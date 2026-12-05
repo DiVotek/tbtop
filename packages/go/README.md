@@ -78,6 +78,10 @@ Which client a panel loads, first match wins:
 2. The client a panel `Package` sets in `ExtendPanel` while `Panel.Client` is nil.
 3. `admin.DefaultClient()`.
 
+The panel's Inertia version comes from each client's manifest, so change a client by
+shipping a new bundle (or a client of your own), not by overriding its files under
+`public/vendor/<namespace>/`: an open tab would keep the old JS until a full reload.
+
 ### Plugins: your own fields on top
 
 Field clients and blocks of a package or the host load on top of the client as
