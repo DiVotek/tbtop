@@ -6,7 +6,7 @@
 //
 //	import { adminPluginCss } from "<tbtop>/packages/client/standalone/plugin.mjs";
 //	plugins: [react(), tailwindcss(), adminPluginCss()]
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import postcss from "postcss";
 
@@ -14,6 +14,11 @@ const defaultBundle = fileURLToPath(new URL("../../go/admin/client/bundle", impo
 
 /** The admin client's stylesheets, from its build's manifest. */
 function adminStylesheets(bundle) {
+	if (!existsSync(`${bundle}/.vite/manifest.json`)) {
+		throw new Error(
+			`adminPluginCss: no admin client build at ${bundle}: pass adminBundle, the packages/go/admin/client/bundle of the tbtop commit you build against`,
+		);
+	}
 	const manifest = JSON.parse(readFileSync(`${bundle}/.vite/manifest.json`, "utf8"));
 	const files = Object.values(manifest).flatMap((chunk) => chunk.css ?? []);
 	if (files.length === 0) {
