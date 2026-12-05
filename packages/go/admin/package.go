@@ -10,6 +10,7 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+	"go.laravel.com/inertia"
 	"go.laravel.com/routing"
 )
 
@@ -79,6 +80,9 @@ func (a *Admin) Register(app *laravel.Registrar) error {
 		return err
 	}
 	a.zone = app.Env().Value("APP_TIMEZONE", time.UTC, time.LoadLocation)
+	if err := registerClients(a.panels, app.Assets, app.Views); err != nil {
+		return err
+	}
 	app.Services(a)
 	app.Web(func(route *routing.Router, _ *config.Config) {
 		for _, p := range a.panels {
@@ -209,6 +213,11 @@ func (page *Page) routeName() string {
 // routes registers the panel: a named GET route per page and one catch-all for
 // the endpoints, logout and the locale switch, all behind Panel.Middleware.
 func (p *Panel) routes(route *routing.Router) {
+	if c := p.client(); !c.host {
+		// The panel's bundle has its own root view and version: its Inertia
+		// replaces the host's on the panel's routes.
+		route = route.Without(inertia.Middleware{}).Middleware(newClientRoot(p))
+	}
 	route.Middleware(p.Middleware...).Group(func(route *routing.Router) {
 		for _, page := range p.Pages {
 			route.Get(p.pageURL(page.Path), p.dispatch).Name(p.id() + "." + page.routeName())

@@ -61,6 +61,63 @@ The host app owns auth: a real panel also sets `User`, `LoginPath` and `Logout`.
 [`apps/go-demo/panel`](../../apps/go-demo/panel) for that, and for forms, actions, media and
 the MCP server.
 
+## The client
+
+The panel serves its own prebuilt React client: the build of
+[`packages/client/standalone`](../client/standalone), embedded in this module with `go:embed`
+(about 3.5 MB, 0.8 MB gzipped) and served under `/vendor/tbtop-admin/`. Its pages render
+through the package's own root view, so a host needs no Vite, no `app.html` and no `app.tsx`
+for the panel; the host's `inertia.Middleware` is skipped on the panel's routes (its shared
+props and options do not reach the panel, which shares its own), and its
+public site keeps its own build.
+
+Which client a panel loads, first match wins:
+
+1. `Panel.Client` the host set: its own bundle, or `admin.HostClient()` for the host's Vite
+   build and root view (how [`apps/go-demo`](../../apps/go-demo) develops the client).
+2. The client a panel `Package` sets in `ExtendPanel` while `Panel.Client` is nil.
+3. `admin.DefaultClient()`.
+
+The panel's Inertia version comes from each client's manifest, so change a client by
+shipping a new bundle (or a client of your own), not by overriding its files under
+`public/vendor/<namespace>/`: an open tab would keep the old JS until a full reload.
+
+### Plugins: your own fields on top
+
+Field clients and blocks of a package or the host load on top of the client as
+`Panel.ClientPlugins`, with no rebuild of the admin. The default client shares `react`,
+`react-dom`, `react-dom/client`, `react/jsx-runtime`, `@inertiajs/react` and
+`@tbtop/inertia-admin` through an import map, so a plugin imports them as usual and its
+registrations land in the admin's registry. The panel loads every plugin before the client
+starts.
+
+```tsx
+// rating.tsx, the plugin's entry
+import "./rating.css"; // @import "@tbtop/inertia-admin/plugin.css"; @source ".";
+import { defineFieldClient } from "@tbtop/inertia-admin";
+defineFieldClient("rating", Rating);
+```
+
+Build it with Vite, `base: "./"`, `build.manifest: true` and those six modules in
+`build.rollupOptions.external`, then embed the output and add it:
+
+```go
+//go:embed all:rating/bundle
+var rating embed.FS
+
+files, _ := fs.Sub(rating, "rating/bundle")
+panel.ClientPlugins = append(panel.ClientPlugins,
+	&admin.Client{Namespace: "blog-rating", Files: files, Entry: "rating.tsx"})
+```
+
+`plugin.css` gives the plugin the admin's tokens, variants and utilities and emits only the
+utilities its own files use (no preflight). A package appends its plugin in `ExtendPanel`, as
+the cms does. Plugins need a client that shares its modules (the default one); a
+`HostClient()` panel imports them in the host's own entry instead.
+
+After a change in `packages/client/src`, rebuild the embedded bundle in the same commit:
+`bun run build:standalone` in `packages/client` (CI and the release fail on a stale one).
+
 ## Testing
 
 ```bash

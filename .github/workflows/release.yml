@@ -165,6 +165,18 @@ jobs:
           fi
           echo "$TAG is free"
 
+      # The Go admin embeds packages/client/standalone's build: the tag
+      # must hold the build of this version, or the Go module ships an old client.
+      - name: Go admin bundle is current
+        run: |
+          [ -f ../go/go.mod ] || exit 0  # no Go module on this branch
+          bun run build:standalone
+          if [ -n "$(git status --porcelain -- ../go/admin/client/bundle)" ]; then
+            git status --short -- ../go/admin/client/bundle
+            echo "::error::packages/go/admin/client/bundle is stale: run bun run build:standalone in packages/client and commit it."
+            exit 1
+          fi
+
       - name: Fetch release notes
         uses: actions/download-artifact@v4
         with:

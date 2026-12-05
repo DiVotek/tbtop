@@ -10,6 +10,8 @@ const src = `${import.meta.dir}/../src`;
 const out = `${import.meta.dir}/../dist`;
 const files = [
 	"core.css",
+	"theme.css",
+	"plugin.css",
 	"styles.css",
 	...new Glob("styles/*.css").scanSync(src),
 	...new Glob("ui/presets/*.css").scanSync(src),
