@@ -3,6 +3,7 @@
  * folder CRUD — plus pure utilities shared across media components.
  */
 import type { useClient } from "../data/client";
+import { isTabletopError } from "../data/envelope";
 import type { MediaFolder, MediaItem, MediaListResponse } from "./types";
 
 // ─── API helpers (non-hook) ────────────────────────────────────────────────────
@@ -156,6 +157,10 @@ export async function deleteFolder(
 // ─── Utilities ────────────────────────────────────────────────────────────────
 
 export function extractMessage(err: unknown): string {
+	// The data client throws a plain TabletopError object for a non-2xx response.
+	if (isTabletopError(err) && err.message) {
+		return err.message;
+	}
 	if (err instanceof Error) {
 		return err.message;
 	}
