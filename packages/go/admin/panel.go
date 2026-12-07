@@ -38,6 +38,9 @@ type Page struct {
 	HideFromMCP   bool
 	View          func(s *S, ctx *PageCtx) (Node, error)
 	HeaderActions func(s *S, ctx *PageCtx) []Node
+
+	// edits run after View on every request, in the order EditView added them.
+	edits []ViewEdit
 }
 
 // PageCtx is what a page's closures read: the request context, the route params
@@ -278,7 +281,9 @@ type Panel struct {
 	Gates []PanelGate
 
 	extended  bool
+	extending bool
 	extendErr error
+	mods      []pageMod
 }
 
 var pathParam = regexp.MustCompile(`^\{([A-Za-z_][A-Za-z0-9_]*)\}$`)

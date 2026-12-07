@@ -76,6 +76,15 @@
 // The set of client effects is closed: use a custom client
 // handler or a server redirect instead of a new effect.
 //
+// A host changes a package's page without the package offering a slot for
+// it: [Panel.Modify] finds the page by name at start (an unknown name stops
+// the start), and [Page.EditView] edits its tree on every request, finding
+// nodes by key ([Meta.Key] on sections and containers, the names of forms,
+// tables, fields and actions) to insert, replace, remove or wrap around them,
+// add table columns, filters and actions, change a table's query, and fill
+// and save the host's own fields beside a form ([FormEdit]). A key the page
+// lacks fails the request with the page's keys; admintest.CheckPages catches it.
+//
 // # Testing
 //
 // Package admintest drives a panel the way the React client does: it visits

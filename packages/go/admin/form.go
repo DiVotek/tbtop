@@ -19,6 +19,9 @@ type FormBuilder struct {
 	// inputType is the typed input (FormFor, OnSubmit[F]), nil for a map.
 	inputType    reflect.Type
 	inputChecked bool
+	// added are fields a page edit put in the form (View.Field…After): they
+	// are not part of a typed form's input type.
+	added []string
 }
 
 // Form is a form, registered by name.

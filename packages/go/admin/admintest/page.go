@@ -1,6 +1,8 @@
 package admintest
 
 import (
+	"html"
+	"regexp"
 	"strings"
 
 	"github.com/DiVotek/tbtop/packages/go/admin"
@@ -44,7 +46,7 @@ func (p *Page) AssertForbidden() *Page { p.visit.t.Helper(); return p.AssertStat
 func (p *Page) AssertStatus(status int) *Page {
 	p.visit.t.Helper()
 	if got := p.visit.response.Status; got != status {
-		p.visit.t.Fatalf("admintest: page [%s] responded %d, expected %d", p.visit.path, got, status)
+		p.visit.t.Fatalf("admintest: page [%s] responded %d, expected %d%s", p.visit.path, got, status, failure(p.visit.response))
 	}
 
 	return p
@@ -227,4 +229,22 @@ func firstCall(calls []Call) Call {
 	}
 
 	return calls[0]
+}
+
+var errorTitle = regexp.MustCompile(`<title>([^<]*)</title>`)
+
+// failure is a server error's message (a page edit naming a missing key), as
+// the debug error page or the JSON error carries it.
+func failure(res *Response) string {
+	if res.Status < 500 {
+		return ""
+	}
+	if message, ok := res.bag()["message"].(string); ok && message != "" {
+		return ": " + message
+	}
+	if m := errorTitle.FindStringSubmatch(res.Body); m != nil {
+		return ": " + html.UnescapeString(m[1])
+	}
+
+	return ""
 }

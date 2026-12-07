@@ -73,6 +73,16 @@ func (p *Panel) dropPackagePluginsOnHostClient(hostPlugins int) {
 }
 
 func (p *Panel) runPackages() error {
+	if err := p.runExtendPanels(); err != nil {
+		return err
+	}
+
+	return p.applyMods()
+}
+
+func (p *Panel) runExtendPanels() error {
+	p.extending = true
+	defer func() { p.extending = false }()
 	for i, pkg := range p.Packages {
 		if isNilPackage(pkg) {
 			return fmt.Errorf("admin: Packages[%d] is nil", i)

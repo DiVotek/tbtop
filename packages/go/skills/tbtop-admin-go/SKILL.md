@@ -47,6 +47,7 @@ Done when the API you are about to call is in `go doc` output for the installed 
 - `RequiredIf` adds a server rule only for `=`, `!=`, `in`, `not in`, `empty`, `not empty`, `truthy`; `HiddenIf`/`DisabledIf` change only the screen, so validate hidden fields as if they were visible.
 - `unique`/`exists` need `Panel.HostRules` (`admin.DatabaseHostRules()` for SQL).
 - A new client behaviour is a custom client handler or a server redirect; the effect set stays closed.
+- Change a package's page with `panel.Modify("cms.dashboard", func(p *admin.Page) { p.EditView(...) })`, not a copy of the page and not a new slot in the package. Address nodes by key (`v.Section("seo")`, `v.Field("slug")`, `v.Table("posts").Columns()`), keep the host's data in its own table (`Form.Fill`, `AfterSubmit`), and give `Optional()` to a node only some records show. A section you want hosts to reach gets `.Key(...)`, and that key is API.
 - A DSL misuse panics at build time. Every panel gets one test with `admintest.New(...).CheckPages(panel, params)` so it fails in `go test`, not in a request.
 - Test through `admintest` (visit, fill, submit, run actions): it hits the real endpoints, so gates, `authorize()` and validation run.
 - This skill is installed by `skills:install`; rerun it after upgrading the module, never edit the installed copy.

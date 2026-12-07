@@ -71,12 +71,19 @@ func (f *FormBuilder) OnSubmit[F any](handler func(ctx *ActionCtx, in F) (Outcom
 	return f
 }
 
+// ownFields are the form's top-level fields less those a page edit added.
+func (f *FormBuilder) ownFields() []Field {
+	return slices.DeleteFunc(topLevelFields(f.children), func(field Field) bool {
+		return slices.Contains(f.added, field.FieldName())
+	})
+}
+
 // assertInput panics when the form's fields and its input type disagree.
 func (f *FormBuilder) assertInput() {
 	if f.inputType == nil || f.inputChecked {
 		return
 	}
-	if err := checkInput(topLevelFields(f.children), f.inputType, ""); err != nil {
+	if err := checkInput(f.ownFields(), f.inputType, ""); err != nil {
 		panic(fmt.Sprintf("admin: form %q: %v", f.name, err))
 	}
 	f.inputChecked = true
