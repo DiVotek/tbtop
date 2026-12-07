@@ -34,8 +34,10 @@ type MediaRefusal struct {
 	cause  error
 }
 
+// Error implements error.
 func (e *MediaRefusal) Error() string { return "admin: media refused: " + e.Reason }
 
+// Unwrap returns the cause of the refusal, such as a failed download.
 func (e *MediaRefusal) Unwrap() error { return e.cause }
 
 // ImportMedia downloads a file into the media library the way the library's

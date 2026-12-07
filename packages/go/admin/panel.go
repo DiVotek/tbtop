@@ -153,14 +153,17 @@ type Abilities map[string]func(user any, args ...any) bool
 // Panel is one admin panel: its prefix, pages, auth, locales and shell.
 type Panel struct {
 	// ID is unique among the host's panels and starts its route names; default "admin".
-	ID     string
+	ID string
+	// Prefix is the URL path every page sits under, such as "/admin".
 	Prefix string
 	// Middleware runs for every route of the panel: pages, endpoints, logout and
 	// the locale switch. The web group's middleware (session, CSRF, the host's
 	// auth.Session and inertia.Middleware) runs before it.
 	Middleware []web.Middleware
-	Brand      string
-	Pages      []*Page
+	// Brand is the panel's name in the header and the browser title.
+	Brand string
+	// Pages are the host's pages; Packages add theirs when admin.New installs the panel.
+	Pages []*Page
 	// Client is the browser client the panel's pages load: nil is the one a
 	// Package set, else DefaultClient, the admin's prebuilt bundle, so the host
 	// needs no client build. HostClient() keeps the host's own Vite build and
@@ -191,9 +194,16 @@ type Panel struct {
 	TrimExcept  []string
 	DisableTrim bool
 
-	Locales            []string
-	Locale             string
-	Messages           map[string]map[string]string
+	// Locales are the UI locales a user can switch between; ["en"] when empty.
+	Locales []string
+	// Locale is the default UI locale: the one used when neither the user
+	// (UserLocale) nor the session picked one; the first of Locales when empty.
+	Locale string
+	// Messages override the bundled UI strings by locale and key, and are sent
+	// to the client: Messages["uk"]["actions.save"] = "Зберегти".
+	Messages map[string]map[string]string
+	// ValidationMessages override validation messages by locale and rule
+	// ("required", "max.string").
 	ValidationMessages map[string]map[string]string
 	// Strings are the host's own texts by UI locale: a label, helper text,
 	// placeholder, title or static option label that equals a key here is
@@ -212,8 +222,10 @@ type Panel struct {
 	// so the form and its save rules never differ. An empty list keeps
 	// ContentLocales.
 	ContentLocalesFor func(r *web.Request) (locales []string, defaultLocale string, err error)
-	UserLocale        func(user any) string
-	OnLocaleChange    func(r *web.Request, user any, locale string) error
+	// UserLocale reads the UI locale a user saved; it wins over the session.
+	UserLocale func(user any) string
+	// OnLocaleChange runs when a user switches the UI locale, to save it on the user.
+	OnLocaleChange func(r *web.Request, user any, locale string) error
 	// Abilities answer the authorize() checks of builders by name, like Laravel's
 	// Gate::define: Abilities{"edit-post": func(user any, args ...any) bool {…}}.
 	// An ability the map lacks is denied.
@@ -224,26 +236,34 @@ type Panel struct {
 	// Fields are custom field kinds by name, for s.Field("rating", "score"); the
 	// client half is defineFieldClient. A Go page may call the constructor
 	// directly instead: Fields only serves pages that name kinds as strings.
-	Fields              map[string]func(name string) Field
+	Fields map[string]func(name string) Field
+	// DisableUnsavedGuard turns off the "leave with unsaved changes?" prompt of forms.
 	DisableUnsavedGuard bool
 
 	// Navigation is the shell layout; NavSidebar by default.
-	Navigation         Navigation
-	NavigationGroups   []NavGroup
-	NavigationItems    []NavLink
-	UserMenuItems      []NavLink
-	Chrome             *Chrome
-	Appearance         Appearance
+	Navigation Navigation
+	// NavigationGroups order and label the sidebar groups pages name in NavEntry.Group.
+	NavigationGroups []NavGroup
+	// NavigationItems are extra sidebar links that are not pages (docs, the site).
+	NavigationItems []NavLink
+	// UserMenuItems are extra links in the user menu.
+	UserMenuItems []NavLink
+	Chrome        *Chrome
+	Appearance    Appearance
+	// CommandPalette configures the ⌘K palette.
 	CommandPalette     Palette
 	DisableBreadcrumbs bool
 	// Environment names the app environment; EnvironmentIndicator decides the badge.
 	Environment          string
 	EnvironmentIndicator func(r *web.Request, environment string) *EnvironmentBadge
-	BrandLogo            string
-	DarkModeBrandLogo    string
-	BrandLogoHeight      string
-	Favicon              string
+	// BrandLogo and DarkModeBrandLogo are image URLs shown instead of Brand.
+	BrandLogo         string
+	DarkModeBrandLogo string
+	// BrandLogoHeight is a CSS length in px, rem or em ("2rem").
+	BrandLogoHeight string
+	Favicon         string
 
+	// Uploads limits the file and image fields' uploads.
 	Uploads Uploads
 	// Media turns on the media library API under {prefix}/api/media (MediaLibraryPage,
 	// the media picker field).

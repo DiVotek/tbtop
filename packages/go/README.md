@@ -141,3 +141,10 @@ After a change in `packages/client/src`, rebuild the embedded bundle in the same
 cd packages/go
 go test ./...
 ```
+
+## Docs
+
+The reference is the doc comments: `go doc github.com/DiVotek/tbtop/packages/go/admin` starts
+with an overview, and every exported name is documented (a test keeps it that way). Runnable
+examples live in `admin/example_test.go`. For agents, [`skills/tbtop-admin-go`](skills) is a
+skill that points them at `go doc` for the installed version.

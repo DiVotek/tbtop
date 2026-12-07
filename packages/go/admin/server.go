@@ -23,6 +23,7 @@ type HTTPError struct {
 	Body    map[string]any
 }
 
+// Error returns the message the response carries.
 func (e *HTTPError) Error() string { return e.Message }
 
 func notFound(message string) error { return &HTTPError{Status: http.StatusNotFound, Message: message} }

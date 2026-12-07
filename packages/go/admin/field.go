@@ -236,7 +236,8 @@ func (f *FieldBase[F]) Required() F {
 }
 
 // RequiredIf requires the field while the condition holds: meta.requiredIf
-// for the client plus the matching server rule.
+// for the client plus the matching server rule. Only =, !=, in, not in,
+// empty, not empty and truthy have one: any other condition panics.
 func (f *FieldBase[F]) RequiredIf(cond Cond) F {
 	f.meta.put("requiredIf", cond)
 
