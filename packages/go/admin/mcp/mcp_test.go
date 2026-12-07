@@ -181,6 +181,20 @@ func TestNoPanelToolsServesOnlyTheHostTools(t *testing.T) {
 	}
 }
 
+// With NoPanelTools and no Instructions the default names none of the
+// tools it no longer serves.
+func TestNoPanelToolsDefaultInstructionsNameNoPanelTool(t *testing.T) {
+	p := panel("posts")
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
+		admin.New(p),
+		mcp.New(p, mcp.Config{Authenticate: func(*web.Request) any { return "ada" }, NoPanelTools: true}),
+	}})
+	body := client.PostJSON("/api/admin/mcp", rpc("initialize", nil)).AssertOK().Body
+	if strings.Contains(body, "search") || strings.Contains(body, "execute") || !strings.Contains(body, "instructions") {
+		t.Errorf("initialize = %s", body)
+	}
+}
+
 func TestAToolNamedTwiceDoesNotStart(t *testing.T) {
 	noop := func(*web.Request, map[string]any) (any, error) { return nil, nil }
 	err := start(mcp.New(panel("posts"), mcp.Config{

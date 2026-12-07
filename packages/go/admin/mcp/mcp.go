@@ -71,8 +71,9 @@ type Config struct {
 	// Tools, for a package whose own tools speak its domain (a cms page, not
 	// the editor's form). The zero value keeps the panel tools.
 	NoPanelTools bool
-	// Instructions replace the server's instructions to the agent, which
-	// describe the panel tools; empty keeps them.
+	// Instructions replace the server's instructions to the agent. Empty
+	// keeps the default: the panel tools' guide, or with NoPanelTools a
+	// neutral line that names none of them.
 	Instructions string
 }
 
@@ -240,6 +241,23 @@ const mcpInstructions = `An admin panel, acting as the signed-in user with exact
 Start with ` + "`search`" + ` to list pages and what each offers; ` + "`search`" + ` with a page (and its params)
 for a record page. Read rows with ` + "`query`" + `, then run actions and forms with ` + "`execute`" + `.`
 
+// mcpHostInstructions are the default with NoPanelTools: the panel tools
+// are not served, so the guide to them would mislead.
+const mcpHostInstructions = `An admin panel, acting as the signed-in user with exactly their permissions. ` +
+	`Use the tools listed; each says what it does.`
+
+// instructions are what initialize tells the agent.
+func (s *Server) instructions() string {
+	switch {
+	case s.config.Instructions != "":
+		return s.config.Instructions
+	case s.config.NoPanelTools:
+		return mcpHostInstructions
+	}
+
+	return mcpInstructions
+}
+
 func rpcError(id any, code int, message string, status int) *web.Response {
 	return web.JSON(rpcErrorBody(id, code, message)).WithStatus(status)
 }
@@ -313,7 +331,7 @@ func (s *Server) rpcMessage(r *web.Request, raw any) map[string]any {
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "Tabletop Admin", "version": "1.0.0"},
-			"instructions":    or(s.config.Instructions, mcpInstructions),
+			"instructions":    s.instructions(),
 		})
 	case "ping":
 		return result(map[string]any{})
