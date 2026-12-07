@@ -821,9 +821,10 @@ final class Column implements JsonSerializable
      * Static options for an editable select column. Uses the same {value, label}
      * normalization the Select field emits so the wire shape matches. An enum
      * class expands to its cases (value = ->value, ->name for a pure enum;
-     * label from HasLabel, else the case name); descriptions are dropped. No
-     * validation is implied: add Rule::enum() (backed) or
-     * Rule::in(array_column(X::cases(), 'name')) (pure) via rules().
+     * label from HasLabel, else the case name); descriptions are dropped. On a
+     * selectColumn() the list implies validation: the cell accepts only these
+     * values, and an empty one unless a rule demands it; rules() with its own
+     * `in:` rule replaces the implied one.
      *
      * @param  list<array{value: mixed, label: string}>|class-string<UnitEnum>  $options
      */
@@ -864,6 +865,12 @@ final class Column implements JsonSerializable
     public function isEditable(): bool
     {
         return $this->editAs !== null;
+    }
+
+    /** Whether the column edits inline as a select (selectColumn()). */
+    public function isEditableSelect(): bool
+    {
+        return $this->editAs === 'select';
     }
 
     /** @return list<string> */

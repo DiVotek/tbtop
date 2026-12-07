@@ -90,7 +90,7 @@ it('Editable: select value saves through the existing /cells endpoint', function
     expect(EcPost::find($post->id)->status)->toBe('published');
 });
 
-it('Editable: select value outside the in: rule fails validation with 422', function (): void {
+it('Editable: select value outside its static options fails validation with 422', function (): void {
     $post = EcPost::where('title', 'First')->first();
 
     $this->postJson(

@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Tbtop\Admin\Actions\Effects;
 use Tbtop\Admin\Dsl\Column;
+use Tbtop\Admin\Dsl\StaticOptionsRule;
 use Tbtop\Admin\Dsl\TableBuilder;
 
 /**
@@ -75,6 +76,9 @@ final class EditableColumnController
     private function validateValue(Column $col, string $columnName, mixed $value): mixed
     {
         $rules = $col->editRuleEntries();
+        if ($col->isEditableSelect()) {
+            $rules = StaticOptionsRule::forOptions($col->editOptionEntries(), $rules);
+        }
         if ($rules === []) {
             return $value;
         }
