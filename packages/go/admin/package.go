@@ -54,6 +54,20 @@ func From(ctx context.Context) *Admin {
 	return laravel.ServicesOf[*Admin](ctx)
 }
 
+// Timezone is the application's zone, APP_TIMEZONE (Laravel's app.timezone),
+// that every date shown to a person is in: admin pages, mails, notifications,
+// exports; UTC when it is unset. Stored times stay UTC: convert one only to
+// show it. Like From, it panics when ctx's application has no Admin.
+//
+//	at := row.CreatedAt.In(admin.Timezone(ctx)).Format("02.01.2006 15:04")
+func Timezone(ctx context.Context) *time.Location {
+	if a := From(ctx); a != nil && a.zone != nil {
+		return a.zone
+	}
+
+	return time.UTC
+}
+
 // Panel is the installed panel with id, nil when there is none.
 func (a *Admin) Panel(id string) *Panel {
 	for _, p := range a.panels {
