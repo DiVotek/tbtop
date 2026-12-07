@@ -59,6 +59,13 @@ func TestSkillsInstallWritesAndUpdatesPackageSkills(t *testing.T) {
 	}
 	client.CommandArgs([]string{"skills:install", "--check", "--dir", dir}).AssertSuccessful()
 
+	// A script that lost its executable bit is out of date too.
+	if err := os.Chmod(filepath.Join(dir, "shop-go", "scripts", "source-path.sh"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	client.CommandArgs([]string{"skills:install", "--check", "--dir", dir}).AssertFailed()
+	client.CommandArgs([]string{"skills:install", "--dir", dir}).AssertSuccessful()
+
 	// A local edit counts as out of date and the next run replaces it.
 	if err := os.WriteFile(filepath.Join(dir, "shop-go", "SKILL.md"), []byte("edited"), 0o644); err != nil {
 		t.Fatal(err)
@@ -90,4 +97,22 @@ func TestSkillsInstallWritesAndUpdatesPackageSkills(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "tbtop-admin-go")); err != nil {
 		t.Fatalf("tbtop-admin-go went away: %v", err)
 	}
+}
+
+type otherSkilledPackage struct{ skilledPackage }
+
+// One package on two panels ships its skills once; the same skill name from
+// two different packages stops the command instead of one silently winning.
+func TestSkillsInstallRefusesOneNameFromTwoPackages(t *testing.T) {
+	shop := skilledPackage{fstest.MapFS{"shop-go/SKILL.md": {Data: []byte("v1")}}}
+	twice := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{admin.New(
+		&admin.Panel{ID: "a", Prefix: "/a", Packages: []admin.Package{shop}},
+		&admin.Panel{ID: "b", Prefix: "/b", Packages: []admin.Package{shop}},
+	)}})
+	twice.CommandArgs([]string{"skills:install", "--dir", t.TempDir()}).AssertSuccessful()
+
+	clash := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{admin.New(
+		&admin.Panel{Prefix: "/admin", Packages: []admin.Package{shop, otherSkilledPackage{shop}}},
+	)}})
+	clash.CommandArgs([]string{"skills:install", "--dir", t.TempDir()}).AssertFailed().AssertErrorOutputContains("rename one")
 }
