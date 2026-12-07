@@ -341,24 +341,28 @@ impl<St: Send + Sync> FromRequestParts<St> for ResolvedPage {
                 .unwrap_or_default();
         let (params, slug) = page_params(page.path(), &route_params);
         req.ctx.params = params;
-        if !page.can_view(&req.ctx) {
-            return Err(AdminError::forbidden("Forbidden.").into());
-        }
-        let structure = match page.structure(&S::with_context(req.ctx.clone())).await {
+        let structure = match page.can_view(&req.ctx) {
+            true => page.structure(&S::with_context(req.ctx.clone())).await,
+            false => Err(AdminError::forbidden("Forbidden.")),
+        };
+        let structure = match structure {
             Ok(structure) => structure,
-            // A missing record (`find_or_fail`, `first_or_fail`, `AdminError::not_found`) on a
-            // visit is the panel's 404 page, as `ModelNotFoundException` is in PHP: Inertia
-            // rejects a bare JSON answer.
+            // A missing record (`find_or_fail`, `first_or_fail`, `AdminError::not_found`) or a
+            // refusal (`can_view`, `AdminError::forbidden`) on a visit is the panel's error page,
+            // as `ModelNotFoundException` and `abort(403)` are in PHP: Inertia rejects a bare
+            // JSON answer.
             Err(err)
-                if err.status_code() == 404
+                if matches!(err.status_code(), 403 | 404)
                     && !req.meta.wants_json
                     && parts.extensions.get::<PageVisit>().is_some() =>
             {
                 let Ok(inertia) = Inertia::from_request_parts(parts, state).await else {
                     return Err(err.into());
                 };
+                let status =
+                    StatusCode::from_u16(err.status_code()).unwrap_or(StatusCode::NOT_FOUND);
                 return Err(Rejection(
-                    super::pages::not_found_page(&req, &inertia)
+                    super::pages::error_page(&req, &inertia, status)
                         .await
                         .unwrap_or_else(IntoResponse::into_response),
                 ));

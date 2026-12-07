@@ -107,25 +107,36 @@ pub(crate) async fn fallback(
 }
 
 /// Inertia page `admin/error` (404), or JSON `{message}` for JSON clients.
-pub(super) async fn not_found_page(
+async fn not_found_page(req: &PanelRequest, inertia: &Inertia) -> Result<Response, AdminError> {
+    error_page(req, inertia, StatusCode::NOT_FOUND).await
+}
+
+/// Inertia page `admin/error` with `status` (`404` or `403`) inside the panel's chrome, or
+/// JSON `{message}` for JSON clients.
+pub(super) async fn error_page(
     req: &PanelRequest,
     inertia: &Inertia,
+    status: StatusCode,
 ) -> Result<Response, AdminError> {
+    let (title, message) = match status {
+        StatusCode::FORBIDDEN => ("Forbidden", "You do not have permission to view this page."),
+        _ => (
+            "Not Found",
+            "The page you are looking for could not be found.",
+        ),
+    };
     if req.meta.wants_json {
-        return Ok(Json(json!({ "message": "Not Found" }))
+        return Ok(Json(json!({ "message": title }))
             .into_response()
-            .with_status(StatusCode::NOT_FOUND));
+            .with_status(status));
     }
     let mut props = Map::new();
-    props.insert("status".into(), json!(404));
-    props.insert("title".into(), json!("Not Found"));
-    props.insert(
-        "message".into(),
-        json!("The page you are looking for could not be found."),
-    );
+    props.insert("status".into(), json!(status.as_u16()));
+    props.insert("title".into(), json!(title));
+    props.insert("message".into(), json!(message));
     props.extend(req.admin.shared_props(&req.ctx).await?);
     Ok(inertia
         .render("admin/error", props)
-        .with_status(StatusCode::NOT_FOUND)
+        .with_status(status)
         .into_response())
 }
