@@ -37,7 +37,7 @@ Done when the API you are about to call is in `go doc` output for the installed 
 - **S** — the builder: fields, layout, forms, tables, actions, widgets. Fluent options.
 - **Rules** — Laravel rule strings, checked on the server. Client checks are feedback only.
 - **Outcome** — what a handler returns: `*Effects` (closed set), `Redirect`, or nil.
-- **Package** — a library that adds its part of a panel in `ExtendPanel` (the cms does this).
+- **Package** — a library that adds its part of a panel in `ExtendPanel` (the cms does this); with `Skills() fs.FS` it also ships agent skills (`admin.SkillsPackage`).
 - **Client** — the panel serves an embedded prebuilt React client; custom field components arrive as `Panel.ClientPlugins`.
 
 ## 3. Practices
@@ -49,3 +49,4 @@ Done when the API you are about to call is in `go doc` output for the installed 
 - A new client behaviour is a custom client handler or a server redirect; the effect set stays closed.
 - A DSL misuse panics at build time. Every panel gets one test with `admintest.New(...).CheckPages(panel, params)` so it fails in `go test`, not in a request.
 - Test through `admintest` (visit, fill, submit, run actions): it hits the real endpoints, so gates, `authorize()` and validation run.
+- This skill is installed by `skills:install`; rerun it after upgrading the module, never edit the installed copy.

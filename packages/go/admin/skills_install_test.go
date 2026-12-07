@@ -1,0 +1,93 @@
+package admin_test
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"testing"
+	"testing/fstest"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/laraveltest"
+
+	"github.com/DiVotek/tbtop/packages/go/admin"
+)
+
+type skilledPackage struct{ skills fs.FS }
+
+func (skilledPackage) ExtendPanel(*admin.Panel) error { return nil }
+func (p skilledPackage) Skills() fs.FS                { return p.skills }
+
+func skillsClient(t *testing.T, skills fstest.MapFS) *laraveltest.Client {
+	t.Helper()
+	panel := &admin.Panel{Prefix: "/admin", Packages: []admin.Package{skilledPackage{skills}}}
+
+	return laraveltest.New(t, laravel.Options{Packages: []laravel.Package{admin.New(panel)}})
+}
+
+func readFile(t *testing.T, name string) string {
+	t.Helper()
+	body, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(body)
+}
+
+// skills:install writes the admin's skills and every panel package's into
+// .agents/skills, keeps them current on a rerun, leaves the app's own skills
+// alone and removes the ones no package ships any more.
+func TestSkillsInstallWritesAndUpdatesPackageSkills(t *testing.T) {
+	dir := t.TempDir()
+	shop := fstest.MapFS{
+		"shop-go/SKILL.md":               {Data: []byte("v1")},
+		"shop-go/scripts/source-path.sh": {Data: []byte("#!/bin/sh\n")},
+	}
+	client := skillsClient(t, shop)
+
+	client.CommandArgs([]string{"skills:install", "--check", "--dir", dir}).AssertFailed().AssertErrorOutputContains("shop-go")
+	client.CommandArgs([]string{"skills:install", "--dir", dir}).AssertSuccessful()
+	if got := readFile(t, filepath.Join(dir, "shop-go", "SKILL.md")); got != "v1" {
+		t.Fatalf("shop-go/SKILL.md = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tbtop-admin-go", "SKILL.md")); err != nil {
+		t.Fatalf("the admin's own skill is missing: %v", err)
+	}
+	if info, err := os.Stat(filepath.Join(dir, "shop-go", "scripts", "source-path.sh")); err != nil || info.Mode()&0o100 == 0 {
+		t.Fatalf("the script is not executable: %v %v", info, err)
+	}
+	client.CommandArgs([]string{"skills:install", "--check", "--dir", dir}).AssertSuccessful()
+
+	// A local edit counts as out of date and the next run replaces it.
+	if err := os.WriteFile(filepath.Join(dir, "shop-go", "SKILL.md"), []byte("edited"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	client.CommandArgs([]string{"skills:install", "--check", "--dir", dir}).AssertFailed()
+	client.CommandArgs([]string{"skills:install", "--dir", dir}).AssertSuccessful()
+	if got := readFile(t, filepath.Join(dir, "shop-go", "SKILL.md")); got != "v1" {
+		t.Fatalf("shop-go/SKILL.md after the update = %q", got)
+	}
+
+	// The app's own skill of the same name is never touched.
+	own := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(own, "shop-go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(own, "shop-go", "SKILL.md"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	client.CommandArgs([]string{"skills:install", "--dir", own}).AssertSuccessful().AssertErrorOutputContains("own skill")
+	if got := readFile(t, filepath.Join(own, "shop-go", "SKILL.md")); got != "mine" {
+		t.Fatalf("the app's own skill was changed to %q", got)
+	}
+
+	// A package that no longer ships a skill: the installed copy goes away.
+	skillsClient(t, fstest.MapFS{}).CommandArgs([]string{"skills:install", "--dir", dir}).AssertSuccessful()
+	if _, err := os.Stat(filepath.Join(dir, "shop-go")); !os.IsNotExist(err) {
+		t.Fatalf("shop-go is still installed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tbtop-admin-go")); err != nil {
+		t.Fatalf("tbtop-admin-go went away: %v", err)
+	}
+}

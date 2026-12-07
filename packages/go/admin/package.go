@@ -84,6 +84,7 @@ func (a *Admin) Register(app *laravel.Registrar) error {
 		return err
 	}
 	app.Services(a)
+	app.Commands(&skillsInstallCommand{admin: a})
 	app.Web(func(route *routing.Router, _ *config.Config) {
 		for _, p := range a.panels {
 			p.routes(route)
