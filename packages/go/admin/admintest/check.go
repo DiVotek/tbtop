@@ -2,6 +2,7 @@ package admintest
 
 import (
 	"fmt"
+	"html"
 	"sort"
 	"strings"
 
@@ -89,6 +90,9 @@ func hasPage(panel *admin.Panel, path string) bool {
 // answered is a failed response in one line: its status and its message.
 func answered(res *Response) string {
 	message, _ := res.bag()["message"].(string)
+	if m := errorTitle.FindStringSubmatch(res.Body); message == "" && m != nil {
+		message = html.UnescapeString(m[1])
+	}
 	if message == "" {
 		message = res.Body
 		if len(message) > 200 {

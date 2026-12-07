@@ -112,6 +112,7 @@ func (m *metaBag) resolved(ctx *Ctx) map[string]any {
 type Meta[F any] struct {
 	bag  metaBag
 	self F
+	key  string
 }
 
 func (m *Meta[F]) bind(self F) { m.self = self }
@@ -122,6 +123,18 @@ func (m *Meta[F]) SetMeta(key string, value any) F {
 
 	return m.self
 }
+
+// Key names the node for page edits (Page.EditView): a host finds it with
+// View.Node or View.Section and inserts, replaces or removes around it. It is
+// not sent to the client. A key a package sets is part of its API: renaming
+// one breaks the hosts that edit around it.
+func (m *Meta[F]) Key(key string) F {
+	m.key = key
+
+	return m.self
+}
+
+func (m *Meta[F]) editKey() string { return m.key }
 
 // ID sets the node's DOM id.
 func (m *Meta[F]) ID(id string) F { return m.SetMeta("id", id) }
@@ -163,6 +176,8 @@ func (g *Gate[F]) When(condition bool) F {
 }
 
 func (g *Gate[F]) included(*Ctx) bool { return g.g.open() }
+
+func (g *Gate[F]) closeGate() { g.g.set(false) }
 
 func flag(values []bool) bool {
 	return len(values) == 0 || values[0]

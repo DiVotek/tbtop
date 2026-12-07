@@ -264,6 +264,11 @@ func (p *Panel) resolve(r *web.Request, page *Page, params map[string]string) (*
 	if page.HeaderActions != nil {
 		header = toAnyList(page.HeaderActions(s, ctx))
 	}
+	if len(page.edits) > 0 {
+		if tree, header, err = page.applyEdits(s, ctx, tree, header); err != nil {
+			return nil, err
+		}
+	}
 	s.checkNames(ctx.Ctx)
 
 	return &resolved{page: page, ctx: ctx, s: s, tree: tree, headerActions: header}, nil
