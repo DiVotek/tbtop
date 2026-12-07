@@ -101,8 +101,8 @@ func TestSkillsInstallWritesAndUpdatesPackageSkills(t *testing.T) {
 
 type otherSkilledPackage struct{ skilledPackage }
 
-// One package on two panels ships its skills once; the same skill name from
-// two different packages stops the command instead of one silently winning.
+// One package on two panels ships its skills once; one skill name with
+// different contents stops the command instead of one silently winning.
 func TestSkillsInstallRefusesOneNameFromTwoPackages(t *testing.T) {
 	shop := skilledPackage{fstest.MapFS{"shop-go/SKILL.md": {Data: []byte("v1")}}}
 	twice := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{admin.New(
@@ -111,8 +111,15 @@ func TestSkillsInstallRefusesOneNameFromTwoPackages(t *testing.T) {
 	)}})
 	twice.CommandArgs([]string{"skills:install", "--dir", t.TempDir()}).AssertSuccessful()
 
+	// Two values of one package type with different contents clash too.
+	other := skilledPackage{fstest.MapFS{"shop-go/SKILL.md": {Data: []byte("v2")}}}
+	sameType := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{admin.New(
+		&admin.Panel{Prefix: "/admin", Packages: []admin.Package{shop, other}},
+	)}})
+	sameType.CommandArgs([]string{"skills:install", "--dir", t.TempDir()}).AssertFailed().AssertErrorOutputContains("rename one")
+
 	clash := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{admin.New(
-		&admin.Panel{Prefix: "/admin", Packages: []admin.Package{shop, otherSkilledPackage{shop}}},
+		&admin.Panel{Prefix: "/admin", Packages: []admin.Package{shop, otherSkilledPackage{other}}},
 	)}})
 	clash.CommandArgs([]string{"skills:install", "--dir", t.TempDir()}).AssertFailed().AssertErrorOutputContains("rename one")
 }

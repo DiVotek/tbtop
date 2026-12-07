@@ -7,9 +7,11 @@ import (
 	goflag "flag"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -41,32 +43,40 @@ type skillSource struct {
 }
 
 // packageSkills are the admin's skills, then each panel package's, by folder
-// name. A package listed on two panels counts once; one name from two
-// different packages is an error.
+// name. The same skill shipped twice (one package on two panels) counts once;
+// one name with different contents is an error.
 func (a *Admin) packageSkills() ([]skillSource, error) {
 	var out []skillSource
-	owner := map[string]string{}
+	type owned struct {
+		by    string
+		files map[string][]byte
+	}
+	owner := map[string]owned{}
 	add := func(by string, fsys fs.FS) error {
 		entries, err := fs.ReadDir(fsys, ".")
 		if err != nil {
-			return err
+			return fmt.Errorf("skills of %s: %w", by, err)
 		}
 		for _, e := range entries {
 			if !e.IsDir() {
 				continue
 			}
+			if _, err := fs.Stat(fsys, e.Name()+"/SKILL.md"); err != nil {
+				return fmt.Errorf("skill %q of %s has no SKILL.md", e.Name(), by)
+			}
+			sub, _ := fs.Sub(fsys, e.Name())
+			files, err := skillFiles(sub)
+			if err != nil {
+				return fmt.Errorf("skill %q of %s: %w", e.Name(), by, err)
+			}
 			if first, ok := owner[e.Name()]; ok {
-				if first != by {
-					return fmt.Errorf("skill %q comes from both %s and %s; rename one", e.Name(), first, by)
+				if !maps.EqualFunc(first.files, files, bytes.Equal) {
+					return fmt.Errorf("skill %q comes from both %s and %s; rename one", e.Name(), first.by, by)
 				}
 
 				continue
 			}
-			if _, err := fs.Stat(fsys, e.Name()+"/SKILL.md"); err != nil {
-				return fmt.Errorf("skill %q of %s has no SKILL.md", e.Name(), by)
-			}
-			owner[e.Name()] = by
-			sub, _ := fs.Sub(fsys, e.Name())
+			owner[e.Name()] = owned{by: by, files: files}
 			out = append(out, skillSource{name: e.Name(), from: sub})
 		}
 
@@ -171,7 +181,8 @@ const (
 
 // skillState compares the folder at target with the packaged skill: every
 // packaged file present with the same bytes, scripts executable, and no other
-// file but the marker.
+// file but the marker. Windows has no executable bit, so modes count only
+// elsewhere.
 func skillState(target string, from fs.FS) (skillStatus, error) {
 	if _, err := os.Stat(target); errors.Is(err, fs.ErrNotExist) {
 		return skillMissing, nil
@@ -181,15 +192,7 @@ func skillState(target string, from fs.FS) (skillStatus, error) {
 	if _, err := os.Stat(filepath.Join(target, skillMarker)); err != nil {
 		return skillOwn, nil
 	}
-	want := map[string][]byte{}
-	err := fs.WalkDir(from, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		want[p], err = fs.ReadFile(from, p)
-
-		return err
-	})
+	want, err := skillFiles(from)
 	if err != nil {
 		return 0, err
 	}
@@ -210,7 +213,7 @@ func skillState(target string, from fs.FS) (skillStatus, error) {
 		if w, ok := want[rel]; !ok || !bytes.Equal(w, body) {
 			return errSkillDiffers
 		}
-		if path.Ext(rel) == ".sh" {
+		if path.Ext(rel) == ".sh" && runtime.GOOS != "windows" {
 			if info, err := d.Info(); err != nil || info.Mode()&0o100 == 0 {
 				return errSkillDiffers
 			}
@@ -230,6 +233,21 @@ func skillState(target string, from fs.FS) (skillStatus, error) {
 }
 
 var errSkillDiffers = errors.New("skill differs")
+
+// skillFiles are the skill's files by slash path.
+func skillFiles(from fs.FS) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	err := fs.WalkDir(from, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		files[p], err = fs.ReadFile(from, p)
+
+		return err
+	})
+
+	return files, err
+}
 
 // writeSkill replaces the folder at target with the packaged skill. The marker
 // goes in first, so a write that fails halfway leaves a folder the next run
