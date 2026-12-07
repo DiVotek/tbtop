@@ -86,9 +86,11 @@ fn page_routes(route: &mut Router, page: &Arc<dyn Page>) {
         (false, true) => format!("/{base}"),
         (false, false) => format!("/{base}/{suffix}"),
     };
-    let bind = || BindPage(Arc::clone(page));
+    let bind = || BindPage(Arc::clone(page), false);
 
-    route.get(&at(""), pages::show).middleware(bind());
+    route
+        .get(&at(""), pages::show)
+        .middleware(BindPage(Arc::clone(page), true));
     route
         .post(&at("forms/{tbtopForm}"), forms::submit)
         .middleware(bind());

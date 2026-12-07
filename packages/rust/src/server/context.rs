@@ -12,6 +12,7 @@ use laravel::axum::http::request::Parts;
 use laravel::http::{
     IntoResponse, Json, Middleware, Next, Redirect, Request, Response, StatusCode,
 };
+use laravel::inertia::Inertia;
 use laravel::routing::Params;
 use laravel::session::Session;
 use serde_json::json;
@@ -105,9 +106,14 @@ impl Middleware for RequirePanelUser {
     }
 }
 
-/// Route middleware binding a page to its routes (the page itself and its endpoints).
+/// Route middleware binding a page to its routes (the page itself and its endpoints). The
+/// flag marks the page's own `GET` route, a visit that answers errors as pages.
 #[derive(Clone)]
-pub(crate) struct BindPage(pub(crate) Arc<dyn Page>);
+pub(crate) struct BindPage(pub(crate) Arc<dyn Page>, pub(crate) bool);
+
+/// On the request of a page's own `GET` route (see [`BindPage`]).
+#[derive(Clone)]
+struct PageVisit;
 
 #[derive(Clone)]
 struct CurrentPage(Arc<dyn Page>);
@@ -117,6 +123,9 @@ impl Middleware for BindPage {
         request
             .extensions_mut()
             .insert(CurrentPage(Arc::clone(&self.0)));
+        if self.1 {
+            request.extensions_mut().insert(PageVisit);
+        }
         Ok(next.run(request).await)
     }
 }
@@ -335,7 +344,27 @@ impl<St: Send + Sync> FromRequestParts<St> for ResolvedPage {
         if !page.can_view(&req.ctx) {
             return Err(AdminError::forbidden("Forbidden.").into());
         }
-        let structure = page.structure(&S::with_context(req.ctx.clone())).await?;
+        let structure = match page.structure(&S::with_context(req.ctx.clone())).await {
+            Ok(structure) => structure,
+            // A missing record (`find_or_fail`, `first_or_fail`, `AdminError::not_found`) on a
+            // visit is the panel's 404 page, as `ModelNotFoundException` is in PHP: Inertia
+            // rejects a bare JSON answer.
+            Err(err)
+                if err.status_code() == 404
+                    && !req.meta.wants_json
+                    && parts.extensions.get::<PageVisit>().is_some() =>
+            {
+                let Ok(inertia) = Inertia::from_request_parts(parts, state).await else {
+                    return Err(err.into());
+                };
+                return Err(Rejection(
+                    super::pages::not_found_page(&req, &inertia)
+                        .await
+                        .unwrap_or_else(IntoResponse::into_response),
+                ));
+            }
+            Err(err) => return Err(err.into()),
+        };
         let registry = PageRegistry::collect(&structure);
         Ok(Self {
             req,

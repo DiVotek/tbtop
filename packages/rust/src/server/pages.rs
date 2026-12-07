@@ -107,7 +107,10 @@ pub(crate) async fn fallback(
 }
 
 /// Inertia page `admin/error` (404), or JSON `{message}` for JSON clients.
-async fn not_found_page(req: &PanelRequest, inertia: &Inertia) -> Result<Response, AdminError> {
+pub(super) async fn not_found_page(
+    req: &PanelRequest,
+    inertia: &Inertia,
+) -> Result<Response, AdminError> {
     if req.meta.wants_json {
         return Ok(Json(json!({ "message": "Not Found" }))
             .into_response()
