@@ -1,9 +1,15 @@
 # Agent skills
 
-`skills/<name>/` holds agent skills for apps that use these packages, versioned with the module.
-Copy one into an app's `.agents/skills/` (Laravel for Go's skill folder):
+`skills/<name>/` holds agent skills for apps that use these packages, versioned with the module and
+embedded in it. An app installs them, together with the skills of its panel packages, with:
 
 ```sh
-cp -r "$(go list -m -f '{{.Dir}}' github.com/DiVotek/tbtop/packages/go)/skills/tbtop-admin-go" .agents/skills/
-chmod -R u+w .agents/skills/tbtop-admin-go   # the module cache is read-only
+laravel skills:install          # writes or updates .agents/skills/<name>/
+laravel skills:install --check  # CI: fails when an installed skill is missing or out of date
 ```
+
+Rerun it after `go get -u`. Installed folders carry a `.installed-by-skills-install` marker; the
+command replaces only those, so the app's own skills stay as they are.
+
+A panel package ships its skills by implementing `admin.SkillsPackage` (`Skills() fs.FS`, one folder
+per skill with a SKILL.md), usually from an embedded `skills/` folder.

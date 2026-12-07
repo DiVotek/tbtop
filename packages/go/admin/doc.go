@@ -72,7 +72,8 @@
 // component registered with defineFieldClient in a client plugin
 // (Panel.ClientPlugins). A library that brings a whole part of a panel, such
 // as the cms, implements [Package]: admin.New calls its ExtendPanel before the
-// panel starts. The set of client effects is closed: use a custom client
+// panel starts; one that also implements [SkillsPackage] ships agent skills.
+// The set of client effects is closed: use a custom client
 // handler or a server redirect instead of a new effect.
 //
 // # Testing
@@ -92,4 +93,9 @@
 //
 // The source of that version is in the module cache:
 // go list -m -f '{{.Dir}}' github.com/DiVotek/tbtop/packages/go.
+//
+// The app's skills:install command writes the agent skills of the admin and of
+// every panel package that ships some into .agents/skills, matched to the
+// installed versions. Rerun it after an upgrade; --check fails in CI when they
+// are out of date. Folders the app wrote itself are never touched.
 package admin
