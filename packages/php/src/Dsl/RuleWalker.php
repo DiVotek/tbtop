@@ -233,9 +233,6 @@ final class RuleWalker
         if ($field->isTranslatableField()) {
             return self::fromTranslatableField($field, $prefix);
         }
-        if ($field instanceof Select && $field->isMultiple()) {
-            return self::fromMultipleSelectField($field, $prefix);
-        }
         if ($field instanceof Upload) {
             return self::fromUploadField($field, $prefix);
         }
@@ -243,33 +240,36 @@ final class RuleWalker
         $key = $prefix.$field->name;
         // Rule-less fields get a permissive baseline so validate()
         // still includes them in the validated payload.
-        $entries = $field->ruleEntries();
+        $own = $field->ruleEntries();
+        $entries = StaticOptionsRule::forField($field, $own);
+        // A checkbox list / toggle buttons splits only when its options imply `in`:
+        // its declared rules otherwise keep applying to the whole value.
+        if (StaticOptionsRule::isList($field) && ($field instanceof Select || $entries !== $own)) {
+            return self::fromListField($field, $key, $entries);
+        }
 
         return [$key => self::withEmbedsRule($field, $entries === [] ? ['nullable'] : $entries)];
     }
 
     /**
-     * Multiple-select: field key gets `array` + field-level rules;
-     * element key (`field.*`) gets element-level rules.
+     * A list value — a multiple select, checkbox list or multiple toggle
+     * buttons: `array` plus the field-level rules on `key`, the rest (the
+     * static-options `in` among them) on each element under `key.*`.
      *
+     * @param  list<string>  $entries
      * @return array<string, list<string>>
      */
-    private static function fromMultipleSelectField(Select $field, string $prefix): array
+    private static function fromListField(Field $field, string $key, array $entries): array
     {
-        $key = $prefix.$field->name;
-        $allEntries = $field->ruleEntries();
-
         $fieldRules = ['array'];
         $elementRules = [];
 
-        foreach ($allEntries as $entry) {
+        foreach ($entries as $entry) {
             $name = str_contains($entry, ':') ? substr($entry, 0, strpos($entry, ':')) : $entry;
-            if (self::isFieldLevel($name)) {
-                if ($entry !== 'array') {
-                    $fieldRules[] = $entry;
-                }
-            } else {
+            if (! self::isFieldLevel($name)) {
                 $elementRules[] = $entry;
+            } elseif ($entry !== 'array') {
+                $fieldRules[] = $entry;
             }
         }
 
@@ -483,7 +483,8 @@ final class RuleWalker
     }
 
     /**
-     * A multiple select or upload validates each value under `key.*`; without a
+     * A list field (multiple select, checkbox list, …) or a multiple upload
+     * validates each value under `key.*`; without a
      * label there, an element error names the raw `key.0` instead of the field.
      *
      * @param  array<string, string>  $attributes
@@ -491,7 +492,7 @@ final class RuleWalker
      */
     private static function elementAttributes(Field $field, array $attributes): array
     {
-        if (! ($field instanceof Select || $field instanceof Upload) || ! $field->isMultiple()) {
+        if (! StaticOptionsRule::isList($field) && ! ($field instanceof Upload && $field->isMultiple())) {
             return [];
         }
         $elements = [];
