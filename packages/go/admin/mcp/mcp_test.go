@@ -154,6 +154,47 @@ func TestHostToolsAndAReadOnlyCaller(t *testing.T) {
 	}
 }
 
+// NoPanelTools serves only the host's tools: search, query and execute are
+// neither listed nor callable, and the instructions are the host's.
+func TestNoPanelToolsServesOnlyTheHostTools(t *testing.T) {
+	p := panel("posts")
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
+		admin.New(p),
+		mcp.New(p, mcp.Config{
+			Authenticate: func(*web.Request) any { return "ada" },
+			NoPanelTools: true,
+			Instructions: "Use site_describe first.",
+			Tools: []mcp.Tool{{Name: "site_describe", ReadOnly: true, Call: func(*web.Request, map[string]any) (any, error) {
+				return map[string]any{"ok": true}, nil
+			}}},
+		}),
+	}})
+	list := client.PostJSON("/api/admin/mcp", rpc("tools/list", nil)).AssertOK().Body
+	if strings.Contains(list, `"name":"search"`) || strings.Contains(list, `"name":"execute"`) || !strings.Contains(list, `"name":"site_describe"`) {
+		t.Errorf("tools/list = %s", list)
+	}
+	if body := client.PostJSON("/api/admin/mcp", rpc("tools/call", map[string]any{"name": "search", "arguments": map[string]any{}})).AssertOK().Body; !strings.Contains(body, "Unknown tool") {
+		t.Errorf("search answered %s", body)
+	}
+	if body := client.PostJSON("/api/admin/mcp", rpc("initialize", nil)).AssertOK().Body; !strings.Contains(body, "Use site_describe first.") {
+		t.Errorf("initialize = %s", body)
+	}
+}
+
+// With NoPanelTools and no Instructions the default names none of the
+// tools it no longer serves.
+func TestNoPanelToolsDefaultInstructionsNameNoPanelTool(t *testing.T) {
+	p := panel("posts")
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
+		admin.New(p),
+		mcp.New(p, mcp.Config{Authenticate: func(*web.Request) any { return "ada" }, NoPanelTools: true}),
+	}})
+	body := client.PostJSON("/api/admin/mcp", rpc("initialize", nil)).AssertOK().Body
+	if strings.Contains(body, "search") || strings.Contains(body, "execute") || !strings.Contains(body, "instructions") {
+		t.Errorf("initialize = %s", body)
+	}
+}
+
 func TestAToolNamedTwiceDoesNotStart(t *testing.T) {
 	noop := func(*web.Request, map[string]any) (any, error) { return nil, nil }
 	err := start(mcp.New(panel("posts"), mcp.Config{
