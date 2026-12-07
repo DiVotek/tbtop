@@ -33,6 +33,7 @@ export abstract class Field<N extends string = string, V = unknown> {
 	private filterFn?: (query: unknown, value: unknown) => unknown;
 	private copyableDef?: { message: string; duration: number };
 	private readonly gate = new WhenGate();
+	private anyValue = false;
 
 	constructor(readonly name: N) {}
 
@@ -74,6 +75,19 @@ export abstract class Field<N extends string = string, V = unknown> {
 	rules(rules: string | string[]): this {
 		this.ruleList = appendRules(this.name, this.ruleList, rules);
 		return this;
+	}
+
+	/**
+	 * Drop the `in` rule static options() imply, for values the list does not
+	 * hold (a legacy value on old records, options narrowed per user).
+	 */
+	allowAnyValue(state = true): this {
+		this.anyValue = state;
+		return this;
+	}
+
+	isAnyValueAllowed(): boolean {
+		return this.anyValue;
 	}
 
 	protected replaceRules(rules: string[]): this {
