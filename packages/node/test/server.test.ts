@@ -130,6 +130,12 @@ function view(s: S) {
 					.onSave((row, value) => {
 						saved.push([row.id, value]);
 					}),
+				Column.make("role")
+					.selectColumn()
+					.options([{ value: "editor", label: "Editor" }])
+					.onSave((row, value) => {
+						saved.push([row.id, value]);
+					}),
 			])
 			.filters([
 				s.inFilter("role").options([{ value: "editor", label: "Editor" }]),
@@ -249,10 +255,16 @@ describe("page-scoped endpoints", () => {
 		const refused = await call("data/Signups?period=999999d");
 		expect(refused.status).toBe(422);
 		expect(Object.keys(refused.body.errors)).toEqual(["period"]);
-		for (const query of ["range[]=year", "range=year&range=month"]) {
+		const single = "The range param must be a single value.";
+		const cases: [string, string[]][] = [
+			["range[]=year", [single]],
+			// "month" is not one of the select's static options either.
+			["range=year&range=month", ["The selected range is invalid.", single]],
+		];
+		for (const [query, errors] of cases) {
 			const array = await call(`data/signups?${query}`);
 			expect(array.status).toBe(422);
-			expect(array.body.errors.range).toEqual(["The range param must be a single value."]);
+			expect(array.body.errors.range).toEqual(errors);
 		}
 	});
 
@@ -311,6 +323,18 @@ describe("page-scoped endpoints", () => {
 		expect(
 			(await call("cells/people/active", { payload: { id: 99, value: true } })).status,
 		).toBe(404);
+	});
+
+	test("cells: an inline select takes only its static options", async () => {
+		const refused = await call("cells/people/role", { payload: { id: 2, value: "owner" } });
+		expect(refused.status).toBe(422);
+		saved.length = 0;
+		await call("cells/people/role", { payload: { id: 2, value: "editor" } });
+		await call("cells/people/role", { payload: { id: 2, value: null } });
+		expect(saved).toEqual([
+			[2, "editor"],
+			[2, null],
+		]);
 	});
 
 	test("unknown entities 404; a GET-only endpoint refuses POST", async () => {

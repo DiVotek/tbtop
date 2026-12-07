@@ -4,6 +4,7 @@ import { Field } from "./fields/field";
 import { Upload } from "./fields/files";
 import { isConditionMet } from "./inclusion";
 import { Node } from "./node";
+import { isListField, staticOptionsRuleForField } from "./staticOptionsRule";
 import { descendants } from "./walk";
 
 export type Rules = Record<string, string[]>;
@@ -51,8 +52,7 @@ function attributesOf(field: Field, key: string): Record<string, string> {
 						? [[key, label]]
 						: locales.map((locale) => [`${key}.${locale}`, `${label} (${locale})`]),
 				);
-	const multiple =
-		(field instanceof Select || field instanceof Upload) && field.isMultiple() === true;
+	const multiple = isListField(field) || (field instanceof Upload && field.isMultiple());
 	const elements = multiple
 		? Object.fromEntries(Object.entries(own).map(([k, v]) => [`${k}.*`, v]))
 		: {};
@@ -96,13 +96,16 @@ function fromField(field: Field, prefix: string): Rules {
 	if (field.isTranslatableField()) {
 		return translatableRules(field, key);
 	}
-	if (field instanceof Select && field.isMultiple()) {
-		return splitRules(key, field.ruleEntries(), []);
-	}
 	if (field instanceof Upload) {
 		return uploadRules(field, key, field.ruleEntries());
 	}
-	const entries = field.ruleEntries();
+	const own = field.ruleEntries();
+	const entries = staticOptionsRuleForField(field, own);
+	// A checkbox list / toggle buttons splits only when its options imply `in`:
+	// its declared rules otherwise keep applying to the whole value.
+	if (isListField(field) && (field instanceof Select || entries !== own)) {
+		return splitRules(key, entries, []);
+	}
 	// Rule-less fields get a permissive baseline so they stay in the validated payload.
 	return { [key]: entries.length === 0 ? ["nullable"] : entries };
 }

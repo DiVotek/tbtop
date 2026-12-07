@@ -1,4 +1,6 @@
 import { Effects, type Row, type TableBuilder } from "../../dsl";
+import { staticOptionsRuleForOptions } from "../../dsl/staticOptionsRule";
+import type { ColumnState } from "../../dsl/table/column";
 import { keyOf } from "../driver";
 import { effectsBody, notFound, phpQuery, unprocessable } from "../http";
 import { runTable } from "../tableQuery";
@@ -49,7 +51,7 @@ const saveCell: Endpoint = {
 			throw notFound(`Column "${name}" is not editable on table "${found.name}".`);
 		}
 		const payload = ((await readInput(ctx)).payload ?? {}) as Row;
-		const rules = column.st.editRules.length > 0 ? { [name]: column.st.editRules } : {};
+		const rules = cellRules(column.st, name);
 		const attributes = column.st.label === undefined ? {} : { [name]: column.st.label };
 		const data = await validated({ [name]: payload.value ?? null }, rules, {
 			attributes,
@@ -60,6 +62,16 @@ const saveCell: Endpoint = {
 		return effectsBody(result, Effects.make().refreshTable(found.name));
 	},
 };
+
+/** The cell's rules, plus what an inline select's static options imply. */
+function cellRules(
+	{ editAs, editRules, editOptions }: ColumnState,
+	name: string,
+): Record<string, string[]> {
+	const rules =
+		editAs === "select" ? staticOptionsRuleForOptions(editOptions, editRules) : editRules;
+	return rules.length > 0 ? { [name]: rules } : {};
+}
 
 async function findRow(ctx: EndpointCtx, query: unknown, id: unknown): Promise<Row> {
 	if (typeof id !== "string" && typeof id !== "number") {
