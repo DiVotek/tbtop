@@ -232,6 +232,8 @@ function renderRow(
 				onToggle={props.onToggle}
 				hasBulk={props.hasBulk}
 				hasRowActions={props.hasRowActions}
+				recordUrl={props.recordUrl}
+				recordUrlNewTab={props.recordUrlNewTab}
 				saveCell={props.saveCell}
 			/>
 		);
