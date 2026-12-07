@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"testing/fstest"
 
@@ -54,10 +55,21 @@ func TestSkillsInstallWritesAndUpdatesPackageSkills(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "tbtop-admin-go", "SKILL.md")); err != nil {
 		t.Fatalf("the admin's own skill is missing: %v", err)
 	}
-	if info, err := os.Stat(filepath.Join(dir, "shop-go", "scripts", "source-path.sh")); err != nil || info.Mode()&0o100 == 0 {
-		t.Fatalf("the script is not executable: %v %v", info, err)
-	}
 	client.CommandArgs([]string{"skills:install", "--check", "--dir", dir}).AssertSuccessful()
+
+	// Scripts are executable, and one that lost the bit is out of date
+	// (Windows has no executable bit).
+	if runtime.GOOS != "windows" {
+		script := filepath.Join(dir, "shop-go", "scripts", "source-path.sh")
+		if info, err := os.Stat(script); err != nil || info.Mode()&0o100 == 0 {
+			t.Fatalf("the script is not executable: %v %v", info, err)
+		}
+		if err := os.Chmod(script, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		client.CommandArgs([]string{"skills:install", "--check", "--dir", dir}).AssertFailed()
+		client.CommandArgs([]string{"skills:install", "--dir", dir}).AssertSuccessful()
+	}
 
 	// A local edit counts as out of date and the next run replaces it.
 	if err := os.WriteFile(filepath.Join(dir, "shop-go", "SKILL.md"), []byte("edited"), 0o644); err != nil {
@@ -90,4 +102,29 @@ func TestSkillsInstallWritesAndUpdatesPackageSkills(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "tbtop-admin-go")); err != nil {
 		t.Fatalf("tbtop-admin-go went away: %v", err)
 	}
+}
+
+type otherSkilledPackage struct{ skilledPackage }
+
+// One package on two panels ships its skills once; one skill name with
+// different contents stops the command instead of one silently winning.
+func TestSkillsInstallRefusesOneNameFromTwoPackages(t *testing.T) {
+	shop := skilledPackage{fstest.MapFS{"shop-go/SKILL.md": {Data: []byte("v1")}}}
+	twice := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{admin.New(
+		&admin.Panel{ID: "a", Prefix: "/a", Packages: []admin.Package{shop}},
+		&admin.Panel{ID: "b", Prefix: "/b", Packages: []admin.Package{shop}},
+	)}})
+	twice.CommandArgs([]string{"skills:install", "--dir", t.TempDir()}).AssertSuccessful()
+
+	// Two values of one package type with different contents clash too.
+	other := skilledPackage{fstest.MapFS{"shop-go/SKILL.md": {Data: []byte("v2")}}}
+	sameType := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{admin.New(
+		&admin.Panel{Prefix: "/admin", Packages: []admin.Package{shop, other}},
+	)}})
+	sameType.CommandArgs([]string{"skills:install", "--dir", t.TempDir()}).AssertFailed().AssertErrorOutputContains("rename one")
+
+	clash := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{admin.New(
+		&admin.Panel{Prefix: "/admin", Packages: []admin.Package{shop, otherSkilledPackage{other}}},
+	)}})
+	clash.CommandArgs([]string{"skills:install", "--dir", t.TempDir()}).AssertFailed().AssertErrorOutputContains("rename one")
 }
