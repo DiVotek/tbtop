@@ -48,7 +48,9 @@ type Config struct {
 	// WithUser puts the authenticated user where the host's own code reads it, e.g.
 	// auth.WithUser(ctx, user.(*models.User)): the MCP route has no session.
 	WithUser func(ctx context.Context, user any) context.Context
-	// Path is under the panel prefix; default "mcp".
+	// Path is the endpoint under the panel prefix on the app's API routes, which
+	// carry their own /api prefix: default "mcp", so a panel at /admin serves
+	// /api/admin/mcp.
 	Path string
 	// AllowedOrigins are browser origins that may call the endpoint; a request
 	// without Origin passes.
