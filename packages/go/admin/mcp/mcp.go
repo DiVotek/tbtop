@@ -67,6 +67,13 @@ type Config struct {
 	// execute and every Tool not marked ReadOnly are left out of tools/list
 	// and refused. nil: nobody is read-only.
 	ReadOnly func(r *web.Request, user any) bool
+	// NoPanelTools leaves search, query and execute out: the server offers only
+	// Tools, for a package whose own tools speak its domain (a cms page, not
+	// the editor's form). The zero value keeps the panel tools.
+	NoPanelTools bool
+	// Instructions replace the server's instructions to the agent, which
+	// describe the panel tools; empty keeps them.
+	Instructions string
 }
 
 // Tool is a host tool. Call runs as the authenticated user (WithUser has
@@ -306,7 +313,7 @@ func (s *Server) rpcMessage(r *web.Request, raw any) map[string]any {
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "Tabletop Admin", "version": "1.0.0"},
-			"instructions":    mcpInstructions,
+			"instructions":    or(s.config.Instructions, mcpInstructions),
 		})
 	case "ping":
 		return result(map[string]any{})
@@ -330,7 +337,11 @@ func (s *Server) rpcMessage(r *web.Request, raw any) map[string]any {
 func (s *Server) list(r *web.Request) []any {
 	ro := readOnly(r)
 	var out []any
-	for _, tool := range s.tools().List() {
+	var panel []any
+	if !s.config.NoPanelTools {
+		panel = s.tools().List()
+	}
+	for _, tool := range panel {
 		if name, _ := bag(tool)["name"].(string); ro && name == "execute" {
 			continue
 		}
@@ -366,6 +377,9 @@ func (s *Server) call(r *web.Request, name string, args map[string]any) (any, bo
 		value, err := tool.Call(r, args)
 
 		return value, true, err
+	}
+	if s.config.NoPanelTools {
+		return nil, false, nil
 	}
 	if readOnly(r) && name == "execute" {
 		return nil, true, readOnlyRefusal{name}
