@@ -11,6 +11,11 @@
 //
 // The endpoint is POST /api/{prefix}/{path} in the API group: no session, no
 // CSRF; the agent's token is its auth.
+//
+// Config.Tools adds the host's own tools beside the three (a package can offer
+// task tools, e.g. a whole page in one call), and Config.ReadOnly marks a
+// caller who may only read: execute and the tools not marked ReadOnly are
+// hidden from it and refused.
 package mcp
 
 import (
@@ -53,7 +58,39 @@ type Config struct {
 	FetchRemote FetchRemote
 	// Report receives unexpected tool failures; default slog. The agent gets a generic message.
 	Report func(err error)
+	// Tools are the host's own tools beside search, query and execute, for
+	// work a panel page does not express (e.g. a whole document in one call).
+	Tools []Tool
+	// ReadOnly reports a caller who may only read (e.g. a read-only token):
+	// execute and every Tool not marked ReadOnly are left out of tools/list
+	// and refused. nil: nobody is read-only.
+	ReadOnly func(r *web.Request, user any) bool
 }
+
+// Tool is a host tool. Call runs as the authenticated user (WithUser has
+// set the context); an *admin.HTTPError answers like the built-in tools'
+// (422 with errors as "Validation failed", 403 as "Forbidden: …"), an error
+// with an AgentMessage() string goes back verbatim, any other is reported.
+type Tool struct {
+	Name, Description string
+	// InputSchema is the JSON schema of the arguments; default an empty object.
+	InputSchema map[string]any
+	// ReadOnly marks a tool that changes nothing: a read-only caller may run it.
+	ReadOnly bool
+	Call     func(r *web.Request, args map[string]any) (any, error)
+}
+
+// readOnlyRefusal is a write tool called by a read-only caller.
+type readOnlyRefusal struct{ tool string }
+
+func (e readOnlyRefusal) Error() string { return e.AgentMessage() }
+func (e readOnlyRefusal) AgentMessage() string {
+	return fmt.Sprintf("Tool %q changes data, and this caller may only read.", e.tool)
+}
+
+type readOnlyKey struct{}
+
+func readOnly(r *web.Request) bool { v, _ := r.Context().Value(readOnlyKey{}).(bool); return v }
 
 // FetchRemote downloads a {url} an agent sent for an upload field. It owns the
 // SSRF policy: PublicOnlyFetch reaches public addresses only.
@@ -77,6 +114,17 @@ func (s *Server) Register(app *laravel.Registrar) error {
 	}
 	if s.config.Authenticate == nil {
 		return errors.New("mcp: Config.Authenticate is required: without it the panel would be served to anyone")
+	}
+	builtIn := []string{"search", "query", "execute"}
+	seen := map[string]bool{}
+	for _, tool := range s.config.Tools {
+		switch {
+		case tool.Name == "" || tool.Call == nil:
+			return errors.New("mcp: a Config.Tools entry needs a Name and a Call")
+		case slices.Contains(builtIn, tool.Name) || seen[tool.Name]:
+			return fmt.Errorf("mcp: tool %q is declared twice", tool.Name)
+		}
+		seen[tool.Name] = true
 	}
 	prefix, pages := s.tools().Paths()
 	for _, page := range pages {
@@ -149,6 +197,9 @@ func (s *Server) serve(r *web.Request) *web.Response {
 	ctx := agent.WithCall(r.Context(), user, settings)
 	if s.config.WithUser != nil {
 		ctx = s.config.WithUser(ctx, user)
+	}
+	if s.config.ReadOnly != nil && s.config.ReadOnly(r, user) {
+		ctx = context.WithValue(ctx, readOnlyKey{}, true)
 	}
 	r = r.WithContext(ctx)
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
@@ -258,10 +309,10 @@ func (s *Server) rpcMessage(r *web.Request, raw any) map[string]any {
 	case "ping":
 		return result(map[string]any{})
 	case "tools/list":
-		return result(map[string]any{"tools": s.tools().List()})
+		return result(map[string]any{"tools": s.list(r)})
 	case "tools/call":
 		name, _ := params["name"].(string)
-		value, found, err := s.tools().Call(r, name, bag(params["arguments"]))
+		value, found, err := s.call(r, name, bag(params["arguments"]))
 		if !found {
 			return rpcErrorBody(id, -32602, fmt.Sprintf("Unknown tool %q.", name))
 		}
@@ -270,6 +321,55 @@ func (s *Server) rpcMessage(r *web.Request, raw any) map[string]any {
 	}
 
 	return rpcErrorBody(id, -32601, fmt.Sprintf("Method %q not found.", method))
+}
+
+// list is the tools a caller sees: the panel's, then the host's; a read-only
+// caller sees only those that change nothing.
+func (s *Server) list(r *web.Request) []any {
+	ro := readOnly(r)
+	var out []any
+	for _, tool := range s.tools().List() {
+		if name, _ := bag(tool)["name"].(string); ro && name == "execute" {
+			continue
+		}
+		out = append(out, tool)
+	}
+	for _, tool := range s.config.Tools {
+		if ro && !tool.ReadOnly {
+			continue
+		}
+		schema := tool.InputSchema
+		if schema == nil {
+			schema = map[string]any{"type": "object", "properties": map[string]any{}}
+		}
+		out = append(out, map[string]any{
+			"name": tool.Name, "description": tool.Description, "inputSchema": schema,
+			"annotations": map[string]any{"readOnlyHint": tool.ReadOnly},
+		})
+	}
+
+	return out
+}
+
+// call runs a panel or host tool; a read-only caller is refused the ones
+// that change data.
+func (s *Server) call(r *web.Request, name string, args map[string]any) (any, bool, error) {
+	for _, tool := range s.config.Tools {
+		if tool.Name != name {
+			continue
+		}
+		if readOnly(r) && !tool.ReadOnly {
+			return nil, true, readOnlyRefusal{name}
+		}
+		value, err := tool.Call(r, args)
+
+		return value, true, err
+	}
+	if readOnly(r) && name == "execute" {
+		return nil, true, readOnlyRefusal{name}
+	}
+
+	return s.tools().Call(r, name, args)
 }
 
 // answer turns outcomes an agent can act on into tool errors with a readable

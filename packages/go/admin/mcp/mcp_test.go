@@ -91,3 +91,76 @@ func TestAGateErrorIsAFailureNotARefusal(t *testing.T) {
 	}
 	client.WithHeader("X-User", "ada").PostJSON("/api/admin/mcp", ping).AssertOK()
 }
+
+func rpc(method string, params map[string]any) map[string]any {
+	return map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+}
+
+// A host tool sits beside search, query and execute; a read-only caller sees
+// and runs only the tools that change nothing.
+func TestHostToolsAndAReadOnlyCaller(t *testing.T) {
+	p := panel("posts")
+	var ran []string
+	tool := func(name string, readOnly bool) mcp.Tool {
+		return mcp.Tool{Name: name, Description: name, ReadOnly: readOnly, Call: func(_ *web.Request, args map[string]any) (any, error) {
+			ran = append(ran, name)
+
+			return map[string]any{"got": args["x"]}, nil
+		}}
+	}
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
+		admin.New(p),
+		mcp.New(p, mcp.Config{
+			Authenticate: func(r *web.Request) any { return r.Header.Get("X-User") },
+			ReadOnly:     func(_ *web.Request, user any) bool { return user == "reader" },
+			Tools:        []mcp.Tool{tool("site_describe", true), tool("site_save", false)},
+		}),
+	}})
+
+	names := func(user string) string {
+		body := client.WithHeader("X-User", user).PostJSON("/api/admin/mcp", rpc("tools/list", nil)).AssertOK().Body
+		var out []string
+		for _, name := range []string{"search", "query", "execute", "site_describe", "site_save"} {
+			if strings.Contains(body, `"name":"`+name+`"`) {
+				out = append(out, name)
+			}
+		}
+
+		return strings.Join(out, ",")
+	}
+	if got := names("ada"); got != "search,query,execute,site_describe,site_save" {
+		t.Errorf("writer sees %s", got)
+	}
+	if got := names("reader"); got != "search,query,site_describe" {
+		t.Errorf("reader sees %s", got)
+	}
+
+	call := func(user, name string) string {
+		return client.WithHeader("X-User", user).PostJSON("/api/admin/mcp",
+			rpc("tools/call", map[string]any{"name": name, "arguments": map[string]any{"x": 1}})).AssertOK().Body
+	}
+	if body := call("ada", "site_save"); !strings.Contains(body, `{\"got\":1}`) {
+		t.Errorf("site_save answered %s", body)
+	}
+	if body := call("reader", "site_save"); !strings.Contains(body, `"isError":true`) || !strings.Contains(body, "may only read") {
+		t.Errorf("reader site_save answered %s", body)
+	}
+	if body := call("reader", "execute"); !strings.Contains(body, "may only read") {
+		t.Errorf("reader execute answered %s", body)
+	}
+	call("reader", "site_describe")
+	if strings.Join(ran, ",") != "site_save,site_describe" {
+		t.Errorf("ran %v", ran)
+	}
+}
+
+func TestAToolNamedTwiceDoesNotStart(t *testing.T) {
+	noop := func(*web.Request, map[string]any) (any, error) { return nil, nil }
+	err := start(mcp.New(panel("posts"), mcp.Config{
+		Authenticate: func(*web.Request) any { return nil },
+		Tools:        []mcp.Tool{{Name: "query", Call: noop}},
+	}))
+	if err == nil || !strings.Contains(err.Error(), `tool "query" is declared twice`) {
+		t.Fatalf("got %v", err)
+	}
+}
