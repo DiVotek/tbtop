@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go.laravel.com/date"
 	"go.laravel.com/web"
 )
 
@@ -79,7 +80,7 @@ func tableExport(c *endpointCtx) (any, error) {
 	}
 	name, _ := params["filename"].(string)
 	if name == "" {
-		name = table.Name() + "-" + time.Now().Format("2006-01-02")
+		name = table.Name() + "-" + date.Now(c.r.Context()).In(ctx.location()).Format("2006-01-02")
 	}
 	name += "." + format
 	rows := func(yield func([][]any) error) error {
@@ -273,7 +274,7 @@ func exportCell(ctx *Ctx, col *Column, value any) any {
 		return strings.Join(parts, ", ")
 	}
 	if t, ok := value.(time.Time); ok {
-		return t.UTC().Format(time.RFC3339)
+		return t.In(ctx.location()).Format(time.RFC3339)
 	}
 
 	return phpString(value)

@@ -38,9 +38,7 @@ func (p *Panel) buildCtx(r *web.Request, locales func(*web.Request) ([]string, s
 	if def != "" {
 		ctx.DefaultContentLocale = def
 	}
-	if a := From(r.Context()); a != nil && a.zone != nil {
-		ctx.Timezone = a.zone
-	}
+	ctx.Timezone = Timezone(r.Context())
 	ctx.UnsavedGuard = !p.DisableUnsavedGuard
 	user := ctx.User
 	switch {
