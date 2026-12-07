@@ -227,8 +227,7 @@ func errorResponse(err error) *web.Response {
 	if errors.As(err, &denial) {
 		return web.JSON(map[string]any{"message": denial.Error()}).WithStatus(cmp.Or(denial.Status, http.StatusForbidden))
 	}
-	var missing *db.NotFoundError
-	if errors.As(err, &missing) {
+	if db.IsNotFound(err) {
 		return web.JSON(map[string]any{"message": "Record not found."}).WithStatus(http.StatusNotFound)
 	}
 

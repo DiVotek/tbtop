@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 )
@@ -794,11 +795,19 @@ func (p *Panel) page(r *web.Request, path string) *web.Response {
 	return p.pageError(r, err)
 }
 
-// pageError renders a 404 or 403 a page raises as a page, not raw JSON.
+// pageError renders a 404 or 403 a page raises as a page, not raw JSON. A
+// missing row from the database (model.Find, db.First, sql.ErrNoRows) is a 404
+// too, as ModelNotFoundException is in Laravel.
 func (p *Panel) pageError(r *web.Request, err error) *web.Response {
+	if r.ExpectsJSON() {
+		return errorResponse(err)
+	}
 	var httpErr *HTTPError
-	if asHTTP(err, &httpErr) && (httpErr.Status == http.StatusNotFound || httpErr.Status == http.StatusForbidden) && !r.ExpectsJSON() {
+	if asHTTP(err, &httpErr) && (httpErr.Status == http.StatusNotFound || httpErr.Status == http.StatusForbidden) {
 		return p.errorPage(r, httpErr.Status)
+	}
+	if db.IsNotFound(err) {
+		return p.errorPage(r, http.StatusNotFound)
 	}
 
 	return errorResponse(err)
