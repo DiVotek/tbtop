@@ -118,7 +118,9 @@ func (page *Page) applyEdits(s *S, ctx *PageCtx, tree any, header []any) (any, [
 		}
 	}
 
-	markAddedFields(ctx.Ctx, fields, v.root)
+	if err := markAddedFields(ctx.Ctx, fields, v.root); err != nil {
+		return nil, nil, fmt.Errorf("admin: page %q: %w", page.routeName(), err)
+	}
 
 	return v.root, v.header, nil
 }

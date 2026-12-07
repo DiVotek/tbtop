@@ -127,7 +127,8 @@ func (s *Spot) Replace(node Node) {
 }
 
 // Remove takes the node out; its forms, tables and actions stop answering,
-// so a removed button cannot be called either.
+// so a removed button cannot be called either. A field of a typed form's input
+// (FormFor) cannot be taken out: the form would save its zero value.
 func (s *Spot) Remove() {
 	s.edit(func(list []any, i int) []any {
 		closeTree(list[i])

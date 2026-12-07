@@ -327,3 +327,23 @@ type failures struct {
 
 func (f *failures) Errorf(format string, args ...any) { f.errors += fmt.Sprintf(format, args...) }
 func (f *failures) Helper()                           {}
+
+// A host that takes a field out of a typed form would have the package save
+// its zero value: the edit fails, naming the field and the input type.
+func TestTakingATypedFormsFieldOutFailsTheEdit(t *testing.T) {
+	var saved blogInput
+	panel := typedBlogPanel(&saved)
+	panel.Modify("post", func(p *admin.Page) {
+		p.EditView(func(_ *admin.S, _ *admin.PageCtx, v *admin.View) error {
+			v.Field("slug").Remove()
+
+			return nil
+		})
+	})
+	spy := &failures{TB: t}
+	admintest.New(spy, install(t, panel).Client, "/admin").CheckPages(panel, nil)
+
+	if !strings.Contains(spy.errors, `field "slug" is part of form "post"'s input`) {
+		t.Fatalf("CheckPages reported %q", spy.errors)
+	}
+}

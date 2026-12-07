@@ -2,9 +2,12 @@ package admin
 
 import (
 	"context"
+	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 )
 
@@ -116,6 +119,11 @@ func (f *FormEdit) form() (*FormBuilder, bool) {
 // added, read from its own tables. The package's own values win.
 func (f *FormEdit) Fill(values map[string]any) {
 	if form, ok := f.form(); ok {
+		// A copy: the record may be a map the package keeps beyond the request.
+		form.record = maps.Clone(form.record)
+		if form.record == nil {
+			form.record = map[string]any{}
+		}
 		for key, value := range values {
 			if _, taken := form.record[key]; !taken {
 				form.record[key] = value
@@ -164,8 +172,10 @@ func (f *FormEdit) wrapSubmit(before, after SubmitHook) {
 	}
 }
 
-// inTransaction runs fn in a database transaction with actx bound to it; with
-// no database to begin one on (none configured), fn runs without.
+// inTransaction runs fn in a database transaction with actx bound to it. An
+// application with no database URL runs fn without one; with a database, a
+// transaction that cannot begin fails the submit, so fn never runs outside the
+// transaction it was promised.
 func inTransaction(actx *ActionCtx, fn func(*ActionCtx) (Outcome, error)) (Outcome, error) {
 	if !hasApplication(actx) {
 		return fn(actx)
@@ -183,7 +193,7 @@ func inTransaction(actx *ActionCtx, fn func(*ActionCtx) (Outcome, error)) (Outco
 
 		return err
 	})
-	if !ran {
+	if !ran && config.From(actx).Database.URL == "" {
 		return fn(actx)
 	}
 
@@ -218,8 +228,18 @@ func formFieldNames(ctx *Ctx, root any) map[*FormBuilder][]string {
 
 // markAddedFields records the fields the edits added to each form: a typed
 // form's input type does not hold them, so its check and decode leave them out.
-func markAddedFields(ctx *Ctx, before map[*FormBuilder][]string, root any) {
-	for form, names := range formFieldNames(ctx, root) {
+// A field the edits took out of a typed form fails: the package's handler
+// would get its zero value and save it over the record's.
+func markAddedFields(ctx *Ctx, before map[*FormBuilder][]string, root any) error {
+	after := formFieldNames(ctx, root)
+	for form, names := range before {
+		for _, name := range names {
+			if !slices.Contains(after[form], name) && form.inputHolds(name) {
+				return fmt.Errorf("field %q is part of form %q's input (%s): an edit cannot take it out, or the form saves its zero value; move or wrap it instead", name, form.name, form.inputType)
+			}
+		}
+	}
+	for form, names := range after {
 		if _, existed := before[form]; !existed {
 			continue
 		}
@@ -229,4 +249,15 @@ func markAddedFields(ctx *Ctx, before map[*FormBuilder][]string, root any) {
 			}
 		}
 	}
+
+	return nil
+}
+
+// inputHolds reports a typed form whose input struct has a field named name.
+func (f *FormBuilder) inputHolds(name string) bool {
+	if f.inputType == nil || deref(f.inputType).Kind() != reflect.Struct {
+		return false
+	}
+
+	return slices.ContainsFunc(structFields(deref(f.inputType)), func(sf inputField) bool { return sf.name == name })
 }
