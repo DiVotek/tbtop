@@ -48,12 +48,15 @@ async function mountedEditor(container: HTMLElement): Promise<LexicalEditor> {
 	return editor;
 }
 
-function fakeClient(uploads: Array<{ path: string; body: FormData }>): AdminClient {
+function fakeClient(
+	uploads: Array<{ path: string; body: FormData }>,
+	id: unknown = 7,
+): AdminClient {
 	const client = {
 		upload: async (path: string, body: FormData) => {
 			uploads.push({ path, body });
 			return {
-				id: 7,
+				id,
 				name: "dog.png",
 				folderId: null,
 				mime: "image/png",
@@ -132,6 +135,39 @@ describe("richtext images", () => {
 			src: "/media/dog.png",
 			alt: "A dog",
 		});
+	});
+});
+
+describe("an upload with no usable media id", () => {
+	it("inserts nothing", async () => {
+		const uploads: Array<{ path: string; body: FormData }> = [];
+		const { container } = render(
+			<ClientProvider client={fakeClient(uploads, "abc")} apiBase="/admin/api">
+				<RichtextForm
+					name="body"
+					value={documentOf([EMPTY_PARAGRAPH])}
+					options={{ images: true }}
+					onChange={() => {}}
+				/>
+			</ClientProvider>,
+		);
+		const editor = await mountedEditor(container);
+		const file = new File(["png"], "dog.png", { type: "image/png" });
+		act(() => {
+			editor.update(() => {
+				editor.dispatchCommand(DRAG_DROP_PASTE, [file]);
+			});
+		});
+
+		await waitFor(() => expect(uploads).toHaveLength(1));
+		await waitFor(() =>
+			expect(container.querySelector('[data-testid="richtext-image-uploading"]')).toBeNull(),
+		);
+		const types = editor
+			.getEditorState()
+			.toJSON()
+			.root.children.map((node) => node.type);
+		expect(types).not.toContain("image");
 	});
 });
 
