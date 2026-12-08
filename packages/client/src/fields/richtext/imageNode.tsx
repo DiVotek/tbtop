@@ -31,7 +31,7 @@ export function previewSrc(src: unknown): string {
 		return "";
 	}
 	const trimmed = src.trim();
-	// Browsers drop tabs and newlines inside a URL and read \ as /: "/\\host" is "//host".
+	// Browsers drop tabs and newlines in a URL and read \\ as /.
 	if (/[\t\r\n\\]/.test(trimmed)) {
 		return "";
 	}
