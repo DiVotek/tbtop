@@ -143,6 +143,8 @@ describe("picture preview URL", () => {
 		);
 		for (const bad of [
 			"//evil.example/x.png",
+			"/\t/evil.example/x.png",
+			"/\\evil.example/x.png",
 			"javascript:alert(1)",
 			"data:image/png;base64,AA",
 			12,

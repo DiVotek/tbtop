@@ -31,6 +31,10 @@ export function previewSrc(src: unknown): string {
 		return "";
 	}
 	const trimmed = src.trim();
+	// Browsers drop tabs and newlines inside a URL and read \ as /: "/\\host" is "//host".
+	if (/[\t\r\n\\]/.test(trimmed)) {
+		return "";
+	}
 	if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
 		return trimmed;
 	}
@@ -60,7 +64,7 @@ export class ImageNode extends DecoratorNode<ReactNode> {
 	static override importJSON(serialized: SerializedImageNode): ImageNode {
 		return new ImageNode({
 			mediaId: Number(serialized.mediaId),
-			src: previewSrc(serialized.src),
+			src: typeof serialized.src === "string" ? serialized.src : "",
 			alt: typeof serialized.alt === "string" ? serialized.alt : "",
 		});
 	}
@@ -68,7 +72,8 @@ export class ImageNode extends DecoratorNode<ReactNode> {
 	constructor({ mediaId, src, alt }: ImageContent, key?: NodeKey) {
 		super(key);
 		this.__mediaId = mediaId;
-		this.__src = src;
+		// Every way in (a stored document, the picker, an upload) is filtered.
+		this.__src = previewSrc(src);
 		this.__alt = alt;
 	}
 
