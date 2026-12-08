@@ -23,6 +23,25 @@ export type SerializedImageNode = Spread<
 type ImageContent = Pick<SerializedImageNode, "mediaId" | "src" | "alt">;
 
 /**
+ * A stored preview URL kept only as a site path or an http(s) URL: a crafted
+ * document must not point the admin's preview at data: or script URLs.
+ */
+export function previewSrc(src: unknown): string {
+	if (typeof src !== "string") {
+		return "";
+	}
+	const trimmed = src.trim();
+	// Browsers drop tabs and newlines in a URL and read \\ as /.
+	if (/[\t\r\n\\]/.test(trimmed)) {
+		return "";
+	}
+	if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+		return trimmed;
+	}
+	return /^https?:\/\//i.test(trimmed) ? trimmed : "";
+}
+
+/**
  * A block-level picture from the media library. Registered on every richtext
  * editor and view, so a stored image loads even where inserting is off.
  */
@@ -53,7 +72,8 @@ export class ImageNode extends DecoratorNode<ReactNode> {
 	constructor({ mediaId, src, alt }: ImageContent, key?: NodeKey) {
 		super(key);
 		this.__mediaId = mediaId;
-		this.__src = src;
+		// Every way in (a stored document, the picker, an upload) is filtered.
+		this.__src = previewSrc(src);
 		this.__alt = alt;
 	}
 
