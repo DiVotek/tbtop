@@ -47,10 +47,10 @@ async function mountedEditor(container: HTMLElement): Promise<LexicalEditor> {
 	return editor;
 }
 
-function fakeClient(uploads: FormData[]): AdminClient {
+function fakeClient(uploads: Array<{ path: string; body: FormData }>): AdminClient {
 	const client = {
-		upload: async (_path: string, body: FormData) => {
-			uploads.push(body);
+		upload: async (path: string, body: FormData) => {
+			uploads.push({ path, body });
 			return {
 				id: 7,
 				name: "dog.png",
@@ -93,10 +93,10 @@ describe("richtext images", () => {
 	});
 
 	it("uploads a dropped picture to the media library and inserts it", async () => {
-		const uploads: FormData[] = [];
+		const uploads: Array<{ path: string; body: FormData }> = [];
 		const emitted: Array<RichtextValue | null> = [];
 		const { container } = render(
-			<ClientProvider client={fakeClient(uploads)}>
+			<ClientProvider client={fakeClient(uploads)} apiBase="/admin/api">
 				<RichtextForm
 					name="body"
 					value={documentOf([EMPTY_PARAGRAPH])}
@@ -118,10 +118,13 @@ describe("richtext images", () => {
 
 		await waitFor(() => expect(JSON.stringify(emitted.at(-1))).toContain('"type":"image"'));
 		expect(uploads).toHaveLength(1);
-		expect(uploads[0]?.get("file")).toBeInstanceOf(File);
+		// Under the admin API base, as the library's own uploads.
+		expect(uploads[0]?.path).toBe("/admin/api/media/upload");
+		expect(uploads[0]?.body.get("file")).toBeInstanceOf(File);
 		const children = editor.getEditorState().toJSON().root.children;
 		// No caret (the editor was never focused), so the picture is appended.
-		expect(children.find((node) => node.type === "image")).toEqual({
+		const picture: unknown = children.find((node) => node.type === "image");
+		expect(picture).toEqual({
 			type: "image",
 			version: 1,
 			mediaId: 7,

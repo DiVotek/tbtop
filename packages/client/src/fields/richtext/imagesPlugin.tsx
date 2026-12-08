@@ -4,11 +4,11 @@ import { DRAG_DROP_PASTE } from "@lexical/rich-text";
 import { $getNodeByKey, COMMAND_PRIORITY_LOW, type NodeKey } from "lexical";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useClient } from "../../data/client";
 import { useTranslation } from "../../i18n/i18n";
 import { extractMessage, isImageMime, uploadMediaItem } from "../../media/mediaApiHelpers";
 import { MediaPickerModal } from "../../media/mediaPickerField";
 import type { MediaItem } from "../../media/types";
+import { useMediaClient } from "../../media/useMediaApi";
 import { $captureInsertTarget, $insertEmbedAt, type InsertTarget } from "./embedInsert";
 import { ImageAltDialog } from "./imageAltDialog";
 import { $createImageNode, $isImageNode } from "./imageNode";
@@ -40,7 +40,8 @@ function $insertImage(target: InsertTarget, item: MediaItem): void {
 
 function ActiveImages({ disabled, children }: { disabled: boolean; children: ReactNode }) {
 	const t = useTranslation();
-	const client = useClient();
+	// Media paths live under the admin API base, as the library's own uploads do.
+	const client = useMediaClient();
 	const [editor] = useLexicalComposerContext();
 	const [picking, setPicking] = useState<InsertTarget | undefined>(undefined);
 	const [altFor, setAltFor] = useState<{ key: NodeKey; alt: string } | null>(null);
