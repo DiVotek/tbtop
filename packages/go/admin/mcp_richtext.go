@@ -16,6 +16,7 @@ var (
 		"code": richtextElement, "code-highlight": richtextText,
 		"link": append(slices.Clone(richtextElement), "url"), "autolink": append(slices.Clone(richtextElement), "url"),
 		"embed": {"id", "kind", "data", "version"},
+		"image": {"mediaId", "src", "alt", "version"},
 	}
 )
 
