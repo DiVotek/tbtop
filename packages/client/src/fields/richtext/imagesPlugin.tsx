@@ -30,11 +30,13 @@ export function ImagesPlugin({ enabled, disabled, children }: ImagesPluginProps)
 	return <ActiveImages disabled={disabled}>{children}</ActiveImages>;
 }
 
-function $insertImage(target: InsertTarget, item: MediaItem): void {
+/** The media id of a library item; null when the API answered something unusable. */
+function mediaIdOf(item: MediaItem): number | null {
 	const mediaId = Number(item.id);
-	if (!Number.isInteger(mediaId) || mediaId < 1) {
-		return;
-	}
+	return Number.isInteger(mediaId) && mediaId > 0 ? mediaId : null;
+}
+
+function $insertImage(target: InsertTarget, item: MediaItem, mediaId: number): void {
 	$insertEmbedAt(target, $createImageNode({ mediaId, src: item.url, alt: item.alt ?? "" }));
 }
 
@@ -47,22 +49,27 @@ function ActiveImages({ disabled, children }: { disabled: boolean; children: Rea
 	const [altFor, setAltFor] = useState<{ key: NodeKey; alt: string } | null>(null);
 	const [uploading, setUploading] = useState(0);
 	const mounted = useRef(true);
-	useEffect(
-		() => () => {
+	useEffect(() => {
+		// Set again on mount: StrictMode unmounts and remounts once.
+		mounted.current = true;
+		return () => {
 			mounted.current = false;
-		},
-		[],
-	);
+		};
+	}, []);
 
 	// Uploads a file, inserts it at target; returns the caret after it.
 	const uploadOne = useCallback(
 		async (file: File, target: InsertTarget): Promise<InsertTarget> => {
 			try {
 				const item = await uploadMediaItem(client, { file, folderId: null });
+				const mediaId = mediaIdOf(item);
+				if (mediaId === null) {
+					throw new Error(`no media id in the upload answer (${String(item.id)})`);
+				}
 				let next = target;
 				editor.update(
 					() => {
-						$insertImage(target, item);
+						$insertImage(target, item, mediaId);
 						next = $captureInsertTarget();
 					},
 					{ discrete: true },
@@ -157,8 +164,9 @@ function ActiveImages({ disabled, children }: { disabled: boolean; children: Rea
 				onSelect={(item) => {
 					const target = picking ?? null;
 					setPicking(undefined);
-					if (isImageMime(item.mime)) {
-						editor.update(() => $insertImage(target, item));
+					const mediaId = mediaIdOf(item);
+					if (isImageMime(item.mime) && mediaId !== null) {
+						editor.update(() => $insertImage(target, item, mediaId));
 					}
 					refocus();
 				}}

@@ -4,6 +4,7 @@ import { DRAG_DROP_PASTE } from "@lexical/rich-text";
 import { act, render, waitFor } from "@testing-library/react";
 import type { LexicalEditor, SerializedEditorState } from "lexical";
 import { type AdminClient, ClientProvider } from "../../data/client";
+import { previewSrc } from "./imageNode";
 import { RichtextForm, type RichtextValue } from "./richtextField";
 
 const EMPTY_PARAGRAPH = {
@@ -131,5 +132,22 @@ describe("richtext images", () => {
 			src: "/media/dog.png",
 			alt: "A dog",
 		});
+	});
+});
+
+describe("picture preview URL", () => {
+	it("keeps a site path or an http(s) URL and nothing else", () => {
+		expect(previewSrc("/storage/cat.webp")).toBe("/storage/cat.webp");
+		expect(previewSrc("https://cdn.example.com/cat.webp")).toBe(
+			"https://cdn.example.com/cat.webp",
+		);
+		for (const bad of [
+			"//evil.example/x.png",
+			"javascript:alert(1)",
+			"data:image/png;base64,AA",
+			12,
+		]) {
+			expect(previewSrc(bad)).toBe("");
+		}
 	});
 });
