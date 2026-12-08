@@ -227,6 +227,7 @@ jobs:
         env:
           DATABASE_URL: "sqlite::memory:"
         run: |
+          go mod tidy -diff
           go vet ./...
           go test ./...
 

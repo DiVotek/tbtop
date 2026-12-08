@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"log/slog"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 )
@@ -19,7 +21,7 @@ func IssueToken(ctx context.Context, userID int64, name string) (string, error) 
 		return "", err
 	}
 	plain := hex.EncodeToString(raw)
-	now := time.Now()
+	now := date.Now(ctx)
 	err := db.Table("personal_access_tokens").Insert(ctx, db.Values{
 		"user_id": userID, "name": name, "token": hashToken(plain), "created_at": now, "updated_at": now,
 	})
@@ -32,8 +34,7 @@ func UserByToken(ctx context.Context, plain string) *User {
 	if plain == "" {
 		return nil
 	}
-	tokens := db.Table("personal_access_tokens").WhereEq("token", hashToken(plain))
-	userID, err := tokens.Value[int64](ctx, "user_id")
+	userID, err := db.Table("personal_access_tokens").WhereEq("token", hashToken(plain)).Value[int64](ctx, "user_id")
 	if err != nil {
 		return nil
 	}
@@ -41,7 +42,10 @@ func UserByToken(ctx context.Context, plain string) *User {
 	if err != nil {
 		return nil
 	}
-	_, _ = db.Table("personal_access_tokens").WhereEq("token", hashToken(plain)).Update(ctx, db.Values{"last_used_at": time.Now()})
+	// A failed last_used_at write does not fail the sign-in, but is logged.
+	if _, err := db.Table("personal_access_tokens").WhereEq("token", hashToken(plain)).Update(ctx, db.Values{"last_used_at": date.Now(ctx)}); err != nil {
+		slog.ErrorContext(ctx, "token last_used_at update failed", "error", err)
+	}
 
 	return &user
 }

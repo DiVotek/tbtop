@@ -61,5 +61,9 @@ func apiTokensPage() *admin.Page {
 }
 
 func revokeToken(ctx *admin.ActionCtx, token models.Token) (*admin.Effects, error) {
-	return admin.NewEffects().Notify("Token revoked.").RefreshTable(), model.Delete(ctx, &token)
+	if err := model.Delete(ctx, &token); err != nil {
+		return nil, err
+	}
+
+	return admin.NewEffects().Notify("Token revoked.").RefreshTable(), nil
 }
