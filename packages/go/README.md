@@ -6,8 +6,30 @@ An admin panel builder for [Laravel for Go](https://laravel.com/go/docs): the Go
 
 **Website: [tbtop.dev/go](https://tbtop.dev/go)**
 
-> **Early alpha.** The port runs, but there is no tagged release yet and its API can change at
-> any time. To try it, clone the `go` branch and run the [demo app](../../apps/go-demo).
+API reference: [pkg.go.dev/github.com/DiVotek/tbtop/packages/go/admin](https://pkg.go.dev/github.com/DiVotek/tbtop/packages/go/admin).
+
+> **0.x.** The Go module ships in lockstep with `tbtop/admin`: one version, one release. Until
+> 1.0 a minor release may change the API; [UPGRADE.md](../../UPGRADE.md) lists the steps.
+
+## Install
+
+Go 1.27+ and a [Laravel for Go](https://laravel.com/go/docs) app:
+
+```bash
+go get github.com/DiVotek/tbtop/packages/go@latest
+```
+
+The module is `github.com/DiVotek/tbtop/packages/go`; its tags are `packages/go/vX.Y.Z`, the
+same version as `tbtop/admin` and `@tbtop/inertia-admin`. Import the packages you use:
+
+| Import | What |
+|---|---|
+| `github.com/DiVotek/tbtop/packages/go/admin` | DSL, panels, pages, the panel package (`admin.New`) |
+| `github.com/DiVotek/tbtop/packages/go/admin/mcp` | MCP server for AI agents (`mcp.New`) |
+| `github.com/DiVotek/tbtop/packages/go/admin/admintest` | test helpers that drive a panel like the client does |
+| `github.com/DiVotek/tbtop/packages/go/enum` | enum cases, labels and colors without importing the admin |
+
+The [demo app](../../apps/go-demo) uses every feature.
 
 ## Usage
 
