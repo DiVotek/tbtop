@@ -85,37 +85,36 @@ export class Registry {
 	}
 
 	findCreatableSelect(name: string): Select | null {
-		return this.findField(
-			(f): f is Select =>
-				f instanceof Select && f.name === name && f.creatableClosure() !== undefined,
+		return this.findNamed(
+			name,
+			(f): f is Select => f instanceof Select && f.creatableClosure() !== undefined,
 		);
 	}
 
 	findQueryableSelect(name: string): Select | null {
-		return this.findField(
-			(f): f is Select =>
-				f instanceof Select && f.name === name && f.queryClosure() !== undefined,
+		return this.findNamed(
+			name,
+			(f): f is Select => f instanceof Select && f.queryClosure() !== undefined,
 		);
 	}
 
 	findDaterangeField(name: string): Daterange | null {
-		return this.findField(
+		return this.findNamed(
+			name,
 			(f): f is Daterange =>
-				f instanceof Daterange &&
-				f.name === name &&
-				f.disabledRangesClosure() !== undefined,
+				f instanceof Daterange && f.disabledRangesClosure() !== undefined,
 		);
 	}
 
 	findRelationField(name: string): Relation | null {
-		return this.findField(
-			(f): f is Relation =>
-				f instanceof Relation && f.name === name && f.queryClosure() !== undefined,
+		return this.findNamed(
+			name,
+			(f): f is Relation => f instanceof Relation && f.queryClosure() !== undefined,
 		);
 	}
 
 	findUploadField(name: string): Upload | null {
-		return this.findField((f): f is Upload => f instanceof Upload && f.name === name);
+		return this.findNamed(name, (f): f is Upload => f instanceof Upload);
 	}
 
 	findEmbed(fieldName: string, kind: string): Embed | null {
@@ -128,6 +127,14 @@ export class Registry {
 
 	findLiveRegion(name: string): LiveRegion | null {
 		return this.searchForms((form) => form.findLiveRegion(name));
+	}
+
+	/** A field endpoint's field: by its dotted repeater path, or the first so named. */
+	private findNamed<T extends Field>(
+		name: string,
+		matches: (field: Field) => field is T,
+	): T | null {
+		return this.searchForms((form) => form.findNamedField(name, matches));
 	}
 
 	private findField<T extends Field>(matches: (field: Field) => field is T): T | null {

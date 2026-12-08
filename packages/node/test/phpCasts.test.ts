@@ -25,6 +25,7 @@ describe("PHP parity of small casts", () => {
 			]),
 		);
 		expect(attributes).toEqual({
+			title: "Title",
 			"title.en": "Title (en)",
 			"title.uk": "Title (uk)",
 			tags: "Tags",
