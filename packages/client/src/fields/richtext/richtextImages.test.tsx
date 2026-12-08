@@ -139,10 +139,10 @@ describe("richtext images", () => {
 });
 
 describe("an upload with no usable media id", () => {
-	it("inserts nothing", async () => {
+	it.each([["abc"], ["0x7"], [true]])("inserts nothing for id %p", async (id) => {
 		const uploads: Array<{ path: string; body: FormData }> = [];
 		const { container } = render(
-			<ClientProvider client={fakeClient(uploads, "abc")} apiBase="/admin/api">
+			<ClientProvider client={fakeClient(uploads, id)} apiBase="/admin/api">
 				<RichtextForm
 					name="body"
 					value={documentOf([EMPTY_PARAGRAPH])}

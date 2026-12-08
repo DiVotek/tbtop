@@ -32,8 +32,14 @@ export function ImagesPlugin({ enabled, disabled, children }: ImagesPluginProps)
 
 /** The media id of a library item; null when the API answered something unusable. */
 function mediaIdOf(item: MediaItem): number | null {
-	const mediaId = Number(item.id);
-	return Number.isInteger(mediaId) && mediaId > 0 ? mediaId : null;
+	const id: unknown = item.id;
+	let mediaId = Number.NaN;
+	if (typeof id === "number") {
+		mediaId = id;
+	} else if (typeof id === "string" && /^\d+$/.test(id)) {
+		mediaId = Number(id);
+	}
+	return Number.isSafeInteger(mediaId) && mediaId > 0 ? mediaId : null;
 }
 
 function $insertImage(target: InsertTarget, item: MediaItem, mediaId: number): void {
