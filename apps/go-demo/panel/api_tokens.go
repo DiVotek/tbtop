@@ -61,7 +61,13 @@ func apiTokensPage() *admin.Page {
 	}
 }
 
+// revokeToken deletes one of the signed-in user's tokens. The table's Scope
+// already keeps other users' rows out (404); the owner check repeats it here so
+// the action stays safe on its own.
 func revokeToken(ctx *admin.ActionCtx, token models.Token) (*admin.Effects, error) {
+	if user, ok := ctx.User.(*models.User); !ok || user == nil || token.UserID != user.ID {
+		return nil, &admin.HTTPError{Status: 404, Message: "Not Found"}
+	}
 	if err := model.Delete(ctx, &token); err != nil {
 		return nil, err
 	}
