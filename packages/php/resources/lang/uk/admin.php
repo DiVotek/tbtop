@@ -485,6 +485,12 @@ return [
             'embed_cancel' => 'Скасувати',
             'embed_remove' => 'Видалити',
             'embed_unknown' => 'Невідомий блок: {kind}',
+            'image' => 'Зображення',
+            'image_alt' => 'Alt-текст',
+            'image_alt_hint' => 'Описує зображення для скрінрідерів і пошуку. Порожній бере alt із медіабібліотеки.',
+            'image_remove' => 'Видалити зображення',
+            'image_upload_failed' => 'Не вдалося завантажити зображення',
+            'image_uploading' => 'Завантаження зображень…',
             'embed_errors' => [
                 'invalid' => 'Блок «:label» №:n: :message',
                 'malformed' => 'Блок №:n: пошкоджений вузол',

@@ -121,6 +121,13 @@ export const defaultMessages: Messages = {
 	"field.richtext.embed_cancel": "Cancel",
 	"field.richtext.embed_remove": "Remove",
 	"field.richtext.embed_unknown": "Unknown block: {kind}",
+	"field.richtext.image": "Image",
+	"field.richtext.image_alt": "Alt text",
+	"field.richtext.image_alt_hint":
+		"Describes the picture for screen readers and search. Empty uses the media item's own alt.",
+	"field.richtext.image_remove": "Remove image",
+	"field.richtext.image_upload_failed": "Image upload failed",
+	"field.richtext.image_uploading": "Uploading images…",
 	"field.relation.items": "{count} items",
 	"field.repeater.items": "{count} items",
 	"field.repeater.item_singular": "1 item",

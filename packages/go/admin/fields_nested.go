@@ -417,6 +417,13 @@ func (s *S) Richtext(name string) *RichtextField {
 // Placeholder is the empty-editor hint.
 func (f *RichtextField) Placeholder(text string) *RichtextField { return f.Set("placeholder", text) }
 
+// Images lets the editor insert pictures from the media library (Panel.Media):
+// a toolbar button and /image open the picker, a dropped or pasted file is
+// uploaded to the library. The document stores
+// {"type":"image","version":1,"mediaId":12,"src":"…","alt":"…"}: mediaId is
+// what a site renders (the item's current URL), src only the editor preview.
+func (f *RichtextField) Images() *RichtextField { return f.Set("images", true) }
+
 // Embeds are the block kinds the editor inserts as cards, validated on save.
 func (f *RichtextField) Embeds(embeds ...*Embed) *RichtextField {
 	seen := map[string]bool{}

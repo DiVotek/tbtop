@@ -14,12 +14,19 @@ func TestRichtextDocumentsAreCheckedBeforeStoring(t *testing.T) {
 	if err := assertRichtextDocument("body", ok); err != nil {
 		t.Fatalf("valid document refused: %v", err)
 	}
+	picture := map[string]any{"root": map[string]any{"type": "root", "children": []any{
+		map[string]any{"type": "image", "version": 1, "mediaId": 12, "src": "/media/cat.webp", "alt": ""},
+	}, "format": "", "indent": 0, "direction": nil}}
+	if err := assertRichtextDocument("body", picture); err != nil {
+		t.Fatalf("a media library picture refused: %v", err)
+	}
 	if err := assertRichtextDocument("body", nil); err != nil {
 		t.Fatalf("an empty editor is fine: %v", err)
 	}
 	cases := map[string]any{
 		"must be a Lexical editor state":                    "plain text",
 		`unknown richtext node "table"`:                     map[string]any{"root": map[string]any{"type": "root", "children": []any{map[string]any{"type": "table"}}, "format": "", "indent": 0, "direction": nil}},
+		`node "image" at root.children[0] needs mediaId`:    map[string]any{"root": map[string]any{"type": "root", "children": []any{map[string]any{"type": "image", "version": 1, "src": "/x.png", "alt": ""}}, "format": "", "indent": 0, "direction": nil}},
 		`node "paragraph" at root.children[0] needs format`: map[string]any{"root": map[string]any{"type": "root", "children": []any{map[string]any{"type": "paragraph", "children": []any{}}}, "format": "", "indent": 0, "direction": nil}},
 	}
 	for want, doc := range cases {
