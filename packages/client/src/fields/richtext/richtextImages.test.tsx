@@ -1,8 +1,9 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import "./lexicalCore";
 import { DRAG_DROP_PASTE } from "@lexical/rich-text";
 import { act, render, waitFor } from "@testing-library/react";
 import type { LexicalEditor, SerializedEditorState } from "lexical";
+import { toast } from "sonner";
 import { type AdminClient, ClientProvider } from "../../data/client";
 import { previewSrc } from "./imageNode";
 import { RichtextForm, type RichtextValue } from "./richtextField";
@@ -139,7 +140,8 @@ describe("richtext images", () => {
 });
 
 describe("an upload with no usable media id", () => {
-	it.each([["abc"], ["0x7"], [true]])("inserts nothing for id %p", async (id) => {
+	it.each([["abc"], ["0x7"], [true]])("inserts nothing and says so for id %p", async (id) => {
+		const failed = spyOn(toast, "error").mockImplementation(() => "id");
 		const uploads: Array<{ path: string; body: FormData }> = [];
 		const { container } = render(
 			<ClientProvider client={fakeClient(uploads, id)} apiBase="/admin/api">
@@ -168,6 +170,8 @@ describe("an upload with no usable media id", () => {
 			.toJSON()
 			.root.children.map((node) => node.type);
 		expect(types).not.toContain("image");
+		expect(failed).toHaveBeenCalledTimes(1);
+		failed.mockRestore();
 	});
 });
 
