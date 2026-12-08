@@ -1,9 +1,11 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import "./lexicalCore";
 import { DRAG_DROP_PASTE } from "@lexical/rich-text";
 import { act, render, waitFor } from "@testing-library/react";
 import type { LexicalEditor, SerializedEditorState } from "lexical";
+import { toast } from "sonner";
 import { type AdminClient, ClientProvider } from "../../data/client";
+import { previewSrc } from "./imageNode";
 import { RichtextForm, type RichtextValue } from "./richtextField";
 
 const EMPTY_PARAGRAPH = {
@@ -47,12 +49,15 @@ async function mountedEditor(container: HTMLElement): Promise<LexicalEditor> {
 	return editor;
 }
 
-function fakeClient(uploads: Array<{ path: string; body: FormData }>): AdminClient {
+function fakeClient(
+	uploads: Array<{ path: string; body: FormData }>,
+	id: unknown = 7,
+): AdminClient {
 	const client = {
 		upload: async (path: string, body: FormData) => {
 			uploads.push({ path, body });
 			return {
-				id: 7,
+				id,
 				name: "dog.png",
 				folderId: null,
 				mime: "image/png",
@@ -131,5 +136,60 @@ describe("richtext images", () => {
 			src: "/media/dog.png",
 			alt: "A dog",
 		});
+	});
+});
+
+describe("an upload with no usable media id", () => {
+	it.each([["abc"], ["0x7"], [true]])("inserts nothing and says so for id %p", async (id) => {
+		const failed = spyOn(toast, "error").mockImplementation(() => "id");
+		const uploads: Array<{ path: string; body: FormData }> = [];
+		const { container } = render(
+			<ClientProvider client={fakeClient(uploads, id)} apiBase="/admin/api">
+				<RichtextForm
+					name="body"
+					value={documentOf([EMPTY_PARAGRAPH])}
+					options={{ images: true }}
+					onChange={() => {}}
+				/>
+			</ClientProvider>,
+		);
+		const editor = await mountedEditor(container);
+		const file = new File(["png"], "dog.png", { type: "image/png" });
+		act(() => {
+			editor.update(() => {
+				editor.dispatchCommand(DRAG_DROP_PASTE, [file]);
+			});
+		});
+
+		await waitFor(() => expect(uploads).toHaveLength(1));
+		await waitFor(() =>
+			expect(container.querySelector('[data-testid="richtext-image-uploading"]')).toBeNull(),
+		);
+		const types = editor
+			.getEditorState()
+			.toJSON()
+			.root.children.map((node) => node.type);
+		expect(types).not.toContain("image");
+		expect(failed).toHaveBeenCalledTimes(1);
+		failed.mockRestore();
+	});
+});
+
+describe("picture preview URL", () => {
+	it("keeps a site path or an http(s) URL and nothing else", () => {
+		expect(previewSrc("/storage/cat.webp")).toBe("/storage/cat.webp");
+		expect(previewSrc("https://cdn.example.com/cat.webp")).toBe(
+			"https://cdn.example.com/cat.webp",
+		);
+		for (const bad of [
+			"//evil.example/x.png",
+			"/\t/evil.example/x.png",
+			"/\\evil.example/x.png",
+			"javascript:alert(1)",
+			"data:image/png;base64,AA",
+			12,
+		]) {
+			expect(previewSrc(bad)).toBe("");
+		}
 	});
 });
