@@ -7,12 +7,13 @@ import (
 	"app/models"
 )
 
-// apiTokensPage lists the signed-in user's MCP tokens and mints new ones; it is
-// linked from the profile dropdown via Panel.UserMenuItems.
+// tokenInput is what the new-token form submits.
 type tokenInput struct {
 	Name string `json:"name"`
 }
 
+// apiTokensPage lists the signed-in user's MCP tokens and mints new ones; it is
+// linked from the profile dropdown via Panel.UserMenuItems.
 func apiTokensPage() *admin.Page {
 	return &admin.Page{
 		Path:  "api-tokens",
