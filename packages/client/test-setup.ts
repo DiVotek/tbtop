@@ -18,6 +18,12 @@ mock.module("@lexical/react/LexicalMarkdownShortcutPlugin", () => ({
 }));
 
 GlobalRegistrator.register({ url: "http://localhost/" });
+// A browser's window.reportError fires an `error` event; here it would fail
+// the running test as an uncaught error. The admin reports the crashes it
+// catches (reportCaught): fire the event, as a browser does.
+window.reportError = (error: unknown) => {
+	window.dispatchEvent(new ErrorEvent("error", { error, message: String(error) }));
+};
 afterEach(() => cleanup());
 
 // ---------------------------------------------------------------------------
