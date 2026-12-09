@@ -83,6 +83,12 @@ The host app owns auth: a real panel also sets `User`, `LoginPath` and `Logout`.
 [`apps/go-demo/panel`](../../apps/go-demo/panel) for that, and for forms, actions, media and
 the MCP server.
 
+The module needs laravel-go v0.3.0 or newer, where the host's user type implements
+`auth.Authenticatable` (`AuthIdentifier`, `AuthPassword`, `AuthRememberToken`, value
+receivers); [`apps/go-demo/models/user.go`](../../apps/go-demo/models/user.go) shows them.
+Keep `AuthIdentifier` the decimal id (`strconv.FormatInt(u.ID, 10)`), or signed-in admins
+lose their sessions on the upgrade.
+
 ## The client
 
 The panel serves its own prebuilt React client: the build of

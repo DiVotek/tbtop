@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"go.laravel.com/auth"
@@ -21,6 +22,20 @@ type User struct {
 
 	City  *City  `json:"city,omitzero" model:"belongs_to"`
 	Posts []Post `json:"posts,omitzero" model:"has_many,foreign_key=author_id"`
+}
+
+// AuthIdentifier is the user's id as sessions and remember cookies store it.
+func (u User) AuthIdentifier() string { return strconv.FormatInt(u.ID, 10) }
+
+// AuthPassword is the user's password hash.
+func (u User) AuthPassword() string { return u.Password }
+
+// AuthRememberToken is the user's remember token, "" when there is none.
+func (u User) AuthRememberToken() string {
+	if u.RememberToken == nil {
+		return ""
+	}
+	return *u.RememberToken
 }
 
 func CurrentUser(ctx context.Context) *User {
