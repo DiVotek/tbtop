@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use laravel::db::{AnyConnection, Builder, Condition, Order, Value as DbValue, col};
+use laravel::db::{Builder, Condition, Connection, Order, Value as DbValue, col};
 use serde_json::{Map, Value};
 
 use super::backend;
@@ -39,7 +39,7 @@ impl Related<'_> {
     }
 
     /// The related rows of the outer query's current row.
-    fn correlated(&self, connection: &AnyConnection, schema: &TableSchema) -> Builder {
+    fn correlated(&self, connection: &Connection, schema: &TableSchema) -> Builder {
         let link = self.field.link();
         connection
             .table(format!("{} as {ALIAS}", link.table()))
@@ -55,7 +55,7 @@ impl Related<'_> {
     /// Rows with a related row meeting `condition` (built on [`column`](Self::column)).
     pub(super) fn matches(
         &self,
-        connection: &AnyConnection,
+        connection: &Connection,
         schema: &TableSchema,
         condition: Condition,
     ) -> Condition {
@@ -66,7 +66,7 @@ impl Related<'_> {
     /// `RelationSortResolver`.
     pub(super) fn order(
         &self,
-        connection: &AnyConnection,
+        connection: &Connection,
         schema: &TableSchema,
         dir: SortDir,
     ) -> Order {
@@ -85,7 +85,7 @@ impl Related<'_> {
 /// [`CHUNK`] keys) selecting only the related key and the columns the table reads. A row
 /// without a related row gets `null`.
 pub(super) async fn load(
-    connection: &AnyConnection,
+    connection: &Connection,
     schema: &TableSchema,
     related: &[Related<'_>],
     rows: &mut [Map<String, Value>],
@@ -118,7 +118,7 @@ pub(super) async fn load(
 
 /// The related rows of `rows` for one relation, by the text of their related key.
 async fn fetch(
-    connection: &AnyConnection,
+    connection: &Connection,
     schema: &TableSchema,
     key_kind: ColumnKind,
     fields: &[&Related<'_>],

@@ -163,13 +163,13 @@ async fn from_closure(
 #[cfg(test)]
 mod tests {
     use laravel::config::database::{ConnectionConfig, Database};
-    use laravel::db::{AnyConnection, DatabaseManager, Values, col};
+    use laravel::db::{Connection, DatabaseManager, Values, col};
     use serde_json::json;
 
     use super::*;
     use crate::dsl::S;
 
-    async fn countries() -> AnyConnection {
+    async fn countries() -> Connection {
         let mut config = ConnectionConfig::new("sqlite::memory:");
         config.max_connections = 1;
         let connection = DatabaseManager::new(&Database::default(), ".")

@@ -3,7 +3,7 @@
 //! values bind.
 
 use indexmap::IndexMap;
-use laravel::db::{AnyConnection, Builder, Condition, Driver};
+use laravel::db::{Builder, Condition, Connection, Driver};
 
 use crate::error::DriverError;
 
@@ -82,7 +82,7 @@ pub(super) struct TableSchema {
 
 impl TableSchema {
     /// The source's table on `connection`, narrowed to its scope.
-    pub(super) fn scoped(&self, connection: &AnyConnection) -> Builder {
+    pub(super) fn scoped(&self, connection: &Connection) -> Builder {
         let table = connection.table(self.table.as_str());
         match &self.scope {
             Some(scope) => table.filter(scope.clone()),

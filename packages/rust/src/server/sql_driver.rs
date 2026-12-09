@@ -20,7 +20,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use laravel::db::{self, AnyConnection, Builder, Condition, Value as DbValue, Values, col};
+use laravel::db::{self, Builder, Condition, Connection, Value as DbValue, Values, col};
 use serde_json::{Map, Value};
 
 use self::bind::{coerce, coerce_write, date_only};
@@ -40,11 +40,11 @@ pub(crate) enum ConnectionRef {
     /// and open transactions apply).
     Default,
     Named(String),
-    Handle(AnyConnection),
+    Handle(Connection),
 }
 
 impl ConnectionRef {
-    pub(crate) fn resolve(&self) -> Result<AnyConnection, DriverError> {
+    pub(crate) fn resolve(&self) -> Result<Connection, DriverError> {
         match self {
             Self::Default => db::default_connection().map_err(backend),
             Self::Named(name) => db::connection(name).map_err(backend),
@@ -103,7 +103,7 @@ impl SqlDriver {
     }
 
     /// A driver on this connection handle (one from `DatabaseManager::connect`, a test database).
-    pub fn on(connection: AnyConnection) -> Self {
+    pub fn on(connection: Connection) -> Self {
         Self {
             connection: ConnectionRef::Handle(connection),
             ..Self::new()
@@ -128,7 +128,7 @@ impl SqlDriver {
     async fn resolve(
         &self,
         source: &TableSource,
-    ) -> Result<(AnyConnection, TableSchema), DriverError> {
+    ) -> Result<(Connection, TableSchema), DriverError> {
         let table = source.name();
         if !is_table_name(table) {
             return Err(DriverError::UnknownSource(table.to_string()));
@@ -165,7 +165,7 @@ impl SqlDriver {
     /// identifiers of those tables.
     async fn related<'q>(
         &self,
-        connection: &AnyConnection,
+        connection: &Connection,
         schema: &TableSchema,
         fields: &'q [RelatedField],
     ) -> Result<Vec<Related<'q>>, DriverError> {
@@ -198,7 +198,7 @@ impl SqlDriver {
     /// The real columns of `table` on `connection`, read once and cached.
     async fn columns(
         &self,
-        connection: &AnyConnection,
+        connection: &Connection,
         table: &str,
     ) -> Result<Arc<IndexMap<String, ColumnKind>>, DriverError> {
         let cache_key = format!("{}\u{0}{table}", connection.name());
@@ -233,7 +233,7 @@ impl SqlDriver {
 
     /// `query`'s clauses and search on the source's table; no order, no window.
     fn filtered(
-        connection: &AnyConnection,
+        connection: &Connection,
         schema: &TableSchema,
         related: &[Related<'_>],
         query: &TableQuery,
@@ -267,7 +267,7 @@ impl SqlDriver {
 
     /// The row `id` addresses, or [`DriverError::RecordNotFound`] when no row can have that key.
     fn keyed(
-        connection: &AnyConnection,
+        connection: &Connection,
         schema: &TableSchema,
         id: &Value,
     ) -> Result<Builder, DriverError> {
@@ -509,7 +509,7 @@ fn find<'a, 'q>(related: &'a [Related<'q>], name: &str) -> Option<&'a Related<'q
 /// One [`Clause`] as a builder condition; `None` when it filters nothing. A clause on a
 /// related value holds for rows with a related row meeting it.
 fn condition(
-    connection: &AnyConnection,
+    connection: &Connection,
     schema: &TableSchema,
     related: &[Related<'_>],
     clause: &Clause,
