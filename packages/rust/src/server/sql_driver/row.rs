@@ -1,21 +1,10 @@
 //! Reads a result row of any shape into a JSON object, the row type Tabletop tables use.
 
-// `database` without a backend feature compiles, but cannot read a row.
-#![cfg_attr(
-    not(any(
-        feature = "database-sqlite",
-        feature = "database-postgres",
-        feature = "database-mysql",
-        test
-    )),
-    allow(unused_imports, unused_variables)
-)]
-
-use laravel::db::sqlx::{Row as _, TypeInfo as _, ValueRef as _};
-use laravel::db::{AnyRow, FromRow};
+use laravel::db::{FromRow, Row};
 use laravel::numeric::Decimal;
 use laravel::time::Timestamp;
-use laravel::time::civil::{Date, DateTime, Time};
+use laravel::time::civil::{Date, Time};
+use laravel::time::tz::Offset;
 use serde_json::{Map, Value};
 
 use super::schema::{ColumnKind, TableSchema};
@@ -23,123 +12,63 @@ use super::schema::{ColumnKind, TableSchema};
 /// One row as `{column: value}`, in the order the query returned the columns.
 pub(crate) struct JsonRow(pub(crate) Map<String, Value>);
 
-/// How a cell decodes, from the type the backend reports for its value.
-// Each backend produces only some of these (`Unsigned` is MySQL's).
-#[cfg_attr(not(feature = "database-mysql"), allow(dead_code))]
-#[derive(Debug, Clone, Copy)]
-enum Native {
-    Bool,
-    Signed,
-    Unsigned,
-    Float,
-    Decimal,
-    Json,
-    Timestamp,
-    DateTime,
-    Date,
-    Time,
-    Bytes,
-    Text,
-}
-
 impl FromRow for JsonRow {
-    fn from_row(row: &AnyRow) -> laravel::Result<Self> {
+    fn from_row(row: &Row) -> laravel::Result<Self> {
         let names: Vec<String> = row.column_names().into_iter().map(str::to_owned).collect();
         let mut map = Map::with_capacity(names.len());
         for (index, name) in names.into_iter().enumerate() {
-            let value = match native(row, index)? {
-                None => Value::Null,
-                Some(kind) => decode(row, index, kind)?,
-            };
-            map.insert(name, value);
+            map.insert(name, cell(row, index)?);
         }
         Ok(Self(map))
     }
 }
 
-/// The cell's decoding, or `None` for SQL NULL.
-fn native(row: &AnyRow, index: usize) -> laravel::Result<Option<Native>> {
-    match row {
-        #[cfg(any(feature = "database-sqlite", test))]
-        AnyRow::Sqlite(native_row) => {
-            let raw = native_row.try_get_raw(index)?;
-            if raw.is_null() {
-                return Ok(None);
-            }
-            // SQLite reports each value's storage class.
-            Ok(Some(match raw.type_info().name() {
-                "INTEGER" => Native::Signed,
-                "REAL" => Native::Float,
-                "BLOB" => Native::Bytes,
-                _ => Native::Text,
-            }))
-        }
-        #[cfg(feature = "database-postgres")]
-        AnyRow::Postgres(native_row) => {
-            let raw = native_row.try_get_raw(index)?;
-            if raw.is_null() {
-                return Ok(None);
-            }
-            Ok(Some(match raw.type_info().name() {
-                "BOOL" => Native::Bool,
-                "INT2" | "INT4" | "INT8" | "OID" => Native::Signed,
-                "FLOAT4" | "FLOAT8" => Native::Float,
-                "NUMERIC" => Native::Decimal,
-                "JSON" | "JSONB" => Native::Json,
-                "TIMESTAMPTZ" => Native::Timestamp,
-                "TIMESTAMP" => Native::DateTime,
-                "DATE" => Native::Date,
-                "TIME" => Native::Time,
-                "BYTEA" => Native::Bytes,
-                _ => Native::Text,
-            }))
-        }
-        #[cfg(feature = "database-mysql")]
-        AnyRow::MySql(native_row) => {
-            let raw = native_row.try_get_raw(index)?;
-            if raw.is_null() {
-                return Ok(None);
-            }
-            Ok(Some(match raw.type_info().name() {
-                name if name.contains("UNSIGNED") => Native::Unsigned,
-                "BOOLEAN" => Native::Bool,
-                name if name.ends_with("INT") || name == "YEAR" => Native::Signed,
-                "FLOAT" | "DOUBLE" => Native::Float,
-                "DECIMAL" => Native::Decimal,
-                "JSON" => Native::Json,
-                "TIMESTAMP" => Native::Timestamp,
-                "DATETIME" => Native::DateTime,
-                "DATE" => Native::Date,
-                "TIME" => Native::Time,
-                name if name.contains("BLOB") || name.contains("BINARY") => Native::Bytes,
-                _ => Native::Text,
-            }))
-        }
-        #[allow(unreachable_patterns)]
-        _ => Err(laravel::Error::msg(
-            "SqlDriver: this database backend is not enabled in tbtop-admin's features",
-        )),
+/// One cell as JSON, typed by what the backend holds.
+///
+/// laravel-rust 0.3 reports no column type, but each backend's decoders accept only the
+/// types they can read losslessly, so the first one that accepts the cell names its type.
+/// The order matters: an integer comes before `bool` (SQLite and MySQL keep booleans as
+/// integers, which [`normalize`] turns back into booleans), text comes before JSON (PostgreSQL
+/// reads text columns as JSON too), and a temporal comes after text (SQLite stores it as text,
+/// which stays as stored).
+fn cell(row: &Row, index: usize) -> laravel::Result<Value> {
+    // `Option<T>` answers `None` for SQL NULL before it looks at the type.
+    if matches!(row.try_get::<Option<bool>>(index), Ok(None)) {
+        return Ok(Value::Null);
     }
-}
-
-fn decode(row: &AnyRow, index: usize, kind: Native) -> laravel::Result<Value> {
-    Ok(match kind {
-        Native::Bool => Value::Bool(row.try_get::<bool>(index)?),
-        Native::Signed => Value::from(row.try_get::<i64>(index)?),
-        Native::Unsigned => Value::from(row.try_get::<u64>(index)?),
-        Native::Float => float(row.try_get::<f64>(index)?),
-        // Exact: a decimal stays a string, as PDO returns it to Laravel.
-        Native::Decimal => Value::String(row.try_get::<Decimal>(index)?.to_string()),
-        Native::Json => row.try_get::<Value>(index)?,
-        Native::Timestamp => Value::String(row.try_get::<Timestamp>(index)?.to_string()),
-        Native::DateTime => Value::String(row.try_get::<DateTime>(index)?.to_string()),
-        Native::Date => Value::String(row.try_get::<Date>(index)?.to_string()),
-        Native::Time => Value::String(row.try_get::<Time>(index)?.to_string()),
-        Native::Bytes => match String::from_utf8(row.try_get::<Vec<u8>>(index)?) {
-            Ok(text) => Value::String(text),
-            Err(bytes) => Value::from(bytes.into_bytes()),
-        },
-        Native::Text => Value::String(row.try_get::<String>(index)?),
+    if let Ok(int) = row.try_get::<i64>(index) {
+        return Ok(Value::from(int));
+    }
+    if let Ok(flag) = row.try_get::<bool>(index) {
+        return Ok(Value::Bool(flag));
+    }
+    // MySQL's unsigned BIGINT past `i64::MAX`.
+    if let Ok(int) = row.try_get::<u64>(index) {
+        return Ok(Value::from(int));
+    }
+    if let Ok(number) = row.try_get::<f64>(index) {
+        return Ok(float(number));
+    }
+    if let Ok(text) = row.try_get::<String>(index) {
+        return Ok(Value::String(text));
+    }
+    // Exact: a decimal stays a string, as PDO returns it to Laravel.
+    if let Ok(decimal) = row.try_get::<Decimal>(index) {
+        return Ok(Value::String(decimal.to_string()));
+    }
+    if let Ok(instant) = row.try_get::<Timestamp>(index) {
+        return Ok(Value::String(instant.to_string()));
+    }
+    if let Ok(date) = row.try_get::<Date>(index) {
+        return Ok(Value::String(date.to_string()));
+    }
+    if let Ok(time) = row.try_get::<Time>(index) {
+        return Ok(Value::String(time.to_string()));
+    }
+    let bytes = row.try_get::<Vec<u8>>(index)?;
+    Ok(match String::from_utf8(bytes) {
+        Ok(text) => Value::String(text),
+        Err(bytes) => Value::from(bytes.into_bytes()),
     })
 }
 
@@ -148,7 +77,8 @@ pub(super) fn float(value: f64) -> Value {
 }
 
 /// Gives cells the type their column declares where the backend stores another: SQLite and
-/// MySQL keep booleans as `0`/`1`, and SQLite keeps JSON as text.
+/// MySQL keep booleans as `0`/`1`, SQLite keeps JSON as text, a whole decimal reads as an
+/// integer and a zoneless date-time as an instant.
 pub(super) fn normalize(row: &mut Map<String, Value>, schema: &TableSchema) {
     for (name, value) in row.iter_mut() {
         if let Some(kind) = schema.columns.get(name) {
@@ -169,6 +99,16 @@ pub(super) fn normalize_cell(kind: ColumnKind, value: &mut Value) {
             // Text that isn't JSON stays as stored.
             if let Ok(parsed) = serde_json::from_str::<Value>(text) {
                 *value = parsed;
+            }
+        }
+        // A whole decimal reads as an integer: keep the column's string shape.
+        (ColumnKind::Decimal, Value::Number(n)) => {
+            *value = Value::String(n.to_string());
+        }
+        // A date-time without a time zone reads as a UTC instant: drop the zone again.
+        (ColumnKind::DateTime, Value::String(text)) => {
+            if let Ok(instant) = text.parse::<Timestamp>() {
+                *value = Value::String(Offset::UTC.to_datetime(instant).to_string());
             }
         }
         _ => {}

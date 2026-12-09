@@ -1,7 +1,7 @@
 //! `SqlDriver` against an in-memory SQLite database.
 
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::{AnyConnection, DatabaseManager};
+use laravel::db::{Connection, DatabaseManager};
 use laravel::model::model;
 use serde_json::{Map, Value, json};
 
@@ -9,7 +9,7 @@ use super::*;
 use crate::dsl::rules::{IntoRules, Rule};
 use crate::validation::{ValidationFailure, Validator};
 
-async fn database() -> AnyConnection {
+async fn database() -> Connection {
     let mut config = ConnectionConfig::new("sqlite::memory:");
     // One connection, so every query sees the same in-memory database.
     config.max_connections = 1;

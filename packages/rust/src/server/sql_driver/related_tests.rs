@@ -1,7 +1,7 @@
 //! Relation columns on `SqlDriver`: loading, sort, search and the relation read from models.
 
 use laravel::config::database::{ConnectionConfig, Database};
-use laravel::db::{AnyConnection, DatabaseManager, Values};
+use laravel::db::{Connection, DatabaseManager, Values};
 use laravel::model::{BelongsTo, model};
 use serde_json::{Value, json};
 
@@ -26,7 +26,7 @@ pub struct Article {
     pub author: BelongsTo<Option<Author>>,
 }
 
-async fn database() -> AnyConnection {
+async fn database() -> Connection {
     let mut config = ConnectionConfig::new("sqlite::memory:");
     config.max_connections = 1;
     let connection = DatabaseManager::new(&Database::default(), ".")

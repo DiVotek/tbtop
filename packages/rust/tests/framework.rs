@@ -236,17 +236,20 @@ async fn app() -> laravel::Application {
 async fn state_changing_panel_requests_need_a_csrf_token() {
     let app = app().await;
 
-    // A cross-site POST without a token is refused before it reaches the panel.
+    // A cross-site POST without a token is refused before it reaches the panel (laravel-rust
+    // 0.3 answers 403 with `X-CSRF-Error`, no longer 419).
     app.post("/admin/locale")
         .header("sec-fetch-site", "cross-site")
         .json(json!({ "locale": "en" }))
         .await
-        .assert_status(419);
+        .assert_status(403)
+        .assert_header("x-csrf-error", "token-mismatch");
     app.post("/admin/login/forms/login")
         .header("sec-fetch-site", "cross-site")
         .json(json!({ "email": "admin@admin.com", "password": "password" }))
         .await
-        .assert_status(419);
+        .assert_status(403)
+        .assert_header("x-csrf-error", "token-mismatch");
 
     // With the session's token (what the client echoes from the XSRF-TOKEN cookie) it passes.
     let page = app.get("/admin/login").await;

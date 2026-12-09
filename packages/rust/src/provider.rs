@@ -4,6 +4,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use futures::FutureExt;
 use laravel::auth::{Auth, Authenticatable};
+use laravel::axum::extract::FromRequestParts;
 use laravel::container::Registrar;
 use laravel::foundation::ServiceProvider;
 use laravel::hash::Password;
@@ -118,7 +119,9 @@ impl TabletopServiceProvider {
         self.guard = Some(Arc::new(move |parts| {
             let map = Arc::clone(&map);
             async move {
-                let auth = Auth::<U>::of(parts).await?;
+                // `Auth::of` is crate-private since laravel-rust 0.3; the extractor reads the same
+                // request-scoped cache, which a cloned `Parts` shares through its extensions.
+                let auth = Auth::<U>::from_request_parts(&mut parts.clone(), &()).await?;
                 Ok(Arc::new(FrameworkAuth { auth, map }) as Arc<dyn RequestAuth>)
             }
             .boxed()

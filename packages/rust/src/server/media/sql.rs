@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use laravel::db::{AnyConnection, Values, col};
+use laravel::db::{Connection, Values, col};
 use serde_json::{Map, Value, json};
 
 use super::variants::{self, ConversionProfile, StoredVariant};
@@ -156,7 +156,7 @@ impl SqlMediaLibrary {
     }
 
     /// The library on this connection handle (a test database).
-    pub fn on(connection: AnyConnection) -> Self {
+    pub fn on(connection: Connection) -> Self {
         Self {
             connection: ConnectionRef::Handle(connection),
             ..Self::new()
@@ -191,7 +191,7 @@ impl SqlMediaLibrary {
         self
     }
 
-    fn db(&self) -> Result<AnyConnection, AdminError> {
+    fn db(&self) -> Result<Connection, AdminError> {
         self.connection.resolve().map_err(AdminError::Driver)
     }
 

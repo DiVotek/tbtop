@@ -2,9 +2,9 @@
 //! migrations leave them, so a database the PHP panel shares keeps its media: a deleted
 //! folder's items and subfolders fall back to the root (`nullOnDelete`). Skipped when the
 //! tables are already there.
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     if !tx.schema().has_table("tbtop_media_folders").await? {
         tx.schema()
             .create("tbtop_media_folders", |t| {

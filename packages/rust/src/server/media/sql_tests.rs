@@ -39,7 +39,7 @@ impl Disk for FlakyDisk {
     }
 }
 
-async fn connection() -> AnyConnection {
+async fn connection() -> Connection {
     let mut config = ConnectionConfig::new("sqlite::memory:");
     config.max_connections = 1;
     let connection = DatabaseManager::new(&Database::default(), ".")
