@@ -4,6 +4,28 @@ Every release of `tbtop/admin` (Packagist), `@tbtop/inertia-admin` (npm) and
 `@tbtop/admin` (npm, Node) — all three ship in lockstep from one tag. Versioning rules: [VERSIONING.md](VERSIONING.md).
 Upgrade steps for breaking releases: [UPGRADE.md](UPGRADE.md).
 
+## [0.9.2](https://github.com/DiVotek/tbtop/releases/tag/v0.9.2) — 2026-12-10
+
+### Features
+
+- datetimes show and read the app timezone, not the browser's ([#523](https://github.com/DiVotek/tbtop/pull/523))
+- **php,node:** static options imply an in rule ([#520](https://github.com/DiVotek/tbtop/pull/520))
+- **go:** Go port of tbtop/admin ([#537](https://github.com/DiVotek/tbtop/pull/537))
+
+### Fixes
+
+- **fields:** store a submitted datetime in the app timezone ([#481](https://github.com/DiVotek/tbtop/pull/481))
+- **client:** repeater row errors clear on edit and stay off the repeater ([#484](https://github.com/DiVotek/tbtop/pull/484))
+- show the table search input for column-level searchable() ([#494](https://github.com/DiVotek/tbtop/pull/494))
+- **client:** skip fields hidden by hiddenIf in client validation ([#480](https://github.com/DiVotek/tbtop/pull/480))
+- **client:** a select option valued "" no longer crashes the form ([#508](https://github.com/DiVotek/tbtop/pull/508))
+- **client:** media file delete confirmation no longer overflows the dialog ([#515](https://github.com/DiVotek/tbtop/pull/515))
+- **client:** dates follow the admin locale ([#514](https://github.com/DiVotek/tbtop/pull/514))
+- **client:** a toast fired right before a redirect shows on the page it lands on ([#518](https://github.com/DiVotek/tbtop/pull/518))
+- **client:** a menu's modal action keeps its modal, and a refusal shows the server's message ([#522](https://github.com/DiVotek/tbtop/pull/522))
+- **client:** keep record links in a reorderable table ([#519](https://github.com/DiVotek/tbtop/pull/519))
+- **client:** media errors show the server's message ([#528](https://github.com/DiVotek/tbtop/pull/528))
+
 ## [0.9.1](https://github.com/DiVotek/tbtop/releases/tag/v0.9.1) — 2026-11-26
 
 ### ⚠ Breaking changes
