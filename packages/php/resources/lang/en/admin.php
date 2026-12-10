@@ -485,6 +485,12 @@ return [
             'embed_cancel' => 'Cancel',
             'embed_remove' => 'Remove',
             'embed_unknown' => 'Unknown block: {kind}',
+            'image' => 'Image',
+            'image_alt' => 'Alt text',
+            'image_alt_hint' => 'Describes the picture for screen readers and search. Empty uses the media item\'s own alt.',
+            'image_remove' => 'Remove image',
+            'image_upload_failed' => 'Image upload failed',
+            'image_uploading' => 'Uploading images…',
             'embed_errors' => [
                 'invalid' => 'Block «:label» #:n: :message',
                 'malformed' => 'Block #:n: malformed node',

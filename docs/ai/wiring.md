@@ -213,6 +213,8 @@ notification action is a **link only** — it can never carry a server closure.
 | `POST` | `{page-path}/live-region/{tbtopRegion}` | `{slug}.liveRegion` | `LiveRegionController` | JSON | `{nodes: Node[]}` — re-runs the region's render closure with `{deps}` filtered to its `dependsOn()` list |
 | `POST` | `{page-path}/uploads/{tbtopField}` | `{slug}.upload` | `FieldUploadController` | JSON | `{data: {path, url}}` |
 | `GET` | `{page-path}/uploads/{tbtopField}/view` | `{slug}.uploadView` | `FieldUploadViewController` | signed URL | streams private file |
+
+`{tbtopField}` is the field's name, or for a field inside a repeater its dotted path from the top-level field (`rows.product`, nested `rows.parts.product`), with no row index: same-named fields of two repeaters each answer for their own field. The client builds the path; a bare name finds the first field so named.
 | `POST` | `{page-path}/cells/{tbtopTable}/{tbtopColumn}` | `{slug}.cell` | `EditableColumnController` | JSON | `{effects: Effect[]}` |
 | `POST` | `{page-path}/tables/{tbtopTable}/reorder` | `{slug}.tableReorder` | `TableReorderController` | JSON | `{effects: Effect[]}` (refreshTable) |
 | `GET` | `{page-path}/tables/{tbtopTable}/export/{tbtopAction}` | `{slug}.tableExport` | `TableExportController` | file | streamed CSV or XLSX (`attachment`); 422 JSON `{message}` over `maxRows` or for an unoffered `format` |

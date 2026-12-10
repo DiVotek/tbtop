@@ -69,6 +69,41 @@ export function find(root: unknown, matches: (value: unknown) => boolean): unkno
 	return null;
 }
 
+/** findPath's tests: what counts as a named field, and the field wanted at the path's end. */
+export interface PathMatch {
+	isField: (value: unknown) => value is { name: string };
+	matches: (value: unknown) => boolean;
+}
+
+/**
+ * The node at a dotted path of field names (`rows.product`: the product field
+ * of the rows repeater), layouts walked through (StructureWalk::findPath). A
+ * named node off the path is not descended into, so a same-named field of
+ * another container never answers. Same exclusion rule as find().
+ */
+export function findPath(root: unknown, path: string[], match: PathMatch): unknown {
+	if (!isConditionMet(root)) {
+		return null;
+	}
+	let rest = path;
+	if (match.isField(root)) {
+		if (root.name !== path[0]) {
+			return null;
+		}
+		if (path.length === 1) {
+			return match.matches(root) ? root : null;
+		}
+		rest = path.slice(1);
+	}
+	for (const child of descendants(root)) {
+		const found = findPath(child, rest, match);
+		if (found !== null) {
+			return found;
+		}
+	}
+	return null;
+}
+
 /** Every descendant (root included) the predicate accepts. */
 export function collect(root: unknown, matches: (value: unknown) => boolean): unknown[] {
 	if (!isConditionMet(root)) {

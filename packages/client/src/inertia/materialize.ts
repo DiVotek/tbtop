@@ -9,6 +9,7 @@ import { collectFormFields } from "./collectConstraints";
 import { type ConditionAst, compileCondition } from "./conditionCompiler";
 import { compileFormSchema } from "./formSchema";
 import { materializeActionOptions } from "./materializeActions";
+import { routed, rowCtx } from "./materializeFieldPath";
 import { materializeChart, materializeStat, selectOptionsEndpoint } from "./materializeHelpers";
 import { materializeLiveRegion } from "./materializeLiveRegion";
 import { bindRegisteredKind, materializeNamedField } from "./materializeRegisteredKind";
@@ -27,6 +28,8 @@ interface WalkCtx extends MaterializeInput {
 	formName?: string;
 	formNode?: StructureNode;
 	filterTableName?: string;
+	/** The enclosing repeaters' names, dotted ("rows."); see materializeFieldPath. */
+	fieldPrefix?: string;
 }
 
 /**
@@ -90,14 +93,14 @@ function walk(node: StructureNode, ctx: WalkCtx): StructureNode {
 		return endpointBound({ ...node, meta }, ctx.basePath);
 	}
 	if (node.kind === "select" && node.name) {
-		return materializeSelect({ ...node, meta }, ctx);
+		return { ...materializeSelect(routed(node, meta, ctx), ctx), name: node.name };
 	}
-	const named = materializeNamedField(node, meta, ctx.basePath);
+	const named = materializeNamedField(routed(node, meta, ctx), meta, ctx.basePath);
 	if (named) {
-		return { ...named, options: walkChildren(named.options as Bag, ctx) };
+		return { ...named, name: node.name, options: walkChildren(named.options as Bag, ctx) };
 	}
 	const bound = bindRegisteredKind({ ...node, meta }, ctx.basePath);
-	return { ...bound, options: walkChildren(bound.options as Bag, ctx) };
+	return { ...bound, options: walkChildren(bound.options as Bag, rowCtx(node, ctx)) };
 }
 
 /**

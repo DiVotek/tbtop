@@ -6,7 +6,9 @@
 #   2. fails if that tag already exists
 #   3. npm publish (Trusted Publishing / OIDC, no token) -> @tbtop/inertia-admin,
 #      then packages/node -> @tbtop/admin (same version, checked)
-#   4. creates and pushes the tag  -> Packagist publishes tbtop/admin via webhook
+#   4. creates and pushes the tag  -> Packagist publishes tbtop/admin via webhook;
+#      with packages/go present, also packages/go/vX.Y.Z (the Go module's tag,
+#      which the Go proxy serves; same version, pushed atomically with vX.Y.Z)
 #   5. creates a GitHub Release with notes rendered by git-cliff (cliff.toml)
 #
 # Before anything is published it also refuses a version without a
@@ -149,19 +151,37 @@ jobs:
         env:
           TAG: ${{ steps.ver.outputs.tag }}
         run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>/dev/null; then
-            status=0
-          else
-            status=$?
-          fi
-          if [ "$status" -eq 0 ]; then
-            echo "::error::$TAG already exists — bump the version in package.json first"
+          # The Go module's tag too: tagging comes after npm publish, so a
+          # taken packages/go/$TAG must stop the run before anything ships.
+          tags=("$TAG")
+          [ -f ../go/go.mod ] && tags+=("packages/go/$TAG")
+          for t in "${tags[@]}"; do
+            if git ls-remote --exit-code --tags origin "refs/tags/$t" >/dev/null 2>/dev/null; then
+              status=0
+            else
+              status=$?
+            fi
+            if [ "$status" -eq 0 ]; then
+              echo "::error::$t already exists — bump the version in package.json first"
+              exit 1
+            elif [ "$status" -ne 2 ]; then
+              echo "::error::could not verify $t is free (git ls-remote exited $status)"
+              exit 1
+            fi
+            echo "$t is free"
+          done
+
+      # The Go admin embeds packages/client/standalone's build: the tag
+      # must hold the build of this version, or the Go module ships an old client.
+      - name: Go admin bundle is current
+        run: |
+          [ -f ../go/go.mod ] || exit 0  # no Go module on this branch
+          bun run build:standalone
+          if [ -n "$(git status --porcelain -- ../go/admin/client/bundle)" ]; then
+            git status --short -- ../go/admin/client/bundle
+            echo "::error::packages/go/admin/client/bundle is stale: run bun run build:standalone in packages/client and commit it."
             exit 1
-          elif [ "$status" -ne 2 ]; then
-            echo "::error::could not verify $TAG is free (git ls-remote exited $status)"
-            exit 1
           fi
-          echo "$TAG is free"
 
       - name: Fetch release notes
         uses: actions/download-artifact@v4
@@ -212,18 +232,22 @@ jobs:
         env:
           TAG: ${{ steps.ver.outputs.tag }}
         run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>/dev/null; then
-            status=0
-          else
-            status=$?
-          fi
-          if [ "$status" -eq 0 ]; then
-            echo "::error::$TAG already exists — npm published but the tag step was aborted to avoid a duplicate tag/release"
-            exit 1
-          elif [ "$status" -ne 2 ]; then
-            echo "::error::could not verify $TAG is still free (git ls-remote exited $status) — npm published, refusing to guess before tagging"
-            exit 1
-          fi
+          tags=("$TAG")
+          [ -f ../go/go.mod ] && tags+=("packages/go/$TAG")
+          for t in "${tags[@]}"; do
+            if git ls-remote --exit-code --tags origin "refs/tags/$t" >/dev/null 2>/dev/null; then
+              status=0
+            else
+              status=$?
+            fi
+            if [ "$status" -eq 0 ]; then
+              echo "::error::$t already exists — npm published but the tag step was aborted to avoid a duplicate tag/release"
+              exit 1
+            elif [ "$status" -ne 2 ]; then
+              echo "::error::could not verify $t is still free (git ls-remote exited $status) — npm published, refusing to guess before tagging"
+              exit 1
+            fi
+          done
 
       # Pushing the tag lets Packagist publish the PHP package via its webhook.
       # Annotated tag needs a tagger identity — the runner has none by default.
@@ -234,7 +258,16 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" -m "Release $TAG"
-          git push origin "$TAG"
+          tags=("$TAG")
+          # The Go module lives in a subdirectory, so Go resolves its versions
+          # from tags prefixed with that directory. git-cliff ignores them
+          # (cliff.toml tag_pattern matches plain vX.Y.Z only).
+          # Steps run in packages/client, so the Go module is ../go.
+          if [ -f ../go/go.mod ]; then
+            git tag -a "packages/go/$TAG" -m "Release $TAG (Go module)"
+            tags+=("packages/go/$TAG")
+          fi
+          git push --atomic origin "${tags[@]}"
 
       - name: Create GitHub Release
         env:

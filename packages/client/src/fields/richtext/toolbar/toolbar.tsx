@@ -20,6 +20,7 @@ import {
 	Heading1,
 	Heading2,
 	Heading3,
+	ImageIcon,
 	Italic,
 	Link,
 	List,
@@ -32,6 +33,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "../../../i18n/i18n";
+import { useImagesController } from "../imagesContext";
 import { LinkDialog, type LinkDialogRequest } from "../linkDialog";
 import { EmbedMenu } from "./embedMenu";
 import { ToolbarButton } from "./ToolbarButton";
@@ -58,6 +60,7 @@ export function Toolbar() {
 	const [editor] = useLexicalComposerContext();
 	const state = useToolbarState(editor);
 	const [linkRequest, setLinkRequest] = useState<LinkDialogRequest | null>(null);
+	const images = useImagesController();
 
 	const setBlock = <T extends ElementNode>(create: () => T, tag: string) => {
 		editor.update(() => {
@@ -171,6 +174,12 @@ export function Toolbar() {
 			>
 				<Quote />
 			</ToolbarButton>
+
+			{images && !images.disabled && (
+				<ToolbarButton onClick={images.requestPick} label={t("field.richtext.image")}>
+					<ImageIcon />
+				</ToolbarButton>
+			)}
 
 			<EmbedMenu />
 

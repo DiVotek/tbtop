@@ -50,7 +50,14 @@ function attributesOf(field: Field, key: string): Record<string, string> {
 			: Object.fromEntries(
 					locales === null
 						? [[key, label]]
-						: locales.map((locale) => [`${key}.${locale}`, `${label} (${locale})`]),
+						: // The locale map's own key too: "must be an array" names the field.
+							[
+								[key, label],
+								...locales.map((locale) => [
+									`${key}.${locale}`,
+									`${label} (${locale})`,
+								]),
+							],
 				);
 	const multiple = isListField(field) || (field instanceof Upload && field.isMultiple());
 	const elements = multiple

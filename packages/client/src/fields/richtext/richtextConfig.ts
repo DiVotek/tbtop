@@ -5,6 +5,7 @@ import { ListItemNode, ListNode } from "@lexical/list";
 import { HeadingNode, QuoteNode } from "@lexical/rich-text";
 import type { Klass, LexicalNode } from "lexical";
 import { EmbedNode } from "./embedNode";
+import { ImageNode } from "./imageNode";
 
 // Shared node set + theme for both the editor (form) and the read-only view.
 // Keeping one list avoids the editor and view drifting on which nodes they
@@ -21,6 +22,8 @@ export const RICHTEXT_NODES: Array<Klass<LexicalNode>> = [
 	AutoLinkNode,
 	// Always registered: a stored embed of any kind must load, not throw.
 	EmbedNode,
+	// Always registered too: a stored image loads where inserting is off.
+	ImageNode,
 ];
 
 export const RICHTEXT_THEME = {

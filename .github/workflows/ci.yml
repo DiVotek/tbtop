@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, go]
   pull_request:
-    branches: [main]
+    branches: [main, go]
 
 jobs:
   changes:
@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       node: ${{ steps.filter.outputs.node }}
+      go: ${{ steps.filter.outputs.go }}
     steps:
       - uses: actions/checkout@v4
 
@@ -29,6 +30,11 @@ jobs:
               - "packages/php/src/Dsl/**"
               - "packages/php/tests/Fixtures/KitchenSinkPage.php"
               - "docs/ai/api/**"
+              - ".github/workflows/ci.yml"
+            go:
+              - "packages/go/**"
+              - "apps/go-demo/**"
+              - "packages/contracts/**"
               - ".github/workflows/ci.yml"
 
   php:
@@ -90,6 +96,19 @@ jobs:
 
       - name: Test
         run: bun test
+
+      # The Go admin embeds packages/client/standalone's build: a client
+      # change rebuilds it in the same commit, or the Go module ships the old
+      # client.
+      - name: Go admin bundle is current
+        run: |
+          [ -f ../go/go.mod ] || exit 0  # no Go module on this branch
+          bun run build:standalone
+          if [ -n "$(git status --porcelain -- ../go/admin/client/bundle)" ]; then
+            git status --short -- ../go/admin/client/bundle
+            echo "::error::packages/go/admin/client/bundle is stale: run bun run build:standalone in packages/client and commit it."
+            exit 1
+          fi
 
   node:
     needs: changes
@@ -167,6 +186,50 @@ jobs:
 
       - name: Run the core in workerd
         run: bun run check:workers
+
+  go:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    name: Go (vet + gofmt + test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/go/go.mod
+          cache-dependency-path: |
+            packages/go/go.sum
+            apps/go-demo/go.sum
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l packages/go apps/go-demo | grep -v node_modules || true)
+          if [ -n "$unformatted" ]; then
+            echo "$unformatted"
+            echo "::error::Go files are not gofmt-formatted: run gofmt -w on them."
+            exit 1
+          fi
+
+      - name: go mod tidy
+        working-directory: packages/go
+        run: go mod tidy -diff
+
+      - name: Module (vet + race tests)
+        working-directory: packages/go
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      - name: Demo (vet + tests)
+        working-directory: apps/go-demo
+        env:
+          DATABASE_URL: "sqlite::memory:"
+        run: |
+          go mod tidy -diff
+          go vet ./...
+          go test ./...
 
   lint:
     name: Lint + format (oxlint + biome + pint)
