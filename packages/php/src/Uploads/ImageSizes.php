@@ -11,16 +11,26 @@ use Throwable;
  */
 final class ImageSizes
 {
-    /** @return array{0: int|null, 1: int|null} */
+    /**
+     * The image's displayed width and height: sides swapped for a JPEG whose
+     * EXIF orientation turns it a quarter.
+     *
+     * @return array{0: int|null, 1: int|null}
+     */
     public static function dimensions(UploadedFile $file): array
     {
-        $info = @getimagesize((string) $file->getRealPath());
+        $path = (string) $file->getRealPath();
+        $info = @getimagesize($path);
+        if ($info === false) {
+            return [null, null];
+        }
+        $head = (string) @file_get_contents($path, false, null, 0, 65_536);
 
-        return $info === false ? [null, null] : [$info[0], $info[1]];
+        return ExifOrientation::swapsSides(ExifOrientation::read($head)) ? [$info[1], $info[0]] : [$info[0], $info[1]];
     }
 
     /**
-     * Generates resized variants (fit: inside, never upscaled) next to the
+     * Generates resized variants (fit inside or cover, never upscaled) next to the
      * original, keyed by profile name. A responsive (width-only) profile is
      * skipped for an image no wider than it. Non-images and missing GD degrade
      * to no variants. A format
@@ -74,21 +84,16 @@ final class ImageSizes
         string $name,
         ConversionProfile $profile,
     ): ?array {
-        $w = imagesx($source);
-        $h = imagesy($source);
         // A responsive variant no narrower than the original adds nothing to a srcset.
-        if ($profile->isResponsive() && $w <= $profile->maxWidth) {
+        if ($profile->isResponsive() && imagesx($source) <= $profile->maxWidth) {
             return null;
         }
-        $heightScale = $profile->maxHeight === null ? 1 : $profile->maxHeight / $h;
-        $scale = min($profile->maxWidth / $w, $heightScale, 1);
-        $newW = max((int) round($w * $scale), 1);
-        $newH = max((int) round($h * $scale), 1);
-
-        $resized = imagescale($source, $newW, $newH);
+        $resized = $profile->isCover() ? self::cover($source, $profile) : self::contain($source, $profile);
         if ($resized === false) {
             return null;
         }
+        $newW = imagesx($resized);
+        $newH = imagesy($resized);
         $enc = ImageEncoder::encode($resized, $profile->format, $profile->quality)
             ?? ImageEncoder::encode($resized, 'png');
         if ($enc === null) {
@@ -100,5 +105,44 @@ final class ImageSizes
         Storage::disk($disk)->put($variantPath, $enc['blob']);
 
         return ['path' => $variantPath, 'width' => $newW, 'height' => $newH, 'mime' => $enc['mimeType']];
+    }
+
+    /** Scaled to fit inside the box, never up. */
+    private static function contain(\GdImage $source, ConversionProfile $profile): \GdImage|false
+    {
+        $w = imagesx($source);
+        $h = imagesy($source);
+        $heightScale = $profile->maxHeight === null ? 1 : $profile->maxHeight / $h;
+        $scale = min($profile->maxWidth / $w, $heightScale, 1);
+
+        return imagescale($source, max((int) round($w * $scale), 1), max((int) round($h * $scale), 1));
+    }
+
+    /**
+     * The largest centred region with the box's ratio, scaled down to the box
+     * (never up): an image smaller than the box keeps that region's size.
+     */
+    private static function cover(\GdImage $source, ConversionProfile $profile): \GdImage|false
+    {
+        $w = imagesx($source);
+        $h = imagesy($source);
+        $boxW = $profile->maxWidth;
+        $boxH = (int) $profile->maxHeight;
+        [$cropW, $cropH] = [$w, intdiv($w * $boxH, $boxW)];
+        if ($cropH > $h) {
+            [$cropW, $cropH] = [intdiv($h * $boxW, $boxH), $h];
+        }
+        $cropW = max($cropW, 1);
+        $cropH = max($cropH, 1);
+        [$outW, $outH] = $cropW > $boxW ? [$boxW, $boxH] : [$cropW, min($boxH, $cropH)];
+        $dst = imagecreatetruecolor($outW, $outH);
+        if ($dst === false) {
+            return false;
+        }
+        imagealphablending($dst, false);
+        imagesavealpha($dst, true);
+        $copied = imagecopyresampled($dst, $source, 0, 0, intdiv($w - $cropW, 2), intdiv($h - $cropH, 2), $outW, $outH, $cropW, $cropH);
+
+        return $copied ? $dst : false;
     }
 }

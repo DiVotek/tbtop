@@ -88,6 +88,25 @@ describe("upload field", () => {
 		expect(disk.files.get(body.data.path)?.type).toBe("image/webp");
 	});
 
+	test("a converted image is turned upright by its EXIF orientation", async () => {
+		// Stored sideways: 8×4 pixels plus orientation 6 (turn 90° clockwise).
+		const sideways = await sharp({
+			create: { width: 8, height: 4, channels: 3, background: "red" },
+		})
+			.jpeg()
+			.withMetadata({ orientation: 6 })
+			.toBuffer();
+		const { status, body } = await upload(
+			browser(admin),
+			"avatar",
+			new File([new Uint8Array(sideways)], "phone.jpg"),
+		);
+		expect(status).toBe(200);
+		const stored = await disk.files.get(body.data.path)?.arrayBuffer();
+		const meta = await sharp(new Uint8Array(stored ?? new ArrayBuffer(0))).metadata();
+		expect([meta.width, meta.height, meta.orientation]).toEqual([4, 8, undefined]);
+	});
+
 	test("the content decides the type: HTML posing as PNG is refused", async () => {
 		const fake = new File(["<html><script>alert(1)</script>"], "x.png", { type: "image/png" });
 		expect((await upload(browser(admin), "gallery", fake)).status).toBe(422);
