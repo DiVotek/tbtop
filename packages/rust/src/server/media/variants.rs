@@ -1,6 +1,7 @@
 //! Resized image variants (PHP `ConversionProfile` + `ImageSizes`): each profile scales a
-//! raster upload to fit inside its box, never up, and stores it next to the original as
-//! `{dir}/{stem}-{profile}.{ext}`.
+//! raster upload to fit inside its box, or crops it to cover the box, never up, and stores
+//! it next to the original as `{dir}/{stem}-{profile}.{ext}`. A JPEG is turned upright by
+//! its EXIF orientation first.
 
 use std::io::Cursor;
 
@@ -8,6 +9,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::codecs::webp::WebPEncoder;
 use image::imageops::FilterType;
+use image::metadata::Orientation;
 use image::{DynamicImage, ImageReader};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -51,6 +53,7 @@ impl ConversionFormat {
 /// use tbtop_admin::server::media::{ConversionFormat, ConversionProfile};
 ///
 /// let thumb = ConversionProfile::fit(320, 320);
+/// let card = ConversionProfile::cover(400, 400);
 /// let hero = ConversionProfile::width(1600).format(ConversionFormat::Jpeg).quality(85);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +63,16 @@ pub struct ConversionProfile {
     max_height: Option<u32>,
     format: ConversionFormat,
     quality: Option<u8>,
+    cover: bool,
+}
+
+/// How a profile makes its variant from a `width` x `height` original.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Plan {
+    /// The region of the original to use: `(x, y, width, height)`.
+    crop: (u32, u32, u32, u32),
+    /// The variant's size.
+    size: (u32, u32),
 }
 
 impl ConversionProfile {
@@ -70,6 +83,17 @@ impl ConversionProfile {
             max_height: Some(max_height.max(1)),
             format: ConversionFormat::default(),
             quality: None,
+            cover: false,
+        }
+    }
+
+    /// Fills `width` x `height` exactly (PHP `'fit' => 'cover'`, Go `FitCover`): the
+    /// largest centred region with the box's ratio, scaled down to the box. Never upscaled:
+    /// an image smaller than the box is cropped to the box's ratio at its own size.
+    pub fn cover(width: u32, height: u32) -> Self {
+        Self {
+            cover: true,
+            ..Self::fit(width, height)
         }
     }
 
@@ -81,6 +105,7 @@ impl ConversionProfile {
             max_height: None,
             format: ConversionFormat::default(),
             quality: None,
+            cover: false,
         }
     }
 
@@ -95,7 +120,21 @@ impl ConversionProfile {
         self
     }
 
-    /// The variant's size for a `width` x `height` original, or `None` when a responsive
+    /// How to make the variant of a `width` x `height` original, or `None` when a
+    /// responsive profile would not make it narrower.
+    fn plan(&self, width: u32, height: u32) -> Option<Plan> {
+        match self.max_height {
+            Some(box_height) if self.cover => {
+                Some(cover_plan(width, height, self.max_width, box_height))
+            }
+            _ => self.target(width, height).map(|size| Plan {
+                crop: (0, 0, width, height),
+                size,
+            }),
+        }
+    }
+
+    /// The fit-inside size for a `width` x `height` original, or `None` when a responsive
     /// profile would not make it narrower.
     fn target(&self, width: u32, height: u32) -> Option<(u32, u32)> {
         if self.max_height.is_none() && width <= self.max_width {
@@ -109,6 +148,26 @@ impl ConversionProfile {
             .min(1.0);
         let side = |n: u32| ((f64::from(n) * scale).round() as u32).max(1);
         Some((side(width), side(height)))
+    }
+}
+
+/// The largest centred region with the box's ratio, scaled down to the box (never up).
+fn cover_plan(width: u32, height: u32, box_width: u32, box_height: u32) -> Plan {
+    let ratio =
+        |n: u32, num: u32, den: u32| (u64::from(n) * u64::from(num) / u64::from(den)) as u32;
+    let (mut crop_w, mut crop_h) = (width, ratio(width, box_height, box_width));
+    if crop_h > height {
+        (crop_w, crop_h) = (ratio(height, box_width, box_height), height);
+    }
+    let (crop_w, crop_h) = (crop_w.max(1), crop_h.max(1));
+    let size = if crop_w > box_width {
+        (box_width, box_height)
+    } else {
+        (crop_w, box_height.min(crop_h))
+    };
+    Plan {
+        crop: ((width - crop_w) / 2, (height - crop_h) / 2, crop_w, crop_h),
+        size,
     }
 }
 
@@ -198,8 +257,15 @@ fn render(bytes: &[u8], profiles: &IndexMap<String, ConversionProfile>) -> Vec<R
     profiles
         .iter()
         .filter_map(|(name, profile)| {
-            let (w, h) = profile.target(width, height)?;
-            let resized = source.resize_exact(w, h, FilterType::CatmullRom);
+            let plan = profile.plan(width, height)?;
+            let (x, y, crop_w, crop_h) = plan.crop;
+            let (w, h) = plan.size;
+            let region = if (crop_w, crop_h) == (width, height) {
+                source.clone()
+            } else {
+                source.crop_imm(x, y, crop_w, crop_h)
+            };
+            let resized = region.resize_exact(w, h, FilterType::CatmullRom);
             let (format, bytes) = encode(&resized, profile)?;
             Some(Rendered {
                 name: name.clone(),
@@ -212,14 +278,19 @@ fn render(bytes: &[u8], profiles: &IndexMap<String, ConversionProfile>) -> Vec<R
         .collect()
 }
 
+/// The decoded image, turned upright by its EXIF orientation.
 fn decode(bytes: &[u8]) -> Option<DynamicImage> {
     let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
-    reader
+    let mut image = reader
         .decode()
         .inspect_err(|e| tracing::debug!(error = %e, "media.variant_decode_failed"))
-        .ok()
+        .ok()?;
+    if let Some(orientation) = Orientation::from_exif(super::dimensions::exif_orientation(bytes)) {
+        image.apply_orientation(orientation);
+    }
+    Some(image)
 }
 
 /// The variant in the profile's format, or in PNG when that format cannot encode it (as
@@ -293,6 +364,93 @@ mod tests {
             None,
             "no narrower"
         );
+    }
+
+    #[test]
+    fn a_cover_profile_crops_around_the_centre_and_never_upscales() {
+        let card = ConversionProfile::cover(400, 400);
+        assert_eq!(
+            card.plan(1200, 600),
+            Some(Plan {
+                crop: (300, 0, 600, 600),
+                size: (400, 400)
+            })
+        );
+        assert_eq!(
+            card.plan(300, 150),
+            Some(Plan {
+                crop: (75, 0, 150, 150),
+                size: (150, 150)
+            }),
+            "smaller than the box: cropped to its ratio, not upscaled"
+        );
+        assert_eq!(
+            ConversionProfile::cover(400, 300).plan(1000, 2000),
+            Some(Plan {
+                crop: (0, 625, 1000, 750),
+                size: (400, 300)
+            })
+        );
+    }
+
+    #[test]
+    fn a_cover_variant_keeps_only_the_centre() {
+        // 120x60: red left quarter, green middle half, blue right quarter.
+        let stripes = image::RgbImage::from_fn(120, 60, |x, _| match x {
+            0..30 => image::Rgb([255, 0, 0]),
+            90.. => image::Rgb([0, 0, 255]),
+            _ => image::Rgb([0, 255, 0]),
+        });
+        let mut bytes = Vec::new();
+        DynamicImage::ImageRgb8(stripes)
+            .write_with_encoder(PngEncoder::new(&mut bytes))
+            .expect("png");
+        let profiles = IndexMap::from([(
+            "square".to_string(),
+            ConversionProfile::cover(40, 40).format(ConversionFormat::Png),
+        )]);
+
+        let [square] = render(&bytes, &profiles)
+            .try_into()
+            .ok()
+            .expect("one variant");
+        assert_eq!((square.width, square.height), (40, 40));
+        let pixels = image::load_from_memory(&square.bytes)
+            .expect("decode")
+            .to_rgb8();
+        for (x, y) in [(0, 0), (39, 0), (0, 39), (39, 39), (20, 20)] {
+            assert_eq!(pixels.get_pixel(x, y).0, [0, 255, 0], "pixel ({x}, {y})");
+        }
+    }
+
+    #[test]
+    fn a_jpeg_is_turned_upright_by_its_exif_orientation() {
+        // Stored sideways (orientation 6, turn 90 degrees clockwise): left half red, right half blue.
+        let sideways = image::RgbImage::from_fn(40, 20, |x, _| {
+            image::Rgb(if x < 20 { [255, 0, 0] } else { [0, 0, 255] })
+        });
+        let mut jpeg = Vec::new();
+        DynamicImage::ImageRgb8(sideways)
+            .write_with_encoder(JpegEncoder::new_with_quality(&mut jpeg, 95))
+            .expect("jpeg");
+        let bytes = super::super::dimensions::tests::with_orientation(&jpeg, 6);
+        let profiles = IndexMap::from([(
+            "thumb".to_string(),
+            ConversionProfile::fit(100, 100).format(ConversionFormat::Png),
+        )]);
+
+        let [thumb] = render(&bytes, &profiles)
+            .try_into()
+            .ok()
+            .expect("one variant");
+        assert_eq!((thumb.width, thumb.height), (20, 40));
+        let pixels = image::load_from_memory(&thumb.bytes)
+            .expect("decode")
+            .to_rgb8();
+        let [r, _, b] = pixels.get_pixel(10, 5).0;
+        assert!(r > 200 && b < 60, "top is red");
+        let [r, _, b] = pixels.get_pixel(10, 34).0;
+        assert!(b > 200 && r < 60, "bottom is blue");
     }
 
     #[tokio::test]
