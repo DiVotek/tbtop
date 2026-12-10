@@ -52,6 +52,7 @@ func TestExifOrientationReadsEitherByteOrderAndIgnoresTheRest(t *testing.T) {
 		"out of range":  {jpegWithOrientation(t, img, 42, binary.LittleEndian), 1},
 		"png":           {[]byte("\x89PNG\r\n\x1a\n"), 1},
 		"truncated":     {[]byte{0xFF, 0xD8, 0xFF, 0xE1, 0x00}, 1},
+		"short app1":    {[]byte("\xFF\xD8\xFF\xE1\x00\x04Exif\x00\x00II*\x00"), 1},
 	}
 	for name, c := range cases {
 		if got := exifOrientation(c.data); got != c.want {

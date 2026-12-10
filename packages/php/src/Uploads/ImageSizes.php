@@ -24,9 +24,10 @@ final class ImageSizes
         if ($info === false) {
             return [null, null];
         }
-        $head = (string) @file_get_contents($path, false, null, 0, 65_536);
+        // The whole file, as fromBlob() decodes it: an EXIF block can sit past large ICC segments.
+        $blob = (string) @file_get_contents($path);
 
-        return ExifOrientation::swapsSides(ExifOrientation::read($head)) ? [$info[1], $info[0]] : [$info[0], $info[1]];
+        return ExifOrientation::swapsSides(ExifOrientation::read($blob)) ? [$info[1], $info[0]] : [$info[0], $info[1]];
     }
 
     /**

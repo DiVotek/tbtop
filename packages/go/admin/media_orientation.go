@@ -19,7 +19,7 @@ func exifOrientation(data []byte) int {
 		if marker == 0xDA || size < 2 {
 			return 1
 		}
-		if marker == 0xE1 && at+10 <= len(data) && string(data[at+4:at+10]) == "Exif\x00\x00" {
+		if marker == 0xE1 && size >= 8 && at+10 <= len(data) && string(data[at+4:at+10]) == "Exif\x00\x00" {
 			return tiffOrientation(data[at+10 : min(len(data), at+2+size)])
 		}
 		at += 2 + size

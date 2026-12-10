@@ -60,7 +60,9 @@ it('reads the fit of a long-form profile and refuses a bad one', function () {
         ->and(fn () => ConversionProfile::fromConfig(['profiles' => ['x' => ['width' => 10, 'height' => 10, 'fit' => 'fill']]]))
         ->toThrow(InvalidArgumentException::class, "Media profile 'x': Unknown conversion fit 'fill'")
         ->and(fn () => ConversionProfile::fromConfig(['profiles' => ['x' => ['width' => 10, 'fit' => 'cover']]]))
-        ->toThrow(InvalidArgumentException::class, "Media profile 'x': A 'cover' conversion profile needs a height.");
+        ->toThrow(InvalidArgumentException::class, "Media profile 'x': A 'cover' conversion profile needs a height.")
+        ->and(fn () => ConversionProfile::fromConfig(['profiles' => ['x' => ['width' => 10, 'height' => 10, 'fit' => true]]]))
+        ->toThrow(InvalidArgumentException::class, "Media profile 'x': the fit must be 'contain' or 'cover'.");
 });
 
 it('a cover profile crops around the centre to fill its box', function () {

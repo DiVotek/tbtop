@@ -83,6 +83,9 @@ final readonly class ConversionProfile
         $format = $isShort ? null : ($entry['format'] ?? null);
         $quality = $isShort ? null : ($entry['quality'] ?? null);
         $fit = $isShort ? null : ($entry['fit'] ?? null);
+        if ($fit !== null && ! is_string($fit)) {
+            throw new InvalidArgumentException("Media profile '{$name}': the fit must be 'contain' or 'cover'.");
+        }
 
         try {
             return new self(
