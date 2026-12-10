@@ -20,6 +20,7 @@ import (
 	"github.com/DiVotek/tbtop/packages/go/admin/admintest"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/storage"
 	"go.laravel.com/webtest"
 
 	"app/panel"
@@ -529,4 +530,58 @@ func TestMediaUploadSanitizesSVGAndRefusesABrokenOne(t *testing.T) {
 		AssertUnprocessable().AssertJSONPath("message", "This file is corrupted or is not a valid SVG.")
 	client.Upload("/admin/upload-demo/uploads/doc", nil, webtest.File{Field: "file", Name: "fake.svg", Content: pixel}).AssertUnprocessable()
 	client.AssertDatabaseCount("tbtop_media", 1)
+}
+
+// A cover profile fills its box exactly: the image is scaled to cover it and
+// the overflow cropped around the centre. Never upscaled: an image smaller
+// than the box is cropped to the box's ratio at its own size.
+func TestMediaCoverProfileCropsAroundTheCentre(t *testing.T) {
+	client := librarian(t)
+	panel.MediaLibrary.Profiles = []admin.MediaProfile{{Name: "square", Width: 400, Height: 400, Fit: admin.FitCover, Format: "png"}}
+	// 1200×600: red left quarter, green middle half, blue right quarter.
+	img := image.NewNRGBA(image.Rect(0, 0, 1200, 600))
+	for x := range 1200 {
+		c := color.NRGBA{G: 255, A: 255}
+		switch {
+		case x < 300:
+			c = color.NRGBA{R: 255, A: 255}
+		case x >= 900:
+			c = color.NRGBA{B: 255, A: 255}
+		}
+		for y := range 600 {
+			img.Set(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+
+	item := upload(t, client, "stripes.png", buf.Bytes(), nil)
+	v := item.Sizes["square"]
+	if v.Width != 400 || v.Height != 400 {
+		t.Fatalf("square = %+v, want 400×400", v)
+	}
+	var path string
+	for _, file := range stored(t, client, item.ID) {
+		if strings.HasSuffix(file, "-square.png") {
+			path = file
+		}
+	}
+	data, err := storage.Use("public").Get(client.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	square, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range [][2]int{{1, 1}, {398, 1}, {1, 398}, {398, 398}, {200, 200}} {
+		if r, g, b, _ := square.At(at[0], at[1]).RGBA(); r > 0x1000 || b > 0x1000 || g < 0xf000 {
+			t.Errorf("pixel %v = %v, want the green middle only", at, square.At(at[0], at[1]))
+		}
+	}
+
+	small := upload(t, client, "small.png", pngOf(300, 150), nil)
+	if s := small.Sizes["square"]; s.Width != 150 || s.Height != 150 {
+		t.Errorf("small square = %+v, want 150×150 (cropped, not upscaled)", s)
+	}
 }

@@ -45,16 +45,37 @@ type Media struct {
 	Fetch func(ctx context.Context, url string) (*http.Response, error)
 }
 
-// MediaProfile is one resized variant: the image is scaled to fit inside
-// Width×Height, never upscaled. Height 0 is a width-only (responsive) profile,
-// skipped for an image no wider than Width.
+// MediaProfile is one resized variant: by default the image is scaled to fit
+// inside Width×Height, never upscaled. Height 0 is a width-only (responsive)
+// profile, skipped for an image no wider than Width.
+//
+//	admin.MediaProfile{Name: "card", Width: 400, Height: 400, Fit: admin.FitCover}
 type MediaProfile struct {
 	Name    string
 	Width   int
 	Height  int
 	Format  string
 	Quality int
+	// Fit is how the image meets Width×Height: FitContain ("" too) fits it
+	// inside, FitCover fills the box exactly and crops what overflows around
+	// the centre. A cover profile needs both Width and Height. Changing a
+	// profile reaches stored images only through RegenerateMedia with force.
+	Fit MediaFit
 }
+
+// MediaFit is how a MediaProfile meets its box.
+type MediaFit string
+
+const (
+	// FitContain scales the image to fit inside the box, keeping its ratio:
+	// one side may come out shorter than the box.
+	FitContain MediaFit = "contain"
+	// FitCover scales the image to cover the box and crops the overflow
+	// around the centre, so the variant has the box's ratio. Never upscaled:
+	// an image smaller than the box is cropped to the box's ratio at its own
+	// size.
+	FitCover MediaFit = "cover"
+)
 
 // DefaultMediaProfiles are PHP's defaults: a 320×320 thumb and srcset widths.
 var DefaultMediaProfiles = []MediaProfile{
@@ -138,6 +159,10 @@ func (m *Media) validate() error {
 			return fmt.Errorf("admin: media profile %q needs a positive width and, if set, height", p.Name)
 		case !slices.Contains(mediaFormats, p.Format):
 			return fmt.Errorf("admin: media profile %q has unknown format %q", p.Name, p.Format)
+		case p.Fit != "" && p.Fit != FitContain && p.Fit != FitCover:
+			return fmt.Errorf("admin: media profile %q has unknown fit %q", p.Name, p.Fit)
+		case p.Fit == FitCover && p.Height < 1:
+			return fmt.Errorf("admin: media profile %q is a cover and needs a height", p.Name)
 		}
 		seen[p.Name] = true
 	}

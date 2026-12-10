@@ -57,7 +57,7 @@ func (p *Panel) writeVariants(ctx context.Context, d *storage.Disk, img image.Im
 	out := map[string]mediaVariant{}
 	stem := strings.TrimSuffix(original, path.Ext(original))
 	for _, profile := range profiles {
-		resized, ok := fitInside(img, profile)
+		resized, ok := resize(img, profile)
 		if !ok {
 			continue
 		}
@@ -84,6 +84,38 @@ func variantPaths(variants map[string]mediaVariant) []string {
 	}
 
 	return out
+}
+
+// resize makes the profile's variant of img; false when there is none to make.
+func resize(img image.Image, profile MediaProfile) (image.Image, bool) {
+	if profile.Fit == FitCover {
+		return cover(img, profile), true
+	}
+
+	return fitInside(img, profile)
+}
+
+// cover crops img around its centre to the profile's ratio, then scales the
+// crop down to the box (never up).
+func cover(img image.Image, profile MediaProfile) image.Image {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	// The largest centred region with the box's ratio.
+	cropW, cropH := w, w*profile.Height/profile.Width
+	if cropH > h {
+		cropW, cropH = h*profile.Width/profile.Height, h
+	}
+	cropW, cropH = max(cropW, 1), max(cropH, 1)
+	x0, y0 := b.Min.X+(w-cropW)/2, b.Min.Y+(h-cropH)/2
+	crop := image.Rect(x0, y0, x0+cropW, y0+cropH)
+	outW, outH := min(profile.Width, cropW), min(profile.Height, cropH)
+	if cropW > profile.Width {
+		outW, outH = profile.Width, profile.Height
+	}
+	dst := image.NewNRGBA(image.Rect(0, 0, outW, outH))
+	draw.CatmullRom.Scale(dst, dst.Bounds(), img, crop, draw.Src, nil)
+
+	return dst
 }
 
 // fitInside scales img to fit the profile's box, never up; false when a
