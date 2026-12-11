@@ -198,7 +198,7 @@ func (p *Panel) replaceMedia(ctx context.Context, row mediaRow, file incoming) (
 // bring back a deleted file, so the files go only once no row points at them; a
 // file that will not delete is logged and left as a harmless stray.
 func deleteMedia(ctx context.Context, row mediaRow) error {
-	if _, err := mediaQuery().WhereEq("id", row.ID).Delete(ctx); err != nil {
+	if _, err := mediaQuery().WhereEq("id", row.ID).Delete(ctx); err != nil || row.linked() {
 		return err
 	}
 	d, err := disk(row.Disk)

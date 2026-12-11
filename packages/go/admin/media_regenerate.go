@@ -34,7 +34,7 @@ func (p *Panel) RegenerateMedia(ctx context.Context, only []string, force bool) 
 	var after int64
 	for {
 		rows, err := mediaRows().Where("mime", "like", "image/%").WhereNe("mime", "image/svg+xml").
-			Where("id", ">", after).OrderBy("id").Limit(100).Get[mediaRow](ctx)
+			WhereNe("disk", MediaLinkDisk).Where("id", ">", after).OrderBy("id").Limit(100).Get[mediaRow](ctx)
 		if err != nil {
 			return out, err
 		}
