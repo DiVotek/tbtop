@@ -104,6 +104,9 @@ func (row mediaRow) tags() []string {
 // files are the original and every variant path, for deletion.
 func (row mediaRow) files() []string {
 	out := []string{}
+	if row.linked() {
+		return out
+	}
 	if row.Path != "" {
 		out = append(out, row.Path)
 	}
@@ -119,6 +122,9 @@ func (row mediaRow) files() []string {
 // mediaItem is the wire MediaItem; URLs come from the row's own disk.
 func mediaItem(ctx context.Context, row mediaRow) map[string]any {
 	link := func(path string) string {
+		if row.linked() {
+			return path
+		}
 		d, err := disk(row.Disk)
 		if err != nil {
 			return ""

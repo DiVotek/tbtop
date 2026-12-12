@@ -585,3 +585,44 @@ func TestMediaCoverProfileCropsAroundTheCentre(t *testing.T) {
 		t.Errorf("small square = %+v, want 150×150 (cropped, not upscaled)", s)
 	}
 }
+
+func TestLinkMediaShowsAFileStoredElsewhereWithoutCopyingIt(t *testing.T) {
+	client := librarian(t)
+	p := admin.From(client.Context()).Panel("admin")
+	link := admin.MediaLink{
+		URL:   "https://cdn.example.com/photos/sofa.jpg",
+		Sizes: map[string]admin.MediaLinkSize{"thumb": {URL: "https://cdn.example.com/photos/sofa-thumb.webp", Width: 320, Height: 213}},
+		Width: 1500, Height: 1000, Key: "platform/sofa", Alt: "Sofa",
+	}
+
+	item, err := p.LinkMedia(client.Context(), link)
+	if err != nil || item.URL != link.URL {
+		t.Fatalf("LinkMedia = %+v, %v", item, err)
+	}
+	client.GetJSON("/admin/api/media/"+fmt.Sprint(item.ID)).AssertOK().
+		AssertJSONPath("url", link.URL).AssertJSONPath("mime", "image/jpeg").AssertJSONPath("name", "sofa.jpg").
+		AssertJSONPath("sizes.thumb.url", "https://cdn.example.com/photos/sofa-thumb.webp").AssertJSONPath("sizes.thumb.mime", "image/webp")
+	client.Get("/admin/api/media/" + fmt.Sprint(item.ID) + "/download").AssertRedirect(link.URL)
+	for file := range client.Disk("public").AllFiles(client.Context(), "") {
+		t.Errorf("a link stored %s", file)
+	}
+
+	again, err := p.LinkMedia(client.Context(), link)
+	if err != nil || again.ID != item.ID || !again.Existed {
+		t.Errorf("second LinkMedia = %+v, %v, want item %d again", again, err, item.ID)
+	}
+	result, err := p.RegenerateMedia(client.Context(), nil, true)
+	if err != nil || len(result.Failed) != 0 || result.Media != 0 {
+		t.Errorf("regenerate over a link = %+v, %v, want it skipped", result, err)
+	}
+	if _, err := p.LinkMedia(client.Context(), admin.MediaLink{URL: "/storage/sofa.jpg"}); err == nil {
+		t.Error("a relative URL was linked")
+	}
+	var refusal *admin.MediaRefusal
+	if _, err := p.LinkMedia(client.Context(), admin.MediaLink{URL: "https://cdn.example.com/page.html"}); !errors.As(err, &refusal) {
+		t.Errorf("an html link = %v, want a refusal", err)
+	}
+
+	client.DeleteJSON("/admin/api/media/" + fmt.Sprint(item.ID)).AssertNoContent()
+	client.AssertDatabaseCount("tbtop_media", 0)
+}
