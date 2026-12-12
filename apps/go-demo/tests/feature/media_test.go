@@ -626,3 +626,47 @@ func TestLinkMediaShowsAFileStoredElsewhereWithoutCopyingIt(t *testing.T) {
 	client.DeleteJSON("/admin/api/media/" + fmt.Sprint(item.ID)).AssertNoContent()
 	client.AssertDatabaseCount("tbtop_media", 0)
 }
+
+func TestLinkMediaAgainUnderItsKeyUpdatesTheItem(t *testing.T) {
+	client := librarian(t)
+	p := admin.From(client.Context()).Panel("admin")
+	item, err := p.LinkMedia(client.Context(), admin.MediaLink{URL: "https://cdn.example.com/v1/sofa.jpg", Key: "platform/sofa", Alt: "Sofa", Width: 1500, Height: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := "/admin/api/media/" + fmt.Sprint(item.ID)
+	client.PatchJSON(at, map[string]any{"alt": "Grey sofa"}).AssertOK()
+
+	moved := admin.MediaLink{
+		URL:   "https://cdn.example.com/v2/sofa.png",
+		Sizes: map[string]admin.MediaLinkSize{"thumb": {URL: "https://cdn.example.com/v2/sofa-thumb.webp", Width: 300, Height: 200}},
+		Key:   "platform/sofa", Width: 1200, Height: 800,
+	}
+	again, err := p.LinkMedia(client.Context(), moved)
+	if err != nil || again.ID != item.ID || !again.Existed || again.URL != moved.URL {
+		t.Fatalf("LinkMedia again = %+v, %v, want item %d at the new URL", again, err, item.ID)
+	}
+	client.GetJSON(at).AssertOK().
+		AssertJSONPath("url", moved.URL).AssertJSONPath("mime", "image/png").AssertJSONPath("width", 1200).
+		AssertJSONPath("sizes.thumb.url", "https://cdn.example.com/v2/sofa-thumb.webp").
+		AssertJSONPath("alt", "Grey sofa").AssertJSONPath("name", "sofa.jpg")
+	client.AssertDatabaseCount("tbtop_media", 1)
+}
+
+func TestLinkMediaUnderTheKeyOfAnUploadedItemFreesItsFiles(t *testing.T) {
+	client := librarian(t)
+	p := admin.From(client.Context()).Panel("admin")
+	uploaded, err := p.AddMedia(client.Context(), admin.MediaFile{Body: bytes.NewReader(pngOf(800, 600)), Name: "sofa.png", Key: "platform/sofa"})
+	if err != nil || len(stored(t, client, uploaded.ID)) == 0 {
+		t.Fatalf("AddMedia = %+v, %v, want stored files", uploaded, err)
+	}
+
+	linked, err := p.LinkMedia(client.Context(), admin.MediaLink{URL: "https://cdn.example.com/sofa.png", Key: "platform/sofa"})
+	if err != nil || linked.ID != uploaded.ID || linked.URL != "https://cdn.example.com/sofa.png" {
+		t.Fatalf("LinkMedia over an upload = %+v, %v", linked, err)
+	}
+	for file := range client.Disk("public").AllFiles(client.Context(), "") {
+		t.Errorf("the upload's file %s was kept", file)
+	}
+	client.AssertDatabaseHas("tbtop_media", map[string]any{"id": uploaded.ID, "disk": admin.MediaLinkDisk, "source_key": "platform/sofa"})
+}

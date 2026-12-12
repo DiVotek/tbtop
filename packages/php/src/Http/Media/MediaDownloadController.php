@@ -3,15 +3,20 @@
 namespace Tbtop\Admin\Http\Media;
 
 use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Tbtop\Admin\Media\Models\Media;
 
 final class MediaDownloadController
 {
-    public function __invoke(int $id): StreamedResponse
+    public function __invoke(int $id): StreamedResponse|RedirectResponse
     {
         $media = Media::findOrFail($id);
+        // A linked row's file lives at its URL.
+        if ($media->isLinked()) {
+            return redirect()->away($media->path);
+        }
 
         /** @var FilesystemAdapter $disk */
         $disk = Storage::disk($media->disk);
