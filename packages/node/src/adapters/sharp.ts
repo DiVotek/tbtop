@@ -9,10 +9,12 @@ interface SharpLike {
 	(
 		input: Uint8Array,
 	): {
-		toFormat(
-			format: Format,
-			options: { quality?: number },
-		): { toBuffer(): Promise<Uint8Array> };
+		rotate(): {
+			toFormat(
+				format: Format,
+				options: { quality?: number },
+			): { toBuffer(): Promise<Uint8Array> };
+		};
 	};
 }
 
@@ -27,7 +29,10 @@ export function sharpImages(sharp: SharpLike): ImageConverter {
 		}
 		const target = format as Format;
 		const options = quality === undefined ? {} : { quality };
+		// rotate() with no angle turns the image upright by its EXIF orientation
+		// (PHP's ExifOrientation); the converted file carries no EXIF.
 		const out = await sharp(bytes)
+			.rotate()
 			.toFormat(target, options)
 			.toBuffer()
 			.catch(() => null);

@@ -56,13 +56,13 @@ final class ImageEncoder
         return ['blob' => $blob, 'mimeType' => $spec['mimeType'], 'ext' => $spec['ext']];
     }
 
-    /** Decode an uploaded file to a GD image, or null if its size is unreadable, above the pixel cap, or not decodable. */
+    /** Decode an uploaded file to an upright GD image, or null if its size is unreadable, above the pixel cap, or not decodable. */
     public static function fromUpload(UploadedFile $file): ?\GdImage
     {
         return self::fromBlob((string) file_get_contents((string) $file->getRealPath()));
     }
 
-    /** Decode image bytes (a stored original) to a GD image, under the same rules as fromUpload(). */
+    /** Decode image bytes (a stored original) to a GD image, turned upright by its EXIF orientation, under the same rules as fromUpload(). */
     public static function fromBlob(string $blob): ?\GdImage
     {
         $info = $blob === '' ? false : @getimagesizefromstring($blob);
@@ -71,7 +71,7 @@ final class ImageEncoder
         }
         $img = @imagecreatefromstring($blob);
 
-        return $img === false ? null : $img;
+        return $img === false ? null : ExifOrientation::apply($img, ExifOrientation::read($blob));
     }
 
     /** Buffers a GD writer; png ignores the quality argument. */
