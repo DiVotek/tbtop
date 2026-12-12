@@ -32,6 +32,13 @@ it('redirects the download of a linked item to its URL', function () {
     $this->get("/admin/api/media/{$media->id}/download")->assertRedirect('https://cdn.example.com/photos/sofa.jpg');
 });
 
+it('does not follow a linked item whose URL is not http(s)', function () {
+    $media = linkedMedia();
+    $media->update(['path' => 'javascript:alert(1)']);
+
+    $this->get("/admin/api/media/{$media->id}/download")->assertNotFound();
+});
+
 it('deletes only the row of a linked item', function () {
     $media = linkedMedia();
 

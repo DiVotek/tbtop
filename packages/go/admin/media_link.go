@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	stdmime "mime"
 	"net/url"
@@ -88,9 +89,8 @@ func (p *Panel) LinkMedia(ctx context.Context, in MediaLink) (MediaItem, error) 
 	id, err := mediaQuery().InsertGetID(ctx, linkRow(in, file))
 	if db.IsUniqueViolation(err) && in.Key != "" {
 		// Another link added the same Key in the meantime.
-		row, found, err = mediaByKey(ctx, in.Key)
-		if err != nil || found {
-			return relink(ctx, row, in, file, err)
+		if winner, found, ferr := mediaByKey(ctx, in.Key); ferr != nil || found {
+			return relink(ctx, winner, in, file, ferr)
 		}
 	}
 	if err != nil {
@@ -182,8 +182,8 @@ func relink(ctx context.Context, row mediaRow, in MediaLink, file db.Values, err
 	if _, err := mediaQuery().WhereEq("id", row.ID).Update(ctx, values); err != nil {
 		return MediaItem{}, err
 	}
-	if d, derr := disk(row.Disk); derr == nil && !row.linked() {
-		deleteFiles(ctx, d, row.files())
+	if !row.linked() {
+		dropFiles(ctx, row)
 	}
 	updated, err := findMedia(ctx, row.ID)
 	if err != nil {
@@ -191,6 +191,23 @@ func relink(ctx context.Context, row mediaRow, in MediaLink, file db.Values, err
 	}
 
 	return MediaItem{ID: updated.ID, URL: mediaURL(ctx, updated), Existed: true}, nil
+}
+
+// dropFiles deletes the stored files of an upload that became a link; a file
+// that will not delete is logged and left as a harmless stray, as deleteMedia
+// does.
+func dropFiles(ctx context.Context, row mediaRow) {
+	d, err := disk(row.Disk)
+	if err != nil {
+		slog.WarnContext(ctx, "admin: linked media left its files on an unknown disk", "id", row.ID, "disk", row.Disk, "error", err)
+
+		return
+	}
+	for _, file := range row.files() {
+		if err := d.Delete(ctx, file); err != nil {
+			slog.WarnContext(ctx, "admin: linked media file not deleted", "id", row.ID, "path", file, "error", err)
+		}
+	}
 }
 
 // mediaByKey is the row added under key; found is false for "" or no row.

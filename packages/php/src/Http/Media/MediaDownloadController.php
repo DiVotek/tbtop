@@ -13,8 +13,10 @@ final class MediaDownloadController
     public function __invoke(int $id): StreamedResponse|RedirectResponse
     {
         $media = Media::findOrFail($id);
-        // A linked row's file lives at its URL.
+        // A linked row's file lives at its URL; only an http(s) one is followed.
         if ($media->isLinked()) {
+            abort_unless(in_array(parse_url($media->path, PHP_URL_SCHEME), ['http', 'https'], true), 404);
+
             return redirect()->away($media->path);
         }
 
