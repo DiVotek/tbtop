@@ -2,6 +2,7 @@
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Tbtop\Admin\Media\MediaRegenerator;
 use Tbtop\Admin\Media\Models\Media;
 use Tbtop\Admin\Uploads\ConversionProfile;
 use Tbtop\Admin\Uploads\ExifOrientation;
@@ -136,4 +137,18 @@ it('applies each EXIF orientation as the matching turn and mirror', function (in
     foreach ($cases as $o => [$w, $h, $rx, $ry]) {
         yield "orientation {$o}" => [$o, [$w, $h, fn (int $x, int $y) => $x === $rx && $y === $ry ? [255, 0, 0] : [0, 0, 0]]];
     }
+});
+
+it('regenerating a phone photo stored before orientation turns its size upright', function () {
+    $img = paintedImage(40, 20, fn () => [255, 0, 0]);
+    Storage::disk('public')->put('tbtop-media/phone.jpg', jpegWithOrientation($img, 6));
+    $media = Media::create([
+        'name' => 'phone.jpg', 'disk' => 'public', 'path' => 'tbtop-media/phone.jpg', 'mime' => 'image/jpeg',
+        'size' => 1, 'width' => 40, 'height' => 20, 'sizes' => [],
+    ]);
+
+    MediaRegenerator::regenerate($media, ConversionProfile::fromConfig(['profiles' => ['thumb' => ['width' => 100, 'height' => 100, 'format' => 'png']]]), force: true);
+
+    expect($media->fresh()->only('width', 'height'))->toBe(['width' => 20, 'height' => 40])
+        ->and($media->fresh()->sizes['thumb'])->toMatchArray(['width' => 20, 'height' => 40]);
 });
