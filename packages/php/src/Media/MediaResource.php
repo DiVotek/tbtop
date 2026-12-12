@@ -26,7 +26,7 @@ final class MediaResource
     public static function toItem(Media $media): array
     {
         $disk = (string) config('tbtop-admin.media.disk', 'public');
-        $url = fn (string $path): string => $media->isLinked() ? $path : UploadUrl::make($disk, $path);
+        $url = fn (string $path): string => $media->isLinked() ? self::linkUrl($path) : UploadUrl::make($disk, $path);
 
         $sizes = [];
         foreach ($media->sizes ?? [] as $profile => $variant) {
@@ -53,6 +53,12 @@ final class MediaResource
             'tags' => is_array($media->tags) ? $media->tags : [],
             'createdAt' => $media->created_at?->toIso8601String() ?? '',
         ];
+    }
+
+    /** A linked row's URL, or "" when it is not http(s). */
+    private static function linkUrl(string $url): string
+    {
+        return in_array(parse_url($url, PHP_URL_SCHEME), ['http', 'https'], true) ? $url : '';
     }
 
     /**
