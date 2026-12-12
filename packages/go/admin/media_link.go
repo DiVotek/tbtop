@@ -191,8 +191,14 @@ func relink(ctx context.Context, row mediaRow, in MediaLink, file db.Values, err
 		return MediaItem{ID: row.ID, URL: mediaURL(ctx, row), Existed: true}, nil
 	}
 	values["updated_at"] = time.Now().UTC()
-	if _, err := mediaQuery().WhereEq("id", row.ID).Update(ctx, values); err != nil {
+	// The path read guards the update: a replace in the library meanwhile
+	// keeps its new file instead of leaving it a stray.
+	n, err := mediaQuery().WhereEq("id", row.ID).WhereEq("path", row.Path).Update(ctx, values)
+	if err != nil {
 		return MediaItem{}, err
+	}
+	if n == 0 {
+		return MediaItem{}, fmt.Errorf("admin: LinkMedia: item %d changed meanwhile; link it again", row.ID)
 	}
 	if !row.linked() {
 		dropFiles(ctx, row)
