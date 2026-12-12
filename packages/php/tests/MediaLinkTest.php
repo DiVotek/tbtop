@@ -26,6 +26,15 @@ it('shows a linked item at the URLs it was linked with', function () {
         ->assertJsonPath('sizes.thumb.url', 'https://cdn.example.com/photos/sofa-thumb.webp');
 });
 
+it('shows no URL for a linked item whose URL is not http(s)', function () {
+    $media = linkedMedia();
+    $media->update(['path' => 'javascript:alert(1)', 'sizes' => ['thumb' => ['path' => 'data:image/png;base64,AA', 'width' => 1, 'height' => 1, 'mime' => 'image/png']]]);
+
+    $this->getJson("/admin/api/media/{$media->id}")->assertOk()
+        ->assertJsonPath('url', '')
+        ->assertJsonPath('sizes.thumb.url', '');
+});
+
 it('redirects the download of a linked item to its URL', function () {
     $media = linkedMedia();
 

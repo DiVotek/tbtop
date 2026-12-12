@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DiVotek/tbtop/packages/go/admin"
 	"github.com/DiVotek/tbtop/packages/go/admin/admintest"
@@ -679,4 +680,32 @@ func TestLinkMediaTakesOverAnUploadedItemOnlyWithReplaceUpload(t *testing.T) {
 		t.Errorf("the upload's file %s was kept", file)
 	}
 	client.AssertDatabaseHas("tbtop_media", map[string]any{"id": uploaded.ID, "disk": admin.MediaLinkDisk, "source_key": "platform/sofa"})
+}
+
+func TestLinkMediaAgainWithTheSameValuesWritesNothing(t *testing.T) {
+	client := librarian(t)
+	p := admin.From(client.Context()).Panel("admin")
+	link := admin.MediaLink{
+		URL:   "https://cdn.example.com/photos/sofa.jpg",
+		Sizes: map[string]admin.MediaLinkSize{"thumb": {URL: "https://cdn.example.com/photos/sofa-thumb.webp", Width: 320, Height: 213}},
+		Key:   "platform/sofa", Alt: "Sofa", Width: 1500,
+	}
+	item, err := p.LinkMedia(client.Context(), link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	if _, err := db.Table("tbtop_media").WhereEq("id", item.ID).Update(client.Context(), db.Values{"updated_at": past}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.LinkMedia(client.Context(), link); err != nil {
+		t.Fatal(err)
+	}
+	row, err := db.Table("tbtop_media").WhereEq("id", item.ID).First[struct {
+		UpdatedAt time.Time `db:"updated_at"`
+	}](client.Context())
+	if err != nil || !row.UpdatedAt.Equal(past) {
+		t.Errorf("updated_at after an unchanged link = %v, %v, want %v", row.UpdatedAt, err, past)
+	}
 }
