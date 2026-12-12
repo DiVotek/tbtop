@@ -98,7 +98,8 @@ it('reads the EXIF orientation of a JPEG in either byte order and ignores the re
         ->and(ExifOrientation::read(jpegWithOrientation($img, 3, bigEndian: true)))->toBe(3)
         ->and(ExifOrientation::read(jpegWithOrientation($img, 42)))->toBe(1)
         ->and(ExifOrientation::read("\x89PNG\r\n\x1a\n"))->toBe(1)
-        ->and(ExifOrientation::read("\xFF\xD8\xFF\xE1\x00"))->toBe(1);
+        ->and(ExifOrientation::read("\xFF\xD8\xFF\xE1\x00"))->toBe(1)
+        ->and(ExifOrientation::read("\xFF\xD8\xFF\xE1\x00\x04Exif\0\0II*\0"))->toBe(1);
 });
 
 it('turns a phone photo upright by its EXIF orientation before sizing and variants', function () {

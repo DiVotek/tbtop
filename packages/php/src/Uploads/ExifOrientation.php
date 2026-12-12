@@ -24,7 +24,7 @@ final class ExifOrientation
             if ($marker === 0xDA || $size < 2) {
                 return 1;
             }
-            if ($marker === 0xE1 && substr($blob, $at + 4, 6) === "Exif\0\0") {
+            if ($marker === 0xE1 && $size >= 8 && substr($blob, $at + 4, 6) === "Exif\0\0") {
                 return self::fromTiff(substr($blob, $at + 10, $size - 8));
             }
             $at += 2 + $size;

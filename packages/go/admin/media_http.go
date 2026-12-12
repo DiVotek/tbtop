@@ -316,6 +316,9 @@ func (c *mediaCall) downloadFile(id int64) (*web.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	if row.linked() {
+		return web.Redirect(row.Path), nil
+	}
 	d, err := disk(row.Disk)
 	if err != nil {
 		return nil, err
