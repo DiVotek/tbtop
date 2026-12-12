@@ -653,7 +653,7 @@ func TestLinkMediaAgainUnderItsKeyUpdatesTheItem(t *testing.T) {
 	client.AssertDatabaseCount("tbtop_media", 1)
 }
 
-func TestLinkMediaUnderTheKeyOfAnUploadedItemFreesItsFiles(t *testing.T) {
+func TestLinkMediaTakesOverAnUploadedItemOnlyWithReplaceUpload(t *testing.T) {
 	client := librarian(t)
 	p := admin.From(client.Context()).Panel("admin")
 	uploaded, err := p.AddMedia(client.Context(), admin.MediaFile{Body: bytes.NewReader(pngOf(800, 600)), Name: "sofa.png", Key: "platform/sofa"})
@@ -661,7 +661,17 @@ func TestLinkMediaUnderTheKeyOfAnUploadedItemFreesItsFiles(t *testing.T) {
 		t.Fatalf("AddMedia = %+v, %v, want stored files", uploaded, err)
 	}
 
-	linked, err := p.LinkMedia(client.Context(), admin.MediaLink{URL: "https://cdn.example.com/sofa.png", Key: "platform/sofa"})
+	link := admin.MediaLink{URL: "https://cdn.example.com/sofa.png", Key: "platform/sofa"}
+	if _, err := p.LinkMedia(client.Context(), link); !errors.Is(err, admin.ErrMediaUploaded) {
+		t.Fatalf("LinkMedia over an upload without ReplaceUpload = %v, want ErrMediaUploaded", err)
+	}
+	files := stored(t, client, uploaded.ID)
+	if kept, err := client.Disk("public").Exists(client.Context(), files[0]); err != nil || !kept {
+		t.Fatalf("a refused link deleted the upload's %s: %v", files[0], err)
+	}
+
+	link.ReplaceUpload = true
+	linked, err := p.LinkMedia(client.Context(), link)
 	if err != nil || linked.ID != uploaded.ID || linked.URL != "https://cdn.example.com/sofa.png" {
 		t.Fatalf("LinkMedia over an upload = %+v, %v", linked, err)
 	}

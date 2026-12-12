@@ -40,7 +40,16 @@ type MediaLink struct {
 	FolderID *int64
 	// Alt is the alt text; "" leaves it empty.
 	Alt string
+	// ReplaceUpload lets the link take over an item uploaded under Key
+	// (AddMedia, or a replace in the library): the item becomes a link and
+	// its stored files are deleted. Without it such an item is left alone and
+	// LinkMedia returns ErrMediaUploaded.
+	ReplaceUpload bool
 }
+
+// ErrMediaUploaded is LinkMedia's answer when the item under the Key holds an
+// uploaded file and MediaLink.ReplaceUpload is not set.
+var ErrMediaUploaded = errors.New("admin: LinkMedia: the item under this Key is an upload; set ReplaceUpload to turn it into a link")
 
 // MediaLinkSize is one variant of a MediaLink.
 type MediaLinkSize struct {
@@ -69,7 +78,7 @@ const MediaLinkDisk = "url"
 // URL, Sizes, Mime, Size, Width and Height are set to the given ones. Name,
 // Alt and FolderID change only when given, so what staff edited in the library
 // stays. An item uploaded under the Key (AddMedia, or a replace in the
-// library) becomes a link, and its stored files are deleted. A call that
+// library) is ErrMediaUploaded unless ReplaceUpload is set. A call that
 // changes nothing writes nothing.
 func (p *Panel) LinkMedia(ctx context.Context, in MediaLink) (MediaItem, error) {
 	if p.Media == nil {
@@ -172,6 +181,9 @@ func linkDetails(in MediaLink) db.Values {
 func relink(ctx context.Context, row mediaRow, in MediaLink, file db.Values, err error) (MediaItem, error) {
 	if err != nil {
 		return MediaItem{}, err
+	}
+	if !row.linked() && !in.ReplaceUpload {
+		return MediaItem{}, ErrMediaUploaded
 	}
 	values := linkDetails(in)
 	maps.Copy(values, file)
