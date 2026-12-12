@@ -78,6 +78,7 @@ class RegenerateMediaCommand extends Command
     {
         return Media::query()
             ->where('mime', 'like', 'image/%')
-            ->where('mime', '!=', 'image/svg+xml');
+            ->where('mime', '!=', 'image/svg+xml')
+            ->where('disk', '!=', Media::LINK_DISK);
     }
 }

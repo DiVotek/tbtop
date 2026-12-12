@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	stdmime "mime"
 	"net/url"
 	"path"
@@ -38,7 +40,16 @@ type MediaLink struct {
 	FolderID *int64
 	// Alt is the alt text; "" leaves it empty.
 	Alt string
+	// ReplaceUpload lets the link take over an item uploaded under Key
+	// (AddMedia, or a replace in the library): the item becomes a link and
+	// its stored files are deleted. Without it such an item is left alone and
+	// LinkMedia returns ErrMediaUploaded.
+	ReplaceUpload bool
 }
+
+// ErrMediaUploaded is LinkMedia's answer when the item under the Key holds an
+// uploaded file and MediaLink.ReplaceUpload is not set.
+var ErrMediaUploaded = errors.New("admin: LinkMedia: the item under this Key is an upload; set ReplaceUpload to turn it into a link")
 
 // MediaLinkSize is one variant of a MediaLink.
 type MediaLinkSize struct {
@@ -58,10 +69,17 @@ const MediaLinkDisk = "url"
 // it: the row points at URL and at the variants in Sizes, so fields and pages
 // use it like an uploaded item while no file lands on the panel's disk.
 // Deleting the item deletes only the row; RegenerateMedia skips it; replacing
-// it uploads a file of the panel's own. With a Key it first looks for the item
-// added under that Key and returns it with Existed set. A type Media.Accept
-// refuses is a *MediaRefusal. It needs Panel.Media and checks no permission:
-// it is for the host's own code.
+// it uploads a file of the panel's own. A type Media.Accept refuses is a
+// *MediaRefusal. It needs Panel.Media and checks no permission: it is for the
+// host's own code.
+//
+// With a Key it is an upsert, so a host can link its whole catalogue again on
+// every sync: the item under that Key is returned with Existed set, after its
+// URL, Sizes, Mime, Size, Width and Height are set to the given ones. Name,
+// Alt and FolderID change only when given, so what staff edited in the library
+// stays. An item uploaded under the Key (AddMedia, or a replace in the
+// library) is ErrMediaUploaded unless ReplaceUpload is set. A call that
+// changes nothing writes nothing.
 func (p *Panel) LinkMedia(ctx context.Context, in MediaLink) (MediaItem, error) {
 	if p.Media == nil {
 		return MediaItem{}, errors.New("admin: LinkMedia needs Panel.Media")
@@ -69,35 +87,34 @@ func (p *Panel) LinkMedia(ctx context.Context, in MediaLink) (MediaItem, error) 
 	if len(in.Key) > mediaKeyMax {
 		return MediaItem{}, fmt.Errorf("admin: LinkMedia Key is longer than %d bytes", mediaKeyMax)
 	}
-	if in.Key != "" {
-		if item, found, err := p.FindMedia(ctx, in.Key); err != nil || found {
-			return item, err
-		}
-	}
-	values, err := p.linkValues(in)
+	file, err := p.linkFile(in)
 	if err != nil {
 		return MediaItem{}, err
 	}
-	id, err := mediaQuery().InsertGetID(ctx, values)
+	row, found, err := mediaByKey(ctx, in.Key)
+	if err != nil || found {
+		return relink(ctx, row, in, file, err)
+	}
+	id, err := mediaQuery().InsertGetID(ctx, linkRow(in, file))
 	if db.IsUniqueViolation(err) && in.Key != "" {
 		// Another link added the same Key in the meantime.
-		if item, found, ferr := p.FindMedia(ctx, in.Key); ferr != nil || found {
-			return item, ferr
+		if winner, found, ferr := mediaByKey(ctx, in.Key); ferr != nil || found {
+			return relink(ctx, winner, in, file, ferr)
 		}
 	}
 	if err != nil {
 		return MediaItem{}, err
 	}
-	row, err := findMedia(ctx, id)
-	if err != nil {
+	if row, err = findMedia(ctx, id); err != nil {
 		return MediaItem{}, err
 	}
 
 	return MediaItem{ID: row.ID, URL: mediaURL(ctx, row)}, nil
 }
 
-// linkValues are the row of a link, its addresses checked and its type vetted.
-func (p *Panel) linkValues(in MediaLink) (db.Values, error) {
+// linkFile is the columns that describe a link's file, its addresses checked
+// and its type vetted.
+func (p *Panel) linkFile(in MediaLink) (db.Values, error) {
 	name, err := linkFileName(in.URL)
 	if err != nil {
 		return nil, err
@@ -121,20 +138,126 @@ func (p *Panel) linkValues(in MediaLink) (db.Values, error) {
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now().UTC()
-	values := db.Values{
+
+	return db.Values{
 		"disk": MediaLinkDisk, "path": in.URL, "mime": mime, "size": max(in.Size, 0),
 		"width": positiveOrNil(in.Width), "height": positiveOrNil(in.Height), "sizes": text,
-		"folder_id": in.FolderID, "name": fallbackTo(in.Name, name), "created_at": now, "updated_at": now,
-	}
-	if in.Alt != "" {
-		values["alt"] = in.Alt
-	}
+	}, nil
+}
+
+// linkRow is the whole row of a new link.
+func linkRow(in MediaLink, file db.Values) db.Values {
+	name, _ := linkFileName(in.URL)
+	now := time.Now().UTC()
+	values := linkDetails(in)
+	maps.Copy(values, file)
+	values["name"] = fallbackTo(in.Name, name)
+	values["created_at"], values["updated_at"] = now, now
 	if in.Key != "" {
 		values[mediaKeyColumn] = in.Key
 	}
 
-	return values, nil
+	return values
+}
+
+// linkDetails are the library details a link sets only when given.
+func linkDetails(in MediaLink) db.Values {
+	values := db.Values{}
+	if in.Name != "" {
+		values["name"] = in.Name
+	}
+	if in.Alt != "" {
+		values["alt"] = in.Alt
+	}
+	if in.FolderID != nil {
+		values["folder_id"] = in.FolderID
+	}
+
+	return values
+}
+
+// relink brings the item found under a link's Key up to the link, deleting
+// the files an uploaded item had once no row points at them.
+func relink(ctx context.Context, row mediaRow, in MediaLink, file db.Values, err error) (MediaItem, error) {
+	if err != nil {
+		return MediaItem{}, err
+	}
+	if !row.linked() && !in.ReplaceUpload {
+		return MediaItem{}, ErrMediaUploaded
+	}
+	values := linkDetails(in)
+	maps.Copy(values, file)
+	if !row.differs(values) {
+		return MediaItem{ID: row.ID, URL: mediaURL(ctx, row), Existed: true}, nil
+	}
+	values["updated_at"] = time.Now().UTC()
+	// The path read guards the update: a replace in the library meanwhile
+	// keeps its new file instead of leaving it a stray.
+	n, err := mediaQuery().WhereEq("id", row.ID).WhereEq("path", row.Path).Update(ctx, values)
+	if err != nil {
+		return MediaItem{}, err
+	}
+	if n == 0 {
+		return MediaItem{}, fmt.Errorf("admin: LinkMedia: item %d changed meanwhile; link it again", row.ID)
+	}
+	if !row.linked() {
+		dropFiles(ctx, row)
+	}
+	updated, err := findMedia(ctx, row.ID)
+	if err != nil {
+		return MediaItem{}, err
+	}
+
+	return MediaItem{ID: updated.ID, URL: mediaURL(ctx, updated), Existed: true}, nil
+}
+
+// dropFiles deletes the stored files of an upload that became a link; a file
+// that will not delete is logged and left as a harmless stray, as deleteMedia
+// does.
+func dropFiles(ctx context.Context, row mediaRow) {
+	d, err := disk(row.Disk)
+	if err != nil {
+		slog.WarnContext(ctx, "admin: linked media left its files on an unknown disk", "id", row.ID, "disk", row.Disk, "error", err)
+
+		return
+	}
+	for _, file := range row.files() {
+		if err := d.Delete(ctx, file); err != nil {
+			slog.WarnContext(ctx, "admin: linked media file not deleted", "id", row.ID, "path", file, "error", err)
+		}
+	}
+}
+
+// mediaByKey is the row added under key; found is false for "" or no row.
+func mediaByKey(ctx context.Context, key string) (row mediaRow, found bool, err error) {
+	if key == "" {
+		return mediaRow{}, false, nil
+	}
+	rows, err := mediaRows().WhereEq(mediaKeyColumn, key).Limit(1).Get[mediaRow](ctx)
+	if err != nil {
+		return mediaRow{}, false, fmt.Errorf("admin: find media by key (is MediaKeyMigration listed?): %w", err)
+	}
+	if len(rows) == 0 {
+		return mediaRow{}, false, nil
+	}
+
+	return rows[0], true, nil
+}
+
+// differs: writing values would change the row.
+func (row mediaRow) differs(values db.Values) bool {
+	current := db.Values{
+		"disk": row.Disk, "path": row.Path, "mime": row.Mime, "size": row.Size,
+		"width": row.Width, "height": row.Height, "sizes": row.Sizes,
+		"name": row.Name, "alt": row.Alt, "folder_id": row.FolderID,
+	}
+	for column, value := range values {
+		if columnText(value) != columnText(current[column]) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // linkFileName is the file name of an absolute http(s) URL.
@@ -162,3 +285,22 @@ func positiveOrNil(n int) *int64 {
 
 // linked: the row points at files stored elsewhere (LinkMedia).
 func (row mediaRow) linked() bool { return row.Disk == MediaLinkDisk }
+
+// columnText is a column value as text for comparing, nil and an empty
+// pointer alike.
+func columnText(v any) string {
+	switch p := v.(type) {
+	case *string:
+		if p != nil {
+			return *p
+		}
+	case *int64:
+		if p != nil {
+			return fmt.Sprint(*p)
+		}
+	default:
+		return fmt.Sprint(p)
+	}
+
+	return ""
+}
