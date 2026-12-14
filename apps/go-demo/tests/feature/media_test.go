@@ -682,6 +682,23 @@ func TestLinkMediaTakesOverAnUploadedItemOnlyWithReplaceUpload(t *testing.T) {
 	client.AssertDatabaseHas("tbtop_media", map[string]any{"id": uploaded.ID, "disk": admin.MediaLinkDisk, "source_key": "platform/sofa"})
 }
 
+// Regenerating writes the original's decoded (upright) size back to the row,
+// so a phone photo stored before EXIF orientation was applied gets its sides
+// fixed along with its variants.
+func TestMediaRegenerateRewritesTheOriginalsSize(t *testing.T) {
+	client := librarian(t)
+	panel.MediaLibrary.Profiles = []admin.MediaProfile{{Name: "thumb", Width: 100, Height: 100}}
+	item := upload(t, client, "pic.png", pngOf(60, 30), nil)
+	if _, err := db.Table("tbtop_media").WhereEq("id", item.ID).Update(client.Context(), map[string]any{"width": 30, "height": 60}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := admin.From(client.Context()).Panel("admin").RegenerateMedia(client.Context(), nil, true); err != nil {
+		t.Fatal(err)
+	}
+	client.AssertDatabaseHas("tbtop_media", map[string]any{"id": item.ID, "width": 60, "height": 30})
+}
+
 func TestLinkMediaAgainWithTheSameValuesWritesNothing(t *testing.T) {
 	client := librarian(t)
 	p := admin.From(client.Context()).Panel("admin")

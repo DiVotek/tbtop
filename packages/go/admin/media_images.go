@@ -26,17 +26,23 @@ const maxDecodePixels = 50_000_000
 
 const defaultJPEGQuality = 82
 
-// imageSize is the raster image's width and height, false for anything else (SVG, PDF…).
+// imageSize is the raster image's displayed width and height (sides swapped
+// for a JPEG whose EXIF orientation turns it a quarter), false for anything
+// else (SVG, PDF…).
 func imageSize(data []byte) (int, int, bool) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width < 1 || cfg.Height < 1 {
 		return 0, 0, false
 	}
+	if swapsSides(exifOrientation(data)) {
+		return cfg.Height, cfg.Width, true
+	}
 
 	return cfg.Width, cfg.Height, true
 }
 
-// decodeImage is the decoded raster image, nil when it is not one or is too large.
+// decodeImage is the decoded raster image turned upright by its EXIF
+// orientation, nil when it is not one or is too large.
 func decodeImage(data []byte) image.Image {
 	w, h, ok := imageSize(data)
 	if !ok || w*h > maxDecodePixels {
@@ -47,7 +53,7 @@ func decodeImage(data []byte) image.Image {
 		return nil
 	}
 
-	return img
+	return orient(img, exifOrientation(data))
 }
 
 // writeVariants stores a resized copy per profile next to the original

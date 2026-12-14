@@ -118,7 +118,10 @@ func (p *Panel) regenerate(ctx context.Context, row mediaRow, profiles []MediaPr
 	maps.Copy(sizes, written)
 	text, err := jsonText(sizes)
 	if err == nil {
-		_, err = mediaQuery().WhereEq("id", row.ID).Update(ctx, map[string]any{"sizes": text, "updated_at": time.Now().UTC()})
+		// The upright size too: a phone photo stored before EXIF orientation was
+		// applied reported its raw sides.
+		b := img.Bounds()
+		_, err = mediaQuery().WhereEq("id", row.ID).Update(ctx, map[string]any{"sizes": text, "width": int64(b.Dx()), "height": int64(b.Dy()), "updated_at": time.Now().UTC()})
 	}
 	if err != nil {
 		// A file the row still names was overwritten in place; only new paths go.
