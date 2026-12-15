@@ -8,7 +8,18 @@ interface LexicalLike {
 /** How an embed reads in a preview; absent = embeds contribute no text. */
 type EmbedText = (kind: string) => string;
 
-const BLOCK_TYPES = new Set(["code", "embed", "heading", "list", "listitem", "paragraph", "quote"]);
+const BLOCK_TYPES = new Set([
+	"code",
+	"embed",
+	"heading",
+	"list",
+	"listitem",
+	"paragraph",
+	"quote",
+	"table",
+	"tablecell",
+	"tablerow",
+]);
 
 /** The document's own text; embeds contribute none. */
 export function lexicalToPlainText(value: unknown): string {

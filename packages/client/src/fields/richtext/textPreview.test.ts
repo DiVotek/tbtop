@@ -19,6 +19,28 @@ describe("serializeRichtext", () => {
 });
 
 describe("lexicalToPlainText", () => {
+	it("separates table cells and rows with spaces", () => {
+		const cell = (text: string) => ({
+			type: "tablecell",
+			children: [{ type: "paragraph", children: [{ type: "text", text }] }],
+		});
+		const state = {
+			root: {
+				type: "root",
+				children: [
+					{
+						type: "table",
+						children: [
+							{ type: "tablerow", children: [cell("Name"), cell("Price")] },
+							{ type: "tablerow", children: [cell("Tea"), cell("3")] },
+						],
+					},
+				],
+			},
+		};
+		expect(lexicalToPlainText(state)).toBe("Name Price Tea 3");
+	});
+
 	it("extracts text from a single paragraph", () => {
 		const state = {
 			root: {

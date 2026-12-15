@@ -26,6 +26,10 @@ final class RichtextDocument
         'code-highlight' => self::TEXT,
         'link' => [...self::ELEMENT, 'url'],
         'autolink' => [...self::ELEMENT, 'url'],
+        'table' => self::ELEMENT,
+        'tablerow' => self::ELEMENT,
+        'tablecell' => [...self::ELEMENT, 'headerState'],
+        'horizontalrule' => [],
         'embed' => ['id', 'kind', 'data', 'version'],
     ];
 

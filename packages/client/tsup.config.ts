@@ -14,6 +14,7 @@ const external = [
 	"@lexical/react",
 	"@lexical/rich-text",
 	"@lexical/selection",
+	"@lexical/table",
 	"@lexical/utils",
 	"@radix-ui/react-checkbox",
 	"@radix-ui/react-dialog",

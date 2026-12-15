@@ -1,6 +1,7 @@
 import "./lexicalCore";
 import { $createCodeNode } from "@lexical/code";
 import { INSERT_ORDERED_LIST_COMMAND, INSERT_UNORDERED_LIST_COMMAND } from "@lexical/list";
+import { INSERT_HORIZONTAL_RULE_COMMAND } from "@lexical/react/LexicalHorizontalRuleNode";
 import { $createHeadingNode, $createQuoteNode } from "@lexical/rich-text";
 import { $setBlocksType } from "@lexical/selection";
 import { $getSelection, $isRangeSelection, type ElementNode, type LexicalEditor } from "lexical";
@@ -13,13 +14,16 @@ import {
 	ImageIcon,
 	List,
 	ListOrdered,
+	Minus,
 	Quote,
+	Table,
 } from "lucide-react";
 import { useMemo } from "react";
 import { type Translate, useTranslation } from "../../i18n/i18n";
 import { NodeIcon } from "../../ui/node-icon";
 import { type EmbedController, useEmbedController } from "./embedContext";
 import { type ImagesController, useImagesController } from "./imagesContext";
+import { insertTable } from "./toolbar/tableMenu";
 
 export interface SlashCommand {
 	label: string;
@@ -84,6 +88,18 @@ function buildCommands(editor: LexicalEditor, t: (key: string) => string): Slash
 			keywords: ["quote", "blockquote"],
 			icon: <Quote size={ICON_SIZE} />,
 			action: () => setBlockType(editor, () => $createQuoteNode()),
+		},
+		{
+			label: t("field.richtext.table"),
+			keywords: ["table", "grid", "rows", "columns"],
+			icon: <Table size={ICON_SIZE} />,
+			action: () => insertTable(editor),
+		},
+		{
+			label: t("field.richtext.divider"),
+			keywords: ["divider", "hr", "rule", "line", "separator"],
+			icon: <Minus size={ICON_SIZE} />,
+			action: () => editor.dispatchCommand(INSERT_HORIZONTAL_RULE_COMMAND, undefined),
 		},
 	];
 }

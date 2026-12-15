@@ -1,13 +1,14 @@
 import "./lexicalCore";
-import { TRANSFORMERS } from "@lexical/markdown";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
 import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
+import { HorizontalRulePlugin } from "@lexical/react/LexicalHorizontalRulePlugin";
 import { LinkPlugin } from "@lexical/react/LexicalLinkPlugin";
 import { ListPlugin } from "@lexical/react/LexicalListPlugin";
 import { MarkdownShortcutPlugin } from "@lexical/react/LexicalMarkdownShortcutPlugin";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
+import { TablePlugin } from "@lexical/react/LexicalTablePlugin";
 import type { SerializedEditorState } from "lexical";
 import { useMemo, useRef } from "react";
 import { useTranslation } from "../../i18n/i18n";
@@ -16,6 +17,7 @@ import { EditorValuePlugin } from "./editorValuePlugin";
 import type { EmbedDef } from "./embedContext";
 import { EmbedsPlugin } from "./embedsPlugin";
 import { ImagesPlugin } from "./imagesPlugin";
+import { RICHTEXT_TRANSFORMERS } from "./markdownTransformers";
 import { RICHTEXT_NODES, RICHTEXT_THEME } from "./richtextConfig";
 import { resolveInitialEditorState } from "./richtextInitialState";
 import { SlashMenuPlugin } from "./slashMenuPlugin";
@@ -97,8 +99,14 @@ export function RichtextEditor({
 						<HistoryPlugin />
 						<ListPlugin />
 						<LinkPlugin />
+						<TablePlugin
+							hasCellMerge={false}
+							hasCellBackgroundColor={false}
+							hasHorizontalScroll
+						/>
+						<HorizontalRulePlugin />
 						<RichtextAutoLinkPlugin />
-						<MarkdownShortcutPlugin transformers={TRANSFORMERS} />
+						<MarkdownShortcutPlugin transformers={RICHTEXT_TRANSFORMERS} />
 						<EditorValuePlugin value={value} onChange={onChange} />
 						<SlashMenuPlugin />
 					</div>

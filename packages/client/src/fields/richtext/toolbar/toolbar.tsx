@@ -3,6 +3,7 @@ import { $createCodeNode } from "@lexical/code";
 import { $isLinkNode } from "@lexical/link";
 import { INSERT_ORDERED_LIST_COMMAND, INSERT_UNORDERED_LIST_COMMAND } from "@lexical/list";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
+import { INSERT_HORIZONTAL_RULE_COMMAND } from "@lexical/react/LexicalHorizontalRuleNode";
 import { $createHeadingNode, $createQuoteNode } from "@lexical/rich-text";
 import { $setBlocksType } from "@lexical/selection";
 import {
@@ -25,6 +26,7 @@ import {
 	Link,
 	List,
 	ListOrdered,
+	Minus,
 	Quote,
 	Redo,
 	Strikethrough,
@@ -35,8 +37,10 @@ import { useState } from "react";
 import { useTranslation } from "../../../i18n/i18n";
 import { useImagesController } from "../imagesContext";
 import { LinkDialog, type LinkDialogRequest } from "../linkDialog";
+import { AlignMenu } from "./alignMenu";
 import { EmbedMenu } from "./embedMenu";
 import { ToolbarButton } from "./ToolbarButton";
+import { TableMenu } from "./tableMenu";
 import { useToolbarState } from "./useToolbarState";
 
 function Separator() {
@@ -136,6 +140,8 @@ export function Toolbar() {
 
 			<Separator />
 
+			<AlignMenu align={state.align} />
+
 			<ToolbarButton
 				onClick={() => editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)}
 				active={state.blockType === "ul"}
@@ -173,6 +179,14 @@ export function Toolbar() {
 				label={t("field.richtext.quote")}
 			>
 				<Quote />
+			</ToolbarButton>
+
+			<TableMenu inTable={state.inTable} />
+			<ToolbarButton
+				onClick={() => editor.dispatchCommand(INSERT_HORIZONTAL_RULE_COMMAND, undefined)}
+				label={t("field.richtext.divider")}
+			>
+				<Minus />
 			</ToolbarButton>
 
 			{images && !images.disabled && (

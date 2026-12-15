@@ -17,6 +17,10 @@ const NODES: Record<string, string[]> = {
 	"code-highlight": TEXT,
 	link: [...ELEMENT, "url"],
 	autolink: [...ELEMENT, "url"],
+	table: ELEMENT,
+	tablerow: ELEMENT,
+	tablecell: [...ELEMENT, "headerState"],
+	horizontalrule: [],
 	embed: ["id", "kind", "data", "version"],
 };
 
