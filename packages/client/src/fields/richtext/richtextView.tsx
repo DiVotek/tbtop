@@ -3,6 +3,7 @@ import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
+import { TablePlugin } from "@lexical/react/LexicalTablePlugin";
 import type { SerializedEditorState } from "lexical";
 import { RICHTEXT_NODES, RICHTEXT_THEME } from "./richtextConfig";
 import { resolveInitialEditorState } from "./richtextInitialState";
@@ -33,6 +34,8 @@ export function RichtextView({ state }: RichtextViewProps) {
 				placeholder={null}
 				ErrorBoundary={LexicalErrorBoundary}
 			/>
+			{/* Wraps tables in the same horizontal scroller as the editor. */}
+			<TablePlugin hasCellMerge={false} hasCellBackgroundColor={false} hasHorizontalScroll />
 		</LexicalComposer>
 	);
 }

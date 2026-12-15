@@ -2,6 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { LinkNode } from "@lexical/link";
 import { ListItemNode, ListNode } from "@lexical/list";
 import { HeadingNode, QuoteNode } from "@lexical/rich-text";
+import {
+	$createTableNodeWithDimensions,
+	TableCellNode,
+	TableNode,
+	TableRowNode,
+} from "@lexical/table";
 import { renderHook } from "@testing-library/react";
 import {
 	$createParagraphNode,
@@ -11,6 +17,7 @@ import {
 	$isRangeSelection,
 	$setSelection,
 	createEditor,
+	type ParagraphNode,
 } from "lexical";
 import { useToolbarState } from "./useToolbarState";
 
@@ -62,6 +69,32 @@ describe("useToolbarState", () => {
 		rerender();
 
 		expect(result.current.isBold).toBe(false);
+		expect(result.current.blockType).toBe("paragraph");
+	});
+
+	test("reports the block alignment and whether the caret is in a table", () => {
+		const editor = createEditor({
+			nodes: [TableNode, TableRowNode, TableCellNode],
+			onError: (e) => {
+				throw e;
+			},
+		});
+		editor.update(
+			() => {
+				const table = $createTableNodeWithDimensions(2, 2, false);
+				$getRoot().clear().append(table);
+				const paragraph = table
+					.getFirstChildOrThrow<TableRowNode>()
+					.getFirstChildOrThrow<TableCellNode>()
+					.getFirstChildOrThrow<ParagraphNode>();
+				paragraph.setFormat("right");
+				paragraph.selectStart();
+			},
+			{ discrete: true },
+		);
+		const { result } = renderHook(() => useToolbarState(editor));
+		expect(result.current.inTable).toBe(true);
+		expect(result.current.align).toBe("right");
 		expect(result.current.blockType).toBe("paragraph");
 	});
 });

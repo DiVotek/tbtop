@@ -12,7 +12,7 @@ var fileKinds = []string{"upload", "media"}
 
 var richtextNodeTypes = []string{
 	"paragraph", "text", "linebreak", "tab", "heading", "quote", "list", "listitem", "code",
-	"code-highlight", "link", "autolink", "embed",
+	"code-highlight", "link", "autolink", "table", "tablerow", "tablecell", "horizontalrule", "embed",
 }
 
 // describeSurface is what a built page offers an agent: executables (server

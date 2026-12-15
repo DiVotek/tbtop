@@ -15,8 +15,10 @@ var (
 		"list": append(slices.Clone(richtextElement), "listType", "start"), "listitem": append(slices.Clone(richtextElement), "value"),
 		"code": richtextElement, "code-highlight": richtextText,
 		"link": append(slices.Clone(richtextElement), "url"), "autolink": append(slices.Clone(richtextElement), "url"),
-		"embed": {"id", "kind", "data", "version"},
-		"image": {"mediaId", "src", "alt", "version"},
+		"table": richtextElement, "tablerow": richtextElement, "tablecell": append(slices.Clone(richtextElement), "headerState"),
+		"horizontalrule": {},
+		"embed":          {"id", "kind", "data", "version"},
+		"image":          {"mediaId", "src", "alt", "version"},
 	}
 )
 
