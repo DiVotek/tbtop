@@ -939,7 +939,7 @@ Column::make('intro')->label('Intro')->translatable()->lineClamp(2)->width('320p
 #### `visibleFrom()` — columns that start hidden on a narrow table
 
 ```php
-Column::make('views')->label('Views')->numeric()->visibleFrom('md'),
+Column::make('views')->label('Views')->number()->visibleFrom('md'),
 ```
 
 - The column is hidden by default while the **table** is narrower than the breakpoint:
