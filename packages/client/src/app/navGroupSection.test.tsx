@@ -362,9 +362,12 @@ describe("NavItemLink truncation tooltip", () => {
 		expect((await findByRole("tooltip")).textContent).toBe(LONG.label);
 	});
 
-	test("dropdown rows (menu shape) get no tooltip trigger", () => {
-		const { getByText } = render(<NavItemLink item={LONG} currentUrl="/admin" />);
-		const link = getByText(LONG.label).closest("a");
-		expect(link?.getAttribute("data-slot")).not.toBe("tooltip-trigger");
+	test("dropdown rows (menu shape) show no tooltip even when truncated", () => {
+		const { getByText, queryByRole } = render(<NavItemLink item={LONG} currentUrl="/admin" />);
+		const label = getByText(LONG.label);
+		stubWidths(label, 240, 120);
+		fireEvent.focus(label.closest("a") as HTMLElement);
+		expect(queryByRole("tooltip")).toBeNull();
+		expect(document.querySelector("[data-slot='tooltip-content']")).toBeNull();
 	});
 });
