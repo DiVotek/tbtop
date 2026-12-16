@@ -319,3 +319,52 @@ describe("NavItemNode (nested nav)", () => {
 		expect(getByText("Settings").closest("a")?.getAttribute("href")).toBe("/admin/settings");
 	});
 });
+
+describe("NavItemLink truncation tooltip", () => {
+	const LONG = { label: "Price import: suppliers", href: "/admin/price-import" };
+
+	// happy-dom has no layout: give the label span the widths a browser would.
+	function stubWidths(label: HTMLElement, scrollWidth: number, clientWidth: number) {
+		Object.defineProperty(label, "scrollWidth", { configurable: true, value: scrollWidth });
+		Object.defineProperty(label, "clientWidth", { configurable: true, value: clientWidth });
+	}
+
+	function renderSidebarItem() {
+		const view = render(<NavItemLink item={LONG} currentUrl="/admin" shape="sidebar-button" />);
+		const label = view.getByText(LONG.label);
+		const link = label.closest("a") as HTMLElement;
+		return { ...view, label, link };
+	}
+
+	test("keyboard focus on a truncated sidebar item shows the full label", async () => {
+		const { label, link, findByRole } = renderSidebarItem();
+		stubWidths(label, 240, 120);
+		fireEvent.focus(link);
+		expect((await findByRole("tooltip")).textContent).toBe(LONG.label);
+	});
+
+	test("an item that fits shows no tooltip on focus", () => {
+		const { label, link, queryByRole } = renderSidebarItem();
+		stubWidths(label, 120, 120);
+		fireEvent.focus(link);
+		expect(queryByRole("tooltip")).toBeNull();
+		expect(document.querySelector("[data-slot='tooltip-content']")).toBeNull();
+	});
+
+	test("measures when it opens, so a label cut off after a resize still gets it", async () => {
+		const { label, link, findByRole, queryByRole } = renderSidebarItem();
+		stubWidths(label, 120, 120);
+		fireEvent.focus(link);
+		expect(queryByRole("tooltip")).toBeNull();
+		fireEvent.blur(link);
+		stubWidths(label, 240, 120);
+		fireEvent.focus(link);
+		expect((await findByRole("tooltip")).textContent).toBe(LONG.label);
+	});
+
+	test("dropdown rows (menu shape) get no tooltip trigger", () => {
+		const { getByText } = render(<NavItemLink item={LONG} currentUrl="/admin" />);
+		const link = getByText(LONG.label).closest("a");
+		expect(link?.getAttribute("data-slot")).not.toBe("tooltip-trigger");
+	});
+});
