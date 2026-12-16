@@ -63,6 +63,11 @@ export interface TableColumn<TRow = unknown> {
 	columnSearchable?: boolean;
 	toggleable?: boolean;
 	hiddenByDefault?: boolean;
+	/**
+	 * Hidden by default while the table is narrower than this container size
+	 * (`sm` 24rem … `xl` 36rem); an explicit choice in the column menu wins.
+	 */
+	visibleFrom?: "sm" | "md" | "lg" | "xl";
 	align?: "left" | "center" | "right";
 	icon?: TableColumnIcon;
 	width?: string;

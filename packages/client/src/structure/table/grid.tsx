@@ -61,6 +61,8 @@ interface TableGridProps {
 	groups?: TableGroupsConfig;
 	/** localStorage key for the collapsed groups; omitted keeps them in memory only. */
 	groupsStorageKey?: string;
+	/** The grouped column as declared, so its header keeps its cell look while the column is hidden. */
+	groupColumn?: TableColumn;
 	/** Per-column search values, keyed by column name. */
 	colSearchValues?: Record<string, string>;
 	onColSearchChange?: (column: string, value: string) => void;
@@ -265,9 +267,11 @@ function renderGroupedRows(
 	if (!columnName) {
 		return rows.map((row) => renderRow(row, props, false));
 	}
-	// The grouped column may be hidden or never displayed — fall back to a bare
-	// column so the header still renders, as plain text.
-	const column = props.columns.find((c) => c.name === columnName) ?? { name: columnName };
+	// The grouped column may be hidden (by the user or a narrow table): its
+	// declaration still renders the header. One never displayed falls back to a
+	// bare column, as plain text.
+	const column = props.columns.find((c) => c.name === columnName) ??
+		props.groupColumn ?? { name: columnName };
 	return (
 		<GroupedRows
 			rows={rows}

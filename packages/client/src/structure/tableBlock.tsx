@@ -24,6 +24,7 @@ import { countActiveFilters, useColumnVisibility } from "./table/useColumnVisibi
 import { useFiltersAside } from "./table/useFiltersAside";
 import { useTableParams } from "./table/useTableParams";
 import { useTablePoll } from "./table/useTablePoll";
+import { useElementWidth } from "./table/visibleFrom";
 import {
 	type SaveCellArgs,
 	type TableBlockOptions,
@@ -185,7 +186,14 @@ function TableBody(props: TableBodyProps) {
 	const hasSearch = (props.searchable ?? []).length > 0 && props.searchInput !== false;
 	const hasFilters = (props.filters ?? []).length > 0;
 
-	const { visibleColumns, toggleColumn } = useColumnVisibility(props.columns, props.tableName);
+	// The grid's own width drives visibleFrom: a block box takes its width from
+	// the layout, never from the columns, so hiding one can't feed back into it.
+	const [gridBoxRef, gridWidth] = useElementWidth<HTMLDivElement>();
+	const { visibleColumns, toggleColumn } = useColumnVisibility(
+		props.columns,
+		props.tableName,
+		gridWidth,
+	);
 	const layout = useColumnLayout(props.columns, props.tableName);
 	const sizing = useMemo(
 		() => ({ widths: layout.widths, setWidth: layout.setWidth }),
@@ -350,50 +358,55 @@ function TableBody(props: TableBodyProps) {
 					)}
 
 					{/* Embedded tables have no toolbar to reset from, so they don't resize. */}
-					{props.loadingSlot ?? (
-						<ColumnSizingProvider value={props.embedded ? undefined : sizing}>
-							<TableGrid
-								rows={props.rows}
-								columns={visibleCols}
-								rowActions={props.rowActions ?? []}
-								selectedIds={ctrl.selectedIds}
-								onToggle={ctrl.toggleSelection}
-								onSelectAll={ctrl.selectAll}
-								onClearSelection={ctrl.clearSelection}
-								hasBulk={hasBulk}
-								hasRowActions={hasRowActions}
-								sort={props.queryParams.sort}
-								onSort={handleSort}
-								isReloading={props.isReloading}
-								hasActiveFilters={hasActiveFilters}
-								onResetFilters={handleResetFilters}
-								rowClick={props.rowClick}
-								recordUrl={props.recordUrl}
-								recordUrlNewTab={props.recordUrlNewTab}
-								emptyState={props.emptyState}
-								saveCell={props.saveCell}
-								reorderColumn={props.reorderColumn}
-								reorderEnabled={reorderEnabled}
-								reorderRows={props.reorderRows}
-								onRefresh={props.onRefresh}
-								groups={props.groups}
-								groupsStorageKey={
-									props.groups
-										? tableStateKey(
-												props.columns,
-												props.tableName,
-												"groups",
-												props.groups.column,
-												"v1",
-											)
-										: undefined
-								}
-								summaries={props.summaries}
-								colSearchValues={colSearchValues}
-								onColSearchChange={handleColSearchChange}
-							/>
-						</ColumnSizingProvider>
-					)}
+					<div ref={gridBoxRef} className="min-w-0" data-testid="table-grid-box">
+						{props.loadingSlot ?? (
+							<ColumnSizingProvider value={props.embedded ? undefined : sizing}>
+								<TableGrid
+									rows={props.rows}
+									columns={visibleCols}
+									rowActions={props.rowActions ?? []}
+									selectedIds={ctrl.selectedIds}
+									onToggle={ctrl.toggleSelection}
+									onSelectAll={ctrl.selectAll}
+									onClearSelection={ctrl.clearSelection}
+									hasBulk={hasBulk}
+									hasRowActions={hasRowActions}
+									sort={props.queryParams.sort}
+									onSort={handleSort}
+									isReloading={props.isReloading}
+									hasActiveFilters={hasActiveFilters}
+									onResetFilters={handleResetFilters}
+									rowClick={props.rowClick}
+									recordUrl={props.recordUrl}
+									recordUrlNewTab={props.recordUrlNewTab}
+									emptyState={props.emptyState}
+									saveCell={props.saveCell}
+									reorderColumn={props.reorderColumn}
+									reorderEnabled={reorderEnabled}
+									reorderRows={props.reorderRows}
+									onRefresh={props.onRefresh}
+									groups={props.groups}
+									groupColumn={props.columns.find(
+										(c) => c.name === props.groups?.column,
+									)}
+									groupsStorageKey={
+										props.groups
+											? tableStateKey(
+													props.columns,
+													props.tableName,
+													"groups",
+													props.groups.column,
+													"v1",
+												)
+											: undefined
+									}
+									summaries={props.summaries}
+									colSearchValues={colSearchValues}
+									onColSearchChange={handleColSearchChange}
+								/>
+							</ColumnSizingProvider>
+						)}
+					</div>
 				</AsideFiltersLayout>
 
 				{showSimplePagination && (

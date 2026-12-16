@@ -62,6 +62,7 @@ type Column struct {
 	colSearch     *bool
 	toggleable    *bool
 	hiddenDefault bool
+	visibleFrom   string
 	align         string
 	icon          map[string]any
 	width         string
@@ -171,6 +172,16 @@ func (c *Column) IndividuallySearchable(state ...bool) *Column {
 func (c *Column) Toggleable(toggleable bool, hiddenByDefault ...bool) *Column {
 	c.toggleable = &toggleable
 	c.hiddenDefault = len(hiddenByDefault) > 0 && hiddenByDefault[0]
+
+	return c
+}
+
+// VisibleFrom hides the column by default while the table is narrower than the
+// breakpoint: "sm", "md", "lg" or "xl", measured on the table's own width
+// (sm 24rem, md 28rem, lg 32rem, xl 36rem). Only the default: the user can
+// still turn the column on from the column menu, and that choice wins.
+func (c *Column) VisibleFrom(breakpoint string) *Column {
+	c.visibleFrom = oneOf(breakpoint, []string{"sm", "md", "lg", "xl"}, "column visibleFrom")
 
 	return c
 }
@@ -697,6 +708,7 @@ func (c *Column) Wire(ctx *Ctx) (any, error) {
 			out["hiddenByDefault"] = true
 		}
 	}
+	setIf(out, "visibleFrom", c.visibleFrom)
 	setIf(out, "align", c.align)
 	if c.icon != nil {
 		out["icon"] = c.icon

@@ -1359,6 +1359,7 @@
                             "name": "brand_color",
                             "label": "Color",
                             "kind": "color",
+                            "visibleFrom": "md",
                             "shape": "rounded"
                         },
                         {
