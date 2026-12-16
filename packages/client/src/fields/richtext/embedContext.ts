@@ -1,6 +1,8 @@
 import type { NodeKey } from "lexical";
 import { createContext, useContext } from "react";
 import type { ClientActionContext, StructureNode } from "../../structure/types";
+import type { OptionMap } from "../asyncOptions";
+import { findSummaryNode, type SummaryLocales, summaryLabel } from "../summaryLabel";
 
 type Bag = Record<string, unknown>;
 
@@ -34,8 +36,20 @@ export function asBag(data: unknown): Bag {
 	return data !== null && typeof data === "object" && !Array.isArray(data) ? (data as Bag) : {};
 }
 
-/** A summary field value, or the label when that value is not a non-empty string. */
-export function embedSummary(def: EmbedDef, data: unknown): string {
+/**
+ * The card's summary: the summary field's value as summaryLabel reads it (an
+ * option's label, not its id), or the embed's label when that reads as blank.
+ */
+export function embedSummary(
+	def: EmbedDef,
+	data: unknown,
+	context: { locales: SummaryLocales; resolved?: OptionMap },
+): string {
 	const value = def.summary ? asBag(data)[def.summary] : undefined;
-	return typeof value === "string" && value.trim() !== "" ? value : def.label;
+	const text = summaryLabel({
+		node: findSummaryNode(def.fields, def.summary),
+		value,
+		...context,
+	});
+	return text.trim() !== "" ? text : def.label;
 }

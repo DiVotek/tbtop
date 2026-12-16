@@ -8,6 +8,8 @@ import { groupLabelledBy } from "./fieldChrome";
 import { type FieldCellProps, type FieldFormProps, fieldId } from "./fieldProps";
 import { addItem, moveItem, removeAt, removeItem, swapAt } from "./repeaterItems";
 import { RepeaterRow } from "./repeaterRow";
+import { findSummaryNode } from "./summaryLabel";
+import { OptionLabelSink, useSummaryLabels } from "./summaryLabels";
 
 type Item = Record<string, unknown>;
 
@@ -54,6 +56,14 @@ export function RepeaterForm({
 	const items: Item[] = value !== undefined && value !== null ? value : seeded;
 	const { keys, initialIndexOf } = useStableItemKeys(items);
 	const markRowsChanged = useRevalidateOwnOnRowChange(name, items.length);
+	const summaryNode = collapsible ? findSummaryNode(subFields, summaryField) : undefined;
+	const summary = useSummaryLabels(
+		summaryNode,
+		items.map((item) => ({
+			value: summaryField ? item[summaryField] : undefined,
+			scope: item,
+		})),
+	);
 
 	function emit(next: Item[], keyMutation: (k: string[]) => string[]): void {
 		keys.current = keyMutation(keys.current);
@@ -73,34 +83,41 @@ export function RepeaterForm({
 			data-field={name}
 			className="flex flex-col gap-2"
 		>
-			{items.map((item, index) => (
-				<RepeaterRow
-					key={keys.current[index]}
-					repeaterName={name}
-					item={item}
-					index={index}
-					initialIndex={initialIndexOf(keys.current[index])}
-					itemCount={items.length}
-					subFields={subFields}
-					minItems={minItems}
-					disabled={disabled}
-					collapsible={collapsible}
-					summaryField={summaryField}
-					onSubFieldChange={(subName, next) => {
-						const nextItems = items.map((it, i) =>
-							i === index ? { ...it, [subName]: next } : it,
-						);
-						emit(nextItems, (k) => k);
-					}}
-					onRemove={() => emitRows(removeItem(items, index), (k) => removeAt(k, index))}
-					onMoveUp={() =>
-						emit(moveItem(items, index, "up"), (k) => swapAt(k, index, index - 1))
-					}
-					onMoveDown={() =>
-						emit(moveItem(items, index, "down"), (k) => swapAt(k, index, index + 1))
-					}
-				/>
-			))}
+			<OptionLabelSink report={summary.report}>
+				{items.map((item, index) => (
+					<RepeaterRow
+						key={keys.current[index]}
+						repeaterName={name}
+						item={item}
+						index={index}
+						initialIndex={initialIndexOf(keys.current[index])}
+						itemCount={items.length}
+						subFields={subFields}
+						minItems={minItems}
+						disabled={disabled}
+						collapsible={collapsible}
+						summaryField={summaryField}
+						summaryNode={summaryNode}
+						summaryLabels={summary.labels}
+						onSubFieldChange={(subName, next) => {
+							const nextItems = items.map((it, i) =>
+								i === index ? { ...it, [subName]: next } : it,
+							);
+							emit(nextItems, (k) => k);
+						}}
+						onRemove={() =>
+							emitRows(removeItem(items, index), (k) => removeAt(k, index))
+						}
+						onMoveUp={() =>
+							emit(moveItem(items, index, "up"), (k) => swapAt(k, index, index - 1))
+						}
+						onMoveDown={() =>
+							emit(moveItem(items, index, "down"), (k) => swapAt(k, index, index + 1))
+						}
+					/>
+				))}
+			</OptionLabelSink>
+			{summary.loader}
 			<Button
 				type="button"
 				variant="outline"

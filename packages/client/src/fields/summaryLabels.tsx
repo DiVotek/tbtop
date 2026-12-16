@@ -1,0 +1,213 @@
+import {
+	createContext,
+	createElement,
+	type ReactNode,
+	useCallback,
+	useContext,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
+import { useClientActionContext } from "../structure/actionContext";
+import type { ClientActionContext, StructureNode } from "../structure/types";
+import { type AsyncOptionsBase, buildLabelMap, type OptionMap } from "./asyncOptions";
+import { readDeps } from "./fieldDependencies";
+import { isAsync, valuesNeedingLookup } from "./summaryLabel";
+
+type Bag = Record<string, unknown>;
+type Deps = Record<string, string>;
+
+/** Hands the labels an option field already knows to whoever titles a summary with them. */
+type LabelReport = (fieldName: string, labels: OptionMap) => void;
+
+const LabelSinkContext = createContext<LabelReport | null>(null);
+
+export function OptionLabelSink({
+	report,
+	children,
+}: {
+	report: LabelReport;
+	children: ReactNode;
+}): ReactNode {
+	return createElement(LabelSinkContext.Provider, { value: report }, children);
+}
+
+/**
+ * Lets an async option field share the labels its dropdown listed or resolved,
+ * so a collapsed row titles a fresh pick without a request. A no-op outside a
+ * summary-titled container. The report only fills a cache: it is safe in render.
+ */
+export function useReportOptionLabels(): LabelReport {
+	return useContext(LabelSinkContext) ?? noReport;
+}
+
+function noReport(): void {}
+
+export interface SummaryEntry {
+	value: unknown;
+	/** The values the field's dependsOn names resolve against (a repeater row, an embed's data). */
+	scope: Bag;
+}
+
+interface AsyncLabelBag extends AsyncOptionsBase {
+	multiple?: boolean;
+	dependsOn?: string[];
+	onLoad?: (ctx: ClientActionContext, value: never, deps?: Deps) => Promise<unknown>;
+	/** Select only: resolves a list of values in one request. */
+	onLoadMany?: (ctx: ClientActionContext, values: string[], deps?: Deps) => Promise<unknown[]>;
+}
+
+interface LookupGroup {
+	deps: Deps;
+	values: string[];
+}
+
+/**
+ * Labels for the summary values of an async option field (a select with
+ * query(), a relation), keyed by option value. Summaries render without the
+ * field, so its own lookup never runs: every value the cache lacks is resolved
+ * by `loader` (render it next to the summaries), in one request per distinct
+ * set of dependsOn values. Labels reported through `report` (wrap the editors
+ * in OptionLabelSink) land first, so picking a listed option titles the row
+ * at once.
+ */
+export function useSummaryLabels(
+	node: StructureNode | undefined,
+	entries: SummaryEntry[],
+): { labels: OptionMap; report: LabelReport; loader: ReactNode } {
+	const cacheRef = useRef<OptionMap>({});
+	const askedRef = useRef(new Set<string>());
+	const [, setVersion] = useState(0);
+	const async = node !== undefined && isAsync(node);
+	const isKnown = (value: string) =>
+		cacheRef.current[value] !== undefined || askedRef.current.has(value);
+	const groups = async ? pendingGroups({ node, entries, isKnown }) : [];
+	const fieldName = node?.name;
+	const report = useCallback<LabelReport>(
+		(name, labels) => {
+			if (name === fieldName) {
+				cacheRef.current = { ...cacheRef.current, ...labels };
+			}
+		},
+		[fieldName],
+	);
+	const onAsked = useCallback((values: string[]) => {
+		for (const value of values) {
+			askedRef.current.add(value);
+		}
+	}, []);
+	const onLabels = useCallback((labels: OptionMap) => {
+		// A label the field reported meanwhile came from a newer listing.
+		cacheRef.current = { ...labels, ...cacheRef.current };
+		setVersion((v) => v + 1);
+	}, []);
+	const loader =
+		node && async
+			? createElement(SummaryLabelLoader, {
+					opts: node.options as AsyncLabelBag,
+					groupsKey: JSON.stringify(groups),
+					onAsked,
+					onLabels,
+				})
+			: null;
+	return { labels: cacheRef.current, report, loader };
+}
+
+interface LoaderProps {
+	opts: AsyncLabelBag;
+	groupsKey: string;
+	onAsked: (values: string[]) => void;
+	onLabels: (labels: OptionMap) => void;
+}
+
+/** Mounted only for an async field: its endpoints need the page's client, which a static one never touches. */
+function SummaryLabelLoader({ opts, groupsKey, onAsked, onLabels }: LoaderProps): null {
+	const ctx = useClientActionContext();
+	const ctxRef = useRef(ctx);
+	ctxRef.current = ctx;
+	const optsRef = useRef(opts);
+	optsRef.current = opts;
+	const mountedRef = useMountedRef();
+
+	useEffect(() => {
+		// The key only changes while a value awaits its label; "[]" asks for nothing.
+		for (const group of JSON.parse(groupsKey) as LookupGroup[]) {
+			onAsked(group.values);
+			void fetchLabels(ctxRef.current, optsRef.current, group).then(
+				(labels) => {
+					if (mountedRef.current) {
+						onLabels(labels);
+					}
+				},
+				() => {},
+			);
+		}
+	}, [groupsKey, onAsked, onLabels, mountedRef]);
+	return null;
+}
+
+interface PendingInput {
+	node: StructureNode;
+	entries: SummaryEntry[];
+	/** True when a value already has a label or a lookup on its way. */
+	isKnown: (value: string) => boolean;
+}
+
+function pendingGroups({ node, entries, isKnown }: PendingInput): LookupGroup[] {
+	const parents = (node.options as AsyncLabelBag | undefined)?.dependsOn ?? [];
+	const groups = new Map<string, LookupGroup>();
+	for (const entry of entries) {
+		const missing = valuesNeedingLookup(node, entry.value).filter((v) => !isKnown(v));
+		const { deps, ready } = readDeps(parents, entry.scope);
+		// The field itself lists nothing until its parents are filled.
+		if (missing.length > 0 && ready) {
+			addToGroup(groups, deps, missing);
+		}
+	}
+	return [...groups.values()];
+}
+
+function addToGroup(groups: Map<string, LookupGroup>, deps: Deps, values: string[]): void {
+	const key = JSON.stringify(deps);
+	const group = groups.get(key) ?? { deps, values: [] };
+	group.values = [...new Set([...group.values, ...values])];
+	groups.set(key, group);
+}
+
+/** One request for a select's whole list; a relation's endpoint answers one value at a time. */
+async function fetchLabels(
+	ctx: ClientActionContext,
+	opts: AsyncLabelBag,
+	{ deps, values }: LookupGroup,
+): Promise<OptionMap> {
+	const passDeps = Object.keys(deps).length > 0 ? deps : undefined;
+	let rows: unknown[];
+	if (opts.onLoadMany) {
+		rows = await opts.onLoadMany(ctx, values, passDeps);
+	} else if (opts.multiple === true && opts.onLoad) {
+		const loaded = await opts.onLoad(ctx, values as never, passDeps);
+		rows = Array.isArray(loaded) ? loaded : [];
+	} else if (opts.onLoad) {
+		const load = opts.onLoad;
+		rows = await Promise.all(
+			values.map((v) => load(ctx, v as never, passDeps).catch(() => null)),
+		);
+	} else {
+		rows = [];
+	}
+	return buildLabelMap(
+		rows.filter((row) => row !== null && row !== undefined),
+		opts,
+	);
+}
+
+function useMountedRef(): { current: boolean } {
+	const ref = useRef(true);
+	useEffect(() => {
+		ref.current = true;
+		return () => {
+			ref.current = false;
+		};
+	}, []);
+	return ref;
+}
