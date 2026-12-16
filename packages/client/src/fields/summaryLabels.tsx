@@ -50,6 +50,8 @@ export interface SummaryEntry {
 }
 
 interface AsyncLabelBag extends AsyncOptionsBase {
+	/** The field's kind: only a select's onLoad takes a list when multiple. */
+	kind?: string;
 	multiple?: boolean;
 	dependsOn?: string[];
 	onLoad?: (ctx: ClientActionContext, value: never, deps?: Deps) => Promise<unknown>;
@@ -77,6 +79,7 @@ export function useSummaryLabels(
 ): { labels: OptionMap; report: LabelReport; loader: ReactNode } {
 	const cacheRef = useRef<OptionMap>({});
 	const askedRef = useRef(new Set<string>());
+	const failuresRef = useRef(0);
 	const [, setVersion] = useState(0);
 	const async = node !== undefined && isAsync(node);
 	const isKnown = (value: string) =>
@@ -91,9 +94,17 @@ export function useSummaryLabels(
 		},
 		[fieldName],
 	);
-	const onAsked = useCallback((values: string[]) => {
+	const onAsked = useCallback((values: string[], asked: boolean) => {
 		for (const value of values) {
-			askedRef.current.add(value);
+			if (asked) {
+				askedRef.current.add(value);
+			} else {
+				askedRef.current.delete(value);
+			}
+		}
+		if (!asked) {
+			// The same values would rebuild the same key and never ask again.
+			failuresRef.current += 1;
 		}
 	}, []);
 	const onLabels = useCallback((labels: OptionMap) => {
@@ -104,8 +115,8 @@ export function useSummaryLabels(
 	const loader =
 		node && async
 			? createElement(SummaryLabelLoader, {
-					opts: node.options as AsyncLabelBag,
-					groupsKey: JSON.stringify(groups),
+					opts: { ...(node.options as AsyncLabelBag), kind: node.kind },
+					groupsKey: JSON.stringify({ attempt: failuresRef.current, groups }),
 					onAsked,
 					onLabels,
 				})
@@ -116,7 +127,8 @@ export function useSummaryLabels(
 interface LoaderProps {
 	opts: AsyncLabelBag;
 	groupsKey: string;
-	onAsked: (values: string[]) => void;
+	/** Marks values as on their way (true), or free to ask again after a failed lookup (false). */
+	onAsked: (values: string[], asked: boolean) => void;
 	onLabels: (labels: OptionMap) => void;
 }
 
@@ -130,16 +142,18 @@ function SummaryLabelLoader({ opts, groupsKey, onAsked, onLabels }: LoaderProps)
 	const mountedRef = useMountedRef();
 
 	useEffect(() => {
-		// The key only changes while a value awaits its label; "[]" asks for nothing.
-		for (const group of JSON.parse(groupsKey) as LookupGroup[]) {
-			onAsked(group.values);
+		// The key only changes while a value awaits its label; no groups asks for nothing.
+		const { groups } = JSON.parse(groupsKey) as { groups: LookupGroup[] };
+		for (const group of groups) {
+			onAsked(group.values, true);
 			void fetchLabels(ctxRef.current, optsRef.current, group).then(
 				(labels) => {
 					if (mountedRef.current) {
 						onLabels(labels);
 					}
 				},
-				() => {},
+				// No re-render here: the next one the form makes asks again.
+				() => onAsked(group.values, false),
 			);
 		}
 	}, [groupsKey, onAsked, onLabels, mountedRef]);
@@ -184,7 +198,7 @@ async function fetchLabels(
 	let rows: unknown[];
 	if (opts.onLoadMany) {
 		rows = await opts.onLoadMany(ctx, values, passDeps);
-	} else if (opts.multiple === true && opts.onLoad) {
+	} else if (opts.kind === "select" && opts.multiple === true && opts.onLoad) {
 		const loaded = await opts.onLoad(ctx, values as never, passDeps);
 		rows = Array.isArray(loaded) ? loaded : [];
 	} else if (opts.onLoad) {

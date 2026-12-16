@@ -268,6 +268,35 @@ describe("collapsible repeater: async option labels", () => {
 		expect(onLoadMany.mock.calls[0]?.[1]).toEqual(["a", "b"]);
 	});
 
+	test("a failed lookup is asked again on the next render", async () => {
+		const user = userEvent.setup();
+		let fail = true;
+		const onLoadMany = mock(async (_ctx: unknown, values: string[]) => {
+			if (fail) {
+				fail = false;
+				throw new Error("network");
+			}
+			return rows.filter((r) => values.includes(r.value));
+		});
+		const { findByText, getByText } = render(
+			<Wrap>
+				<Harness
+					initial={[{ category: "b" }]}
+					options={{
+						fields: [asyncCategory(onLoadMany)],
+						collapsible: true,
+						summary: "category",
+					}}
+				/>
+			</Wrap>,
+		);
+		await waitFor(() => expect(onLoadMany).toHaveBeenCalledTimes(1));
+		expect(getByText("b")).toBeTruthy();
+		await user.click(getByText("Add item"));
+		expect(await findByText("Beta")).toBeTruthy();
+		expect(onLoadMany).toHaveBeenCalledTimes(2);
+	});
+
 	test("a new row takes the label of the option picked in it, with no lookup", async () => {
 		const user = userEvent.setup();
 		const onLoadMany = lookupMock();
