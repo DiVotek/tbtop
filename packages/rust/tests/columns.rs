@@ -163,6 +163,16 @@ fn line_modes_are_exclusive_last_call_wins() {
     );
 }
 
+#[test]
+fn visible_from_ships_the_breakpoint_and_is_absent_by_default() {
+    let wire = |c: Column| c.to_value();
+    assert_eq!(
+        wire(Column::new("a").visible_from(Breakpoint::Md)),
+        json!({ "name": "a", "visibleFrom": "md" })
+    );
+    assert_eq!(wire(Column::new("a")), json!({ "name": "a" }));
+}
+
 struct LeadsPage;
 
 #[async_trait]

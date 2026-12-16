@@ -411,6 +411,21 @@ wire_enum! {
 }
 
 wire_enum! {
+    /// Table width from which a column shows by default
+    /// ([`Column::visible_from`](crate::dsl::Column::visible_from)): Tailwind container sizes.
+    Breakpoint {
+        /// `sm`, 24rem
+        Sm => "sm",
+        /// `md`, 28rem
+        Md => "md",
+        /// `lg`, 32rem
+        Lg => "lg",
+        /// `xl`, 36rem
+        Xl => "xl",
+    }
+}
+
+wire_enum! {
     /// Surface style of a `section`.
     SectionVariant {
         /// `card`
