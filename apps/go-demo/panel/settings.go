@@ -93,7 +93,7 @@ func settingsPage() *admin.Page {
 		Title: "Site settings",
 		Nav:   &admin.NavEntry{Group: "System", Section: "settings", Label: "Site settings", Order: 1, Icon: "settings"},
 		View: func(s *admin.S, page *admin.PageCtx) (admin.Node, error) {
-			settings, _, err := model.FirstOrCreate[models.Setting](page, db.Values{}, db.Values{})
+			settings, err := models.CurrentSetting(page)
 			if err != nil {
 				return nil, err
 			}
