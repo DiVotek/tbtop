@@ -80,6 +80,10 @@ export function useSummaryLabels(
 	const cacheRef = useRef<OptionMap>({});
 	const askedRef = useRef(new Set<string>());
 	const failuresRef = useRef(0);
+	// Failures since the last lookup that labelled anything: the retry budget.
+	const streakRef = useRef(0);
+	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	useEffect(() => () => clearRetry(timerRef), []);
 	const [, setVersion] = useState(0);
 	const async = node !== undefined && isAsync(node);
 	const isKnown = (value: string) =>
@@ -105,10 +109,20 @@ export function useSummaryLabels(
 		if (!asked) {
 			// The same values would rebuild the same key and never ask again.
 			failuresRef.current += 1;
-			scheduleRetry(failuresRef.current, () => setVersion((v) => v + 1));
+			streakRef.current += 1;
+			if (streakRef.current <= MAX_RETRIES) {
+				clearRetry(timerRef);
+				timerRef.current = setTimeout(
+					() => setVersion((v) => v + 1),
+					RETRY_BASE_MS * 2 ** (streakRef.current - 1),
+				);
+			}
 		}
 	}, []);
 	const onLabels = useCallback((labels: OptionMap) => {
+		if (Object.keys(labels).length > 0) {
+			streakRef.current = 0;
+		}
 		// A label the field reported meanwhile came from a newer listing.
 		cacheRef.current = { ...labels, ...cacheRef.current };
 		setVersion((v) => v + 1);
@@ -232,12 +246,12 @@ function useMountedRef(): { current: boolean } {
 	return ref;
 }
 
-/** A failed lookup asks again by itself a few times, backing off: 1 s, 2 s, 4 s. */
+/** A failed lookup asks again by itself a few times in a row, backing off: 1 s, 2 s, 4 s. */
 const MAX_RETRIES = 3;
 const RETRY_BASE_MS = 1000;
 
-function scheduleRetry(failures: number, rerender: () => void): void {
-	if (failures <= MAX_RETRIES) {
-		setTimeout(rerender, RETRY_BASE_MS * 2 ** (failures - 1));
+function clearRetry(timer: { current: ReturnType<typeof setTimeout> | null }): void {
+	if (timer.current !== null) {
+		clearTimeout(timer.current);
 	}
 }
