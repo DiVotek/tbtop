@@ -415,7 +415,7 @@ function postsTable(s: S) {
 			{ views: "Views" },
 			Column.make("published_at").time("H:i").label("Published time"),
 			Column.make("cover").image().circular().alt("Avatar"),
-			Column.make("brand_color").color().rounded().label("Color"),
+			Column.make("brand_color").color().rounded().label("Color").visibleFrom("md"),
 			Column.make("excerpt")
 				.label("Excerpt")
 				.lineClamp(2)

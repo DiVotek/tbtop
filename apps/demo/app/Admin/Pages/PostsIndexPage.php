@@ -84,9 +84,12 @@ class PostsIndexPage extends Page
                         ->formatUsing(fn ($value) => "#{$value}")
                         // The file gets the plain key, not the "#12" display.
                         ->export(as: fn ($value) => $value),
+                    // visibleFrom(): hidden by default while the table is narrower than md (28rem);
+                    // the column menu can still turn it on. Phones see ID, Title and Status.
                     Column::make('cover_url')->image()->square()->label('Cover')->alt('Cover')
+                        ->visibleFrom('md')
                         ->export(label: 'Cover URL', enabled: false),
-                    Column::make('color')->color()->rounded()->label('Color'),
+                    Column::make('color')->color()->rounded()->label('Color')->visibleFrom('md'),
                     Column::make('title')
                         ->label('Title')
                         ->kind('text')
@@ -99,15 +102,18 @@ class PostsIndexPage extends Page
                         ->kind('text')
                         ->translatable()
                         ->lineClamp(2)
-                        ->width('240px'),
+                        ->width('240px')
+                        ->visibleFrom('md'),
                     Column::make('slug')
                         ->label('Slug')
                         ->kind('text')
                         ->copyable(copyMessage: 'Slug copied!')
-                        ->individuallySearchable(),
+                        ->individuallySearchable()
+                        ->visibleFrom('lg'),
                     Column::make('published')
                         ->label('Published')
                         ->toggle()
+                        ->visibleFrom('md')
                         ->onSave(function (Post $post, bool $value): Effects {
                             $post->update([
                                 'published' => $value,
@@ -134,13 +140,15 @@ class PostsIndexPage extends Page
                         ->toggleable(true, true),
                     Column::make('published_time')
                         ->time('H:i')
-                        ->label('Published time'),
+                        ->label('Published time')
+                        ->visibleFrom('lg'),
                     Column::make('views')
                         ->label('Views')
                         ->number()
                         ->sortable()
                         ->summarize(Summary::sum('Total'), Summary::avg())
-                        ->align('right'),
+                        ->align('right')
+                        ->visibleFrom('md'),
                 ])
                 ->filters([
                     InFilter::make('published')

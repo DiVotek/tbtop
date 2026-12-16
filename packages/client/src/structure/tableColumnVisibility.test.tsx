@@ -139,4 +139,64 @@ describe("Table: column visibility", () => {
 		});
 		expect(getTableHeaders(container)).toContain("Title");
 	});
+
+	describe("visibleFrom", () => {
+		const realRect = HTMLElement.prototype.getBoundingClientRect;
+		let gridWidth = 390;
+
+		beforeEach(() => {
+			// No layout in the test DOM: give the grid box a width, nothing else.
+			HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+				const rect = realRect.call(this);
+				return this.dataset.testid === "table-grid-box"
+					? ({ ...rect.toJSON(), width: gridWidth } as DOMRect)
+					: rect;
+			};
+		});
+
+		afterEach(() => {
+			HTMLElement.prototype.getBoundingClientRect = realRect;
+		});
+
+		const node = () =>
+			s.table({
+				query: async () => [{ id: "1", title: "Hello", views: 42 }],
+				columns: [
+					{ name: "title", label: "Title" },
+					{ name: "views", label: "Views", visibleFrom: "md" },
+				],
+			});
+
+		test("a narrow table hides the column; the menu shows it off and turns it on", async () => {
+			gridWidth = 390;
+			const Wrap = wrap(() => new Response("{}"));
+			const { findByTestId, getByTestId, container } = render(
+				<Wrap>{renderNode(node())}</Wrap>,
+			);
+			await findByTestId("table-block");
+			await waitFor(() => expect(getTableHeaders(container)).toContain("Title"));
+			expect(getTableHeaders(container)).not.toContain("Views");
+			expect(container.querySelectorAll("tbody td").length).toBeGreaterThan(0);
+			for (const td of container.querySelectorAll("tbody td")) {
+				expect(td.textContent).not.toBe("42");
+			}
+
+			act(() => {
+				openColumnVisibility(getByTestId("column-visibility-trigger"));
+			});
+			expect(getByTestId("column-toggle-views").getAttribute("aria-checked")).toBe("false");
+			act(() => {
+				fireEvent.click(getByTestId("column-toggle-views"));
+			});
+			await waitFor(() => expect(getTableHeaders(container)).toContain("Views"));
+		});
+
+		test("a wide table shows every column", async () => {
+			gridWidth = 800;
+			const Wrap = wrap(() => new Response("{}"));
+			const { findByTestId, container } = render(<Wrap>{renderNode(node())}</Wrap>);
+			await findByTestId("table-block");
+			await waitFor(() => expect(getTableHeaders(container)).toContain("Views"));
+		});
+	});
 });

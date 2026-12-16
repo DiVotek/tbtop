@@ -106,6 +106,7 @@ The table builder, its columns, column summaries, and filter tabs.
 | `truncate(): static` | Truncate overflowing cell content with an ellipsis. Mutually exclusive with wrap()/noWrap()/lineClamp() — last call wins. |
 | `uppercase(bool $value = true): static` | Style the cell text uppercase with wide tracking — for short code-like values (types, statuses). |
 | `visible(Closure $closure): static` | Pass a closure returning bool; false → column excluded from wire & projection. |
+| `visibleFrom(string $breakpoint): static` | Hides the column by default while the table is narrower than the breakpoint. Breakpoints are the table's own width, not the window's (Tailwind container sizes: sm 24rem, md 28rem, lg 32rem, xl 36rem). Only the default: the user can still turn the column on from the column menu, and that choice wins. |
 | `width(string $width): static` | Column width as a CSS length (e.g. '120px', '10%'). |
 | `wrap(): static` | Allow cell content to wrap onto multiple lines. Mutually exclusive with truncate()/noWrap()/lineClamp() — last call wins. |
 

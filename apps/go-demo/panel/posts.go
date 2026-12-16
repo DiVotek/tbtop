@@ -53,11 +53,11 @@ func postsTable(s *admin.S, user *models.User) *admin.TableBuilder {
 		Columns(
 			admin.Col("title").Label("Title").Translatable().Sortable().Searchable().
 				DescriptionUsing(func(post models.Post) string { return "/" + post.Slug }),
-			admin.Col("author.name").Label("Author").Sortable().Searchable(),
-			admin.Col("published").Label("Published").Toggle().OnSave(savePublished),
-			admin.Col("views").Label("Views").Number().Sortable().
+			admin.Col("author.name").Label("Author").Sortable().Searchable().VisibleFrom("md"),
+			admin.Col("published").Label("Published").Toggle().OnSave(savePublished).VisibleFrom("md"),
+			admin.Col("views").Label("Views").Number().Sortable().VisibleFrom("md").
 				Summarize(admin.SummarySum("Total"), admin.SummaryAvg("Average")),
-			admin.Col("published_at").Label("Published at").Date("Y-m-d").Sortable(),
+			admin.Col("published_at").Label("Published at").Date("Y-m-d").Sortable().VisibleFrom("md"),
 		).
 		Searchable("slug").
 		Filters(

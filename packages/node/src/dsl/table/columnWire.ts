@@ -17,6 +17,7 @@ export function columnWire(column: Column): Record<string, unknown> {
 			out.hiddenByDefault = true;
 		}
 	}
+	copyDefined(out, st, ["visibleFrom"]);
 	copyLayout(out, st);
 	copyDefined(out, st, ["tooltip", "description"]);
 	for (const flag of FLAGS) {

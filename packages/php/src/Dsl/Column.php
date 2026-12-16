@@ -25,6 +25,9 @@ final class Column implements JsonSerializable
     use CollectsRules;
     use HasCopyable;
 
+    /** Table widths visibleFrom() accepts, narrowest first. */
+    public const BREAKPOINTS = ['sm', 'md', 'lg', 'xl'];
+
     private ?string $label = null;
 
     private ?string $kind = null;
@@ -42,6 +45,9 @@ final class Column implements JsonSerializable
     private ?bool $individuallySearchable = null;
 
     private ?bool $toggleable = null;
+
+    /** Narrowest table width that shows the column by default; null = always shown. */
+    private ?string $visibleFrom = null;
 
     private bool $hiddenByDefault = false;
 
@@ -239,6 +245,24 @@ final class Column implements JsonSerializable
     {
         $this->toggleable = $toggleable;
         $this->hiddenByDefault = $hiddenByDefault;
+
+        return $this;
+    }
+
+    /**
+     * Hides the column by default while the table is narrower than the breakpoint.
+     * Breakpoints are the table's own width, not the window's (Tailwind container
+     * sizes: sm 24rem, md 28rem, lg 32rem, xl 36rem). Only the default: the user
+     * can still turn the column on from the column menu, and that choice wins.
+     *
+     * @param  string  $breakpoint  One of self::BREAKPOINTS ('sm'|'md'|'lg'|'xl')
+     */
+    public function visibleFrom(string $breakpoint): static
+    {
+        if (! in_array($breakpoint, self::BREAKPOINTS, true)) {
+            throw new InvalidArgumentException("Column [{$this->name}]: visibleFrom() takes sm, md, lg or xl, got [{$breakpoint}].");
+        }
+        $this->visibleFrom = $breakpoint;
 
         return $this;
     }
@@ -1007,6 +1031,9 @@ final class Column implements JsonSerializable
             if ($this->hiddenByDefault) {
                 $out['hiddenByDefault'] = true;
             }
+        }
+        if ($this->visibleFrom !== null) {
+            $out['visibleFrom'] = $this->visibleFrom;
         }
         if ($this->align !== null) {
             $out['align'] = $this->align;

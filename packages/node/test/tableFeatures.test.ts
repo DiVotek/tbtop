@@ -159,6 +159,26 @@ describe("lineClamp()", () => {
 	});
 });
 
+describe("visibleFrom()", () => {
+	const wire = (col: Column) =>
+		(
+			new S().table("t").columns([col]).toNode().options as {
+				columns: Record<string, unknown>[];
+			}
+		).columns[0];
+
+	test("ships the breakpoint; absent by default", () => {
+		expect(wire(Column.make("v").visibleFrom("md"))).toMatchObject({ visibleFrom: "md" });
+		expect(wire(Column.make("v"))).not.toHaveProperty("visibleFrom");
+	});
+
+	test("rejects an unknown breakpoint", () => {
+		expect(() => Column.make("v").visibleFrom("2xl" as "md")).toThrow(
+			"visibleFrom() takes sm, md, lg or xl",
+		);
+	});
+});
+
 describe("group children (#391)", () => {
 	const people = [
 		{ id: 1, name: { en: "Zed", uk: "Зед" }, email: "b@x" },

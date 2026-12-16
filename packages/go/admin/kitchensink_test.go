@@ -200,7 +200,7 @@ func postsTable(s *admin.S) *admin.TableBuilder {
 		admin.Col("views").Label("Views").Kind("text"),
 		admin.Col("published_at").Time("H:i").Label("Published time"),
 		admin.Col("cover").Image().Circular().Alt("Avatar"),
-		admin.Col("brand_color").Color().Rounded().Label("Color"),
+		admin.Col("brand_color").Color().Rounded().Label("Color").VisibleFrom("md"),
 		admin.Col("excerpt").Label("Excerpt").LineClamp(2).Export(admin.ColumnExport{Label: "Summary", Disabled: true}),
 		admin.Col("amount").Money("USD").Summarize(
 			admin.SummarySum("Total"), admin.SummaryCount(),
