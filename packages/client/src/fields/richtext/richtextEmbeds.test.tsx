@@ -91,3 +91,39 @@ describe("richtext embeds", () => {
 		expect(children.slice(0, 2)).toEqual([legacy, emptyData]);
 	});
 });
+
+describe("embed card summary", () => {
+	const related = {
+		kind: "related",
+		label: "Related post",
+		summary: "category",
+		fields: [
+			{
+				kind: "select",
+				name: "category",
+				options: { options: [{ value: "01JF8Q", label: "News" }] },
+				meta: {},
+			},
+		],
+	};
+
+	it("shows the summary select's option label instead of its id", async () => {
+		const embed = {
+			type: "embed",
+			version: 1,
+			id: "6c2f0d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+			kind: "related",
+			data: { category: "01JF8Q" },
+		};
+		const { findByText, queryByText } = render(
+			<RichtextForm
+				name="body"
+				value={documentOf([embed, EMPTY_PARAGRAPH])}
+				onChange={() => {}}
+				options={{ embeds: [related] }}
+			/>,
+		);
+		expect(await findByText("News")).toBeTruthy();
+		expect(queryByText("01JF8Q")).toBeNull();
+	});
+});
