@@ -1,0 +1,37 @@
+package tests
+
+import (
+	"testing"
+
+	"go.laravel.com/laraveltest"
+
+	"app/bootstrap"
+)
+
+func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
+	return laraveltest.New(t, bootstrap.Options(), append(Defaults(), with...)...)
+}
+
+// Defaults are the testing env and a refreshed database, for a client built
+// from adjusted bootstrap options.
+func Defaults() []laraveltest.Option {
+	return []laraveltest.Option{
+		laraveltest.Env(map[string]string{
+			"APP_ENV":              "testing",
+			"APP_DEBUG":            "true",
+			"BCRYPT_ROUNDS":        "4",
+			"BROADCAST_CONNECTION": "discard",
+			"CACHE_STORE":          "memory",
+			"FEATURE_STORE":        "memory",
+			"INERTIA_SSR":          "false",
+			"MAIL_MAILER":          "log",
+			"OTEL_SDK_DISABLED":    "true",
+			"QUEUE_CONNECTION":     "sync",
+			"SEARCH_ENGINE":        "database",
+			"SESSION_DRIVER":       "memory",
+			"SMS_SENDER":           "log",
+			"WORKFLOW_STORE":       "memory",
+		}),
+		laraveltest.RefreshDatabase,
+	}
+}

@@ -10,7 +10,6 @@ import {
 	type LexicalNode,
 	type NodeKey,
 } from "lexical";
-import type { EmbedNode } from "./embedNode";
 
 /** The top-level block holding the cursor when insertion was requested; null = append. */
 export type InsertTarget = { key: NodeKey } | null;
@@ -31,8 +30,9 @@ export function $captureInsertTarget(): InsertTarget {
 /**
  * An empty root paragraph is replaced; any other block gets the card after it;
  * no target (or a target gone meanwhile) appends. A paragraph always follows the card.
+ * Used for every block-level decorator (embed cards, images).
  */
-export function $insertEmbedAt(target: InsertTarget, embed: EmbedNode): void {
+export function $insertEmbedAt(target: InsertTarget, embed: LexicalNode): void {
 	const top = target ? $getNodeByKey(target.key) : null;
 	if (!top?.isAttached()) {
 		$getRoot().append(embed);

@@ -936,6 +936,23 @@ Column::make('intro')->label('Intro')->translatable()->lineClamp(2)->width('320p
   matters. `lineClamp(0)` throws `InvalidArgumentException`.
 - Without `width()` the table may give the column room enough that it never reaches the limit.
 
+#### `visibleFrom()` — columns that start hidden on a narrow table
+
+```php
+Column::make('views')->label('Views')->number()->visibleFrom('md'),
+```
+
+- The column is hidden by default while the **table** is narrower than the breakpoint:
+  `sm` 24rem, `md` 28rem, `lg` 32rem, `xl` 36rem (Tailwind's `@container` sizes). It is the
+  table's own width, not the window's, so a table beside the sidebar, in a modal or in a
+  relation manager behaves the same at the same width.
+- It is only the default. The column menu shows it unticked while it is hidden; ticking it is
+  an explicit choice, stored like any other, and wins at every width. Unticking it on a wide
+  table hides it everywhere too.
+- It works without `toggleable()`; combined with `toggleable(true, true)` the column stays
+  hidden at every width until the user turns it on. Exports ignore it.
+- Any value but `sm|md|lg|xl` throws `InvalidArgumentException`.
+
 #### `sticky()` — columns pinned on horizontal scroll
 
 A wide table scrolls sideways inside its frame. `sticky()` pins a column to the left edge so

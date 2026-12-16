@@ -5,19 +5,28 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { TableColumn } from "../types";
 import { tableStateKey } from "./useColumnLayout";
+import { belowVisibleFrom } from "./visibleFrom";
 
 export interface ColumnVisibility {
 	visibleColumns: Set<string>;
 	toggleColumn: (name: string) => void;
 }
 
-/** Resolves the visible set from the current columns plus explicit user overrides. */
-function resolveVisible(columns: TableColumn[], overrides: Record<string, boolean>): Set<string> {
+/**
+ * Resolves the visible set from the current columns plus explicit user
+ * overrides. A column's default is hidden when it is hiddenByDefault or the
+ * table is narrower than its visibleFrom; an explicit choice beats both.
+ */
+function resolveVisible(
+	columns: TableColumn[],
+	overrides: Record<string, boolean>,
+	width: number | undefined,
+): Set<string> {
 	const visible = new Set<string>();
 	for (const col of columns) {
 		const shown = Object.hasOwn(overrides, col.name)
 			? overrides[col.name]
-			: col.hiddenByDefault !== true;
+			: col.hiddenByDefault !== true && !belowVisibleFrom(col, width);
 		if (shown) {
 			visible.add(col.name);
 		}
@@ -42,7 +51,15 @@ function readOverrides(key: string): Record<string, boolean> {
 	}
 }
 
-export function useColumnVisibility(columns: TableColumn[], tableName: string): ColumnVisibility {
+/**
+ * `tableWidth` is the table's measured width, for visibleFrom defaults; leave
+ * it out where the screen doesn't matter (the export dialog).
+ */
+export function useColumnVisibility(
+	columns: TableColumn[],
+	tableName: string,
+	tableWidth?: number,
+): ColumnVisibility {
 	// `v2` marks the switch from a flat visible-names array to a map of
 	// explicit deviations from default; old-format entries are inert dead
 	// bytes, not migrated.
@@ -54,12 +71,17 @@ export function useColumnVisibility(columns: TableColumn[], tableName: string): 
 		setOverrides(readOverrides(key));
 	}, [key]);
 
-	const visibleColumns = useMemo(() => resolveVisible(columns, overrides), [columns, overrides]);
+	const visibleColumns = useMemo(
+		() => resolveVisible(columns, overrides, tableWidth),
+		[columns, overrides, tableWidth],
+	);
 
 	const toggleColumn = useCallback(
 		(name: string) => {
 			setOverrides((prev) => {
-				const shown = resolveVisible(columns, prev).has(name);
+				// Toggle what the user sees now, so a column hidden by the narrow
+				// table turns on with one click and stays on at every width.
+				const shown = resolveVisible(columns, prev, tableWidth).has(name);
 				const next = { ...prev, [name]: !shown };
 				try {
 					localStorage.setItem(key, JSON.stringify(next));
@@ -69,7 +91,7 @@ export function useColumnVisibility(columns: TableColumn[], tableName: string): 
 				return next;
 			});
 		},
-		[key, columns],
+		[key, columns, tableWidth],
 	);
 
 	return { visibleColumns, toggleColumn };

@@ -43,6 +43,25 @@ describe("PageContentErrorBoundary", () => {
 		expect(getByText("invalid SelectItem: value cannot be empty")).toBeTruthy();
 	});
 
+	test("a caught crash is reported to the window's error handlers once", () => {
+		const original = window.reportError;
+		const reported: unknown[] = [];
+		window.reportError = (error: unknown) => {
+			reported.push(error);
+		};
+		try {
+			render(
+				<PageContentErrorBoundary resetKey="page-a">
+					<Bomb />
+				</PageContentErrorBoundary>,
+			);
+		} finally {
+			window.reportError = original;
+		}
+		expect(reported).toHaveLength(1);
+		expect((reported[0] as Error).message).toBe("invalid SelectItem: value cannot be empty");
+	});
+
 	test("fallback card carries the destructive card classes", () => {
 		const { getByTestId } = render(
 			<PageContentErrorBoundary resetKey="page-a">

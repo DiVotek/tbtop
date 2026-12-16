@@ -28,6 +28,14 @@ use Tbtop\Admin\Uploads\ImageSizes;
  */
 class Media extends Model
 {
+    /**
+     * The disk of a row that points at files stored elsewhere (Go admin's
+     * LinkMedia): its path and variant paths are absolute URLs, used as they
+     * are. The library keeps only the row: no file to delete, regenerate or
+     * stream.
+     */
+    public const LINK_DISK = 'url';
+
     protected $table = 'tbtop_media';
 
     protected $guarded = [];
@@ -42,6 +50,12 @@ class Media extends Model
             'sizes' => 'array',
             'tags' => 'array',
         ];
+    }
+
+    /** The row points at files stored elsewhere (LINK_DISK). */
+    public function isLinked(): bool
+    {
+        return $this->disk === self::LINK_DISK;
     }
 
     public function folder(): BelongsTo

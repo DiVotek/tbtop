@@ -116,6 +116,16 @@ class SelectQueryPage extends Page
                         ],
                     ]),
                 $s->select('status')->label('Status')->options([['value' => 'a', 'label' => 'A']]),
+                // Same-named fields in two repeaters: each endpoint names its field by its path.
+                $s->repeater('grid')->fields([
+                    $s->select('products')->query(fn (): array => ['1' => 'Phone']),
+                ]),
+                $s->repeater('extras')->fields([
+                    $s->select('products')->query(fn (): array => ['2' => 'Case']),
+                    $s->repeater('nested')->fields([
+                        $s->select('products')->query(fn (): array => ['3' => 'Cable']),
+                    ]),
+                ]),
             ])->onSubmit(fn () => null),
             $s->table('primary')
                 ->columns(['id' => 'ID'])

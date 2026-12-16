@@ -26,11 +26,12 @@ final class MediaResource
     public static function toItem(Media $media): array
     {
         $disk = (string) config('tbtop-admin.media.disk', 'public');
+        $url = fn (string $path): string => $media->isLinked() ? self::linkUrl($path) : UploadUrl::make($disk, $path);
 
         $sizes = [];
         foreach ($media->sizes ?? [] as $profile => $variant) {
             $sizes[(string) $profile] = [
-                'url' => UploadUrl::make($disk, $variant['path']),
+                'url' => $url($variant['path']),
                 'width' => (int) $variant['width'],
                 'height' => (int) $variant['height'],
                 'mime' => (string) $variant['mime'],
@@ -45,13 +46,19 @@ final class MediaResource
             'size' => (int) $media->size,
             'width' => $media->width !== null ? (int) $media->width : null,
             'height' => $media->height !== null ? (int) $media->height : null,
-            'url' => UploadUrl::make($disk, (string) $media->path),
+            'url' => $url((string) $media->path),
             'sizes' => $sizes,
             'alt' => $media->alt !== null ? (string) $media->alt : null,
             'description' => $media->description !== null ? (string) $media->description : null,
             'tags' => is_array($media->tags) ? $media->tags : [],
             'createdAt' => $media->created_at?->toIso8601String() ?? '',
         ];
+    }
+
+    /** A linked row's URL, or "" when it is not http(s). */
+    private static function linkUrl(string $url): string
+    {
+        return in_array(parse_url($url, PHP_URL_SCHEME), ['http', 'https'], true) ? $url : '';
     }
 
     /**
@@ -94,10 +101,14 @@ final class MediaResource
     }
 
     /**
-     * Delete the original file and all conversion variants from disk.
+     * Delete the original file and all conversion variants from disk. A
+     * linked row has no files of its own.
      */
     public static function deleteFiles(Media $media): void
     {
+        if ($media->isLinked()) {
+            return;
+        }
         $disk = (string) config('tbtop-admin.media.disk', 'public');
         $storage = Storage::disk($disk);
 

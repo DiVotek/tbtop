@@ -516,7 +516,8 @@ final class RuleWalker
             return [];
         }
 
-        $attributes = [];
+        // The locale map's own key too: "must be an array" names the field.
+        $attributes = [$key => $label];
         foreach (self::contentLocales() as $locale) {
             $attributes["{$key}.{$locale}"] = "{$label} ({$locale})";
         }

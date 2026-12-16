@@ -2,6 +2,7 @@
 	"$schema": "./node_modules/oxlint/configuration_schema.json",
 	"plugins": ["unicorn", "typescript", "oxc", "react"],
 	"jsPlugins": ["./scripts/oxlint-plugins/comment-budget.js"],
+	"ignorePatterns": ["packages/go/admin/client/bundle/**"],
 	"categories": {
 		"correctness": "error"
 	},

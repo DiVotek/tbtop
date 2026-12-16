@@ -18,16 +18,21 @@ final class MediaRegenerator
 {
     /**
      * Writes the variants the row lacks for the given profiles, or all of them
-     * with $force, and saves the merged `sizes`. With $force a profile that no
+     * with $force, and saves the merged `sizes` and the original's upright
+     * width and height. With $force a profile that no
      * longer applies (a responsive one wider than the image) loses its old file,
      * and an old file under another extension is deleted. A row whose original
-     * is missing or not a decodable raster image is left untouched.
+     * is missing or not a decodable raster image is left untouched, and so is a
+     * linked row (Media::LINK_DISK): its source made its sizes.
      *
      * @param  array<string, ConversionProfile>  $profiles
      * @return int the number of variants written
      */
     public static function regenerate(Media $media, array $profiles, bool $force = false): int
     {
+        if ($media->isLinked()) {
+            return 0;
+        }
         $existing = $media->sizes ?? [];
         $wanted = $force ? $profiles : array_diff_key($profiles, $existing);
         if ($wanted === []) {
@@ -44,6 +49,9 @@ final class MediaRegenerator
             self::deleteReplaced($media->disk, array_intersect_key($existing, $wanted), $written);
         }
         $media->sizes = $sizes;
+        // The upright size: a phone photo stored before EXIF orientation was applied reported its raw sides.
+        $media->width = imagesx($source);
+        $media->height = imagesy($source);
         $media->save();
 
         return count($written);

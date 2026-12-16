@@ -31,6 +31,11 @@ it('richtext over MCP accepts editor nodes, a declared embed and a document insi
         'body' => ['en' => lexicalDocument([
             lexicalElement('paragraph', [lexicalText('Lead'), $tab, ['type' => 'linebreak', 'version' => 1]]),
             ['type' => 'embed', 'version' => 1, 'id' => 'q1', 'kind' => 'pullQuote', 'data' => ['author' => 'Ada']],
+            lexicalElement('paragraph', [lexicalText('Centered')], ['format' => 'center']),
+            ['type' => 'horizontalrule', 'version' => 1],
+            lexicalElement('table', [lexicalElement('tablerow', [
+                lexicalElement('tablecell', [lexicalElement('paragraph', [lexicalText('Name')])], ['headerState' => 1]),
+            ])]),
         ])],
         'sections' => [['heading' => 'Intro', 'content' => lexicalDocument([
             lexicalElement('list', [lexicalElement('listitem', [lexicalText('One')], ['value' => 1])], ['listType' => 'bullet', 'start' => 1]),
@@ -50,8 +55,12 @@ it('refuses a richtext document the editor could not open, before the handler ru
         ->and(McpPage::$ran)->not->toHaveKey('post');
 })->with([
     'unknown node deep inside a repeater row' => [
-        ['sections' => [['content' => lexicalDocument([lexicalElement('paragraph', [['type' => 'table', 'version' => 1]])])]]],
-        'sections.0.content: unknown richtext node "table" at root.children[0].children[0]; allowed: paragraph, text, linebreak, tab, heading, quote, list, listitem, code, code-highlight, link, autolink, embed.',
+        ['sections' => [['content' => lexicalDocument([lexicalElement('paragraph', [['type' => 'mention', 'version' => 1]])])]]],
+        'sections.0.content: unknown richtext node "mention" at root.children[0].children[0]; allowed: paragraph, text, linebreak, tab, heading, quote, list, listitem, code, code-highlight, link, autolink, table, tablerow, tablecell, horizontalrule, embed.',
+    ],
+    'table cell without its header state' => [
+        ['body' => ['en' => lexicalDocument([lexicalElement('table', [lexicalElement('tablerow', [lexicalElement('tablecell', [])])])])]],
+        'body.en: richtext node "tablecell" at root.children[0].children[0].children[0] needs headerState.',
     ],
     'html string' => [
         ['body' => ['en' => '<p>Lead</p>']],

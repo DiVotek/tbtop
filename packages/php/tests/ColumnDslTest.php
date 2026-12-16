@@ -156,6 +156,15 @@ it('Column: lineClamp emits the line count and is absent by default', function (
         ->and(encodeColumn(Column::make('excerpt')))->not->toHaveKey('lineClamp');
 });
 
+it('Column: visibleFrom emits the breakpoint and is absent by default', function (): void {
+    expect(encodeColumn(Column::make('views')->visibleFrom('md'))['visibleFrom'])->toBe('md')
+        ->and(encodeColumn(Column::make('views')))->not->toHaveKey('visibleFrom');
+});
+
+it('Column: visibleFrom rejects an unknown breakpoint', function (): void {
+    Column::make('views')->visibleFrom('2xl');
+})->throws(InvalidArgumentException::class, 'visibleFrom() takes sm, md, lg or xl');
+
 it('Column: lineClamp below 1 throws', function (): void {
     Column::make('excerpt')->lineClamp(0);
 })->throws(InvalidArgumentException::class, 'lineClamp() needs at least 1 line');

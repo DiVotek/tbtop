@@ -257,7 +257,7 @@ class KitchenSinkPage extends Page
                     'views' => 'Views',
                     Column::make('published_at')->time('H:i')->label('Published time'),
                     Column::make('cover')->image()->circular()->alt('Avatar'),
-                    Column::make('brand_color')->color()->rounded()->label('Color'),
+                    Column::make('brand_color')->color()->rounded()->label('Color')->visibleFrom('md'),
                     Column::make('excerpt')->label('Excerpt')->lineClamp(2)->export(label: 'Summary', enabled: false),
                     Column::make('amount')->money('USD')->summarize(Summary::sum('Total'), Summary::count(), Summary::using(fn () => 'n/a', label: 'Note')),
                     Column::make('status')->badge(['in_progress' => ['label' => 'In progress', 'color' => 'warning']]),
