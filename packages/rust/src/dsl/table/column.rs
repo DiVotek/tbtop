@@ -13,7 +13,7 @@ use crate::dsl::blocks::{BadgeSpec, IconMapSpec, TextBlock};
 use crate::dsl::callback::{Callback, CallbackData, decoding, field_error};
 use crate::dsl::context::AuthUser;
 use crate::dsl::effects::Effects;
-use crate::dsl::enums::ColumnAlign;
+use crate::dsl::enums::{Breakpoint, ColumnAlign};
 use crate::dsl::fields::{FieldOption, num_value};
 use crate::dsl::node::{Icon, IconPosition, IntoNode};
 use crate::dsl::rules::{IntoRules, Rule, append_rules, to_constraints};
@@ -149,6 +149,7 @@ pub struct Column {
     pub(crate) sort_by: Option<String>,
     pub(crate) toggleable: bool,
     pub(crate) hidden_by_default: bool,
+    pub(crate) visible_from: Option<Breakpoint>,
     pub(crate) visible: bool,
     pub(crate) align: Option<ColumnAlign>,
     pub(crate) icon: Option<Icon>,
@@ -218,6 +219,7 @@ impl Column {
             sort_by: None,
             toggleable: false,
             hidden_by_default: false,
+            visible_from: None,
             visible: true,
             align: None,
             icon: None,
@@ -288,6 +290,14 @@ impl Column {
     pub fn hidden_by_default(mut self) -> Self {
         self.toggleable = true;
         self.hidden_by_default = true;
+        self
+    }
+
+    /// Hides the column by default while the table is narrower than `breakpoint`, measured on
+    /// the table's own width (sm 24rem, md 28rem, lg 32rem, xl 36rem). Only the default: the
+    /// user can still turn it on from the column menu, and that choice wins at every width.
+    pub fn visible_from(mut self, breakpoint: Breakpoint) -> Self {
+        self.visible_from = Some(breakpoint);
         self
     }
 
@@ -796,6 +806,10 @@ impl Column {
             ("columnSearchable", flag(self.column_searchable)),
             ("toggleable", flag(self.toggleable)),
             ("hiddenByDefault", flag(self.hidden_by_default)),
+            (
+                "visibleFrom",
+                self.visible_from.map(|b| Value::String(b.into())),
+            ),
             ("align", self.align.map(|a| Value::String(a.into()))),
             ("icon", self.icon.as_ref().map(Icon::to_value)),
             ("width", text(&self.width)),

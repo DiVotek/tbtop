@@ -30,10 +30,10 @@ pub use cond::{CmpOp, Cond, UnknownCmpOp};
 pub use context::{AuthUser, RenderContext};
 pub use effects::{Effect, Effects, NotifyLevel};
 pub use enums::{
-    Align, ButtonSize, ChartType, Color, ColumnAlign, DeltaDirection, Density, FiltersFormWidth,
-    FiltersLayout, FlexDirection, ImageFormat, InputMode, Justify, ListItemColor, MaxWidth,
-    MenuStyle, ModalSize, Need, SectionVariant, SortDir, StylePreset, TextVariant, ThemeMode,
-    Visibility, WhenParentEmpty,
+    Align, Breakpoint, ButtonSize, ChartType, Color, ColumnAlign, DeltaDirection, Density,
+    FiltersFormWidth, FiltersLayout, FlexDirection, ImageFormat, InputMode, Justify, ListItemColor,
+    MaxWidth, MenuStyle, ModalSize, Need, SectionVariant, SortDir, StylePreset, TextVariant,
+    ThemeMode, Visibility, WhenParentEmpty,
 };
 pub use fields::{
     DisabledRange, Dynamic, Embed, FIELD_KINDS, FieldBuilder, FieldOption, HasAsyncOptions,

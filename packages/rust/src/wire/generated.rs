@@ -1319,6 +1319,19 @@ pub enum ColumnsSpec {
     Breakpoints(ColumnsSpecBreakpoints),
 }
 
+/// Schema: `#/$defs/columns/items/properties/visibleFrom`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ColumnVisibleFrom {
+    #[serde(rename = "sm")]
+    Sm,
+    #[serde(rename = "md")]
+    Md,
+    #[serde(rename = "lg")]
+    Lg,
+    #[serde(rename = "xl")]
+    Xl,
+}
+
 /// Schema: `#/$defs/columns/items/properties/align`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ColumnAlign {
@@ -1506,6 +1519,8 @@ pub struct Column {
     pub toggleable: Option<bool>,
     #[serde(rename = "hiddenByDefault", default, skip_serializing_if = "Option::is_none")]
     pub hidden_by_default: Option<bool>,
+    #[serde(rename = "visibleFrom", default, skip_serializing_if = "Option::is_none")]
+    pub visible_from: Option<ColumnVisibleFrom>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align: Option<ColumnAlign>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

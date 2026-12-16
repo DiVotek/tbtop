@@ -524,7 +524,11 @@ fn posts_table(s: &S) -> Node {
                 .time("H:i")
                 .label("Published time"),
             Column::new("cover").image().circular().alt("Avatar"),
-            Column::new("brand_color").color().rounded().label("Color"),
+            Column::new("brand_color")
+                .color()
+                .rounded()
+                .label("Color")
+                .visible_from(Breakpoint::Md),
             Column::new("excerpt")
                 .label("Excerpt")
                 .line_clamp(2)
