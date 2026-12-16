@@ -268,8 +268,7 @@ describe("collapsible repeater: async option labels", () => {
 		expect(onLoadMany.mock.calls[0]?.[1]).toEqual(["a", "b"]);
 	});
 
-	test("a failed lookup is asked again on the next render", async () => {
-		const user = userEvent.setup();
+	test("a failed lookup is asked again by itself", async () => {
 		let fail = true;
 		const onLoadMany = mock(async (_ctx: unknown, values: string[]) => {
 			if (fail) {
@@ -292,8 +291,8 @@ describe("collapsible repeater: async option labels", () => {
 		);
 		await waitFor(() => expect(onLoadMany).toHaveBeenCalledTimes(1));
 		expect(getByText("b")).toBeTruthy();
-		await user.click(getByText("Add item"));
-		expect(await findByText("Beta")).toBeTruthy();
+		// No interaction: the retry is scheduled by the failure itself.
+		expect(await findByText("Beta", undefined, { timeout: 2500 })).toBeTruthy();
 		expect(onLoadMany).toHaveBeenCalledTimes(2);
 	});
 

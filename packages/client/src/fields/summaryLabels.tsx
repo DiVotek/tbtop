@@ -105,6 +105,7 @@ export function useSummaryLabels(
 		if (!asked) {
 			// The same values would rebuild the same key and never ask again.
 			failuresRef.current += 1;
+			scheduleRetry(failuresRef.current, () => setVersion((v) => v + 1));
 		}
 	}, []);
 	const onLabels = useCallback((labels: OptionMap) => {
@@ -152,7 +153,6 @@ function SummaryLabelLoader({ opts, groupsKey, onAsked, onLabels }: LoaderProps)
 						onLabels(labels);
 					}
 				},
-				// No re-render here: the next one the form makes asks again.
 				() => onAsked(group.values, false),
 			);
 		}
@@ -224,4 +224,14 @@ function useMountedRef(): { current: boolean } {
 		};
 	}, []);
 	return ref;
+}
+
+/** A failed lookup asks again by itself a few times, backing off: 1 s, 2 s, 4 s. */
+const MAX_RETRIES = 3;
+const RETRY_BASE_MS = 1000;
+
+function scheduleRetry(failures: number, rerender: () => void): void {
+	if (failures <= MAX_RETRIES) {
+		setTimeout(rerender, RETRY_BASE_MS * 2 ** (failures - 1));
+	}
 }
