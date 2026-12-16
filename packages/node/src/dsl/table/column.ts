@@ -21,6 +21,7 @@ export interface ColumnState {
 	individuallySearchable?: boolean;
 	toggleable?: boolean;
 	hiddenByDefault: boolean;
+	visibleFrom?: Breakpoint;
 	align?: string;
 	icon?: { name: string; position: string };
 	width?: string;
@@ -62,6 +63,10 @@ export interface ColumnExport {
 	/** false leaves the column unticked in the export dialog; the user can still tick it. */
 	enabled?: boolean;
 }
+
+/** Table widths visibleFrom() accepts, narrowest first. */
+export const BREAKPOINTS = ["sm", "md", "lg", "xl"] as const;
+export type Breakpoint = (typeof BREAKPOINTS)[number];
 
 /**
  * One table column (Column.php): kind sugar sets the kind and its format
@@ -124,6 +129,20 @@ export class Column {
 	/** User can show/hide the column; hiddenByDefault sets the initial state. */
 	toggleable(toggleable = true, hiddenByDefault = false): this {
 		return this.with({ toggleable, hiddenByDefault });
+	}
+
+	/**
+	 * Hidden by default while the table is narrower than the breakpoint (the
+	 * table's own width: sm 24rem, md 28rem, lg 32rem, xl 36rem). Only the
+	 * default: the user can still turn it on from the column menu.
+	 */
+	visibleFrom(breakpoint: Breakpoint): this {
+		if (!(BREAKPOINTS as readonly string[]).includes(breakpoint)) {
+			throw new Error(
+				`Column [${this.name}]: visibleFrom() takes sm, md, lg or xl, got [${breakpoint}].`,
+			);
+		}
+		return this.with({ visibleFrom: breakpoint });
 	}
 
 	/** Excluded from the wire and projection entirely. */

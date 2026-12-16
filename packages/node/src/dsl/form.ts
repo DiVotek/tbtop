@@ -7,7 +7,7 @@ import { LiveRegion } from "./liveRegion";
 import { HasWhen, mixin } from "./mixin";
 import { includes, Node } from "./node";
 import { applySecretInput, recordData, seedSecrets } from "./record";
-import { collectAll, findIn } from "./walk";
+import { collectAll, findIn, findPath } from "./walk";
 
 type UnionToIntersection<U> = (U extends unknown ? (x: U) => void : never) extends (
 	x: infer I,
@@ -151,6 +151,34 @@ export class FormBuilder<C extends readonly unknown[] = readonly unknown[]> {
 	/** The first field (embeds included) the predicate accepts; when(false) subtrees are skipped. */
 	findField<T extends Field>(matches: (field: Field) => field is T): T | null {
 		return findIn([...this.children], (c) => c instanceof Field && matches(c)) as T | null;
+	}
+
+	/**
+	 * The field a field endpoint names (FormBuilder.php searchNamed): a dotted
+	 * path from a top-level field (`rows.product`, a repeater row's field, row
+	 * index left out), or a bare name, the first field so named. A dotted name
+	 * that is no path is looked up whole.
+	 */
+	findNamedField<T extends Field>(name: string, matches: (field: Field) => field is T): T | null {
+		const byPath = name.includes(".") ? this.findFieldAt(name.split("."), matches) : null;
+		return byPath ?? this.findField((f): f is T => f.name === name && matches(f));
+	}
+
+	private findFieldAt<T extends Field>(
+		path: string[],
+		matches: (field: Field) => field is T,
+	): T | null {
+		const match = {
+			isField: (c: unknown): c is Field => c instanceof Field,
+			matches: (c: unknown) => c instanceof Field && matches(c),
+		};
+		for (const child of this.children) {
+			const found = findPath(child, path, match);
+			if (found !== null) {
+				return found as T;
+			}
+		}
+		return null;
 	}
 
 	findLiveRegion(name: string): LiveRegion | null {

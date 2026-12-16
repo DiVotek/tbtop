@@ -17,7 +17,7 @@
 	},
 	"lint-staged": {
 		"**/*.{ts,tsx,js,jsx}": [
-			"oxlint",
+			"oxlint --no-error-on-unmatched-pattern",
 			"biome check --write --linter-enabled=false --no-errors-on-unmatched"
 		],
 		"**/*.{json,css}": "biome check --write --linter-enabled=false --no-errors-on-unmatched"

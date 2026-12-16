@@ -11,6 +11,7 @@ interface RichtextOptionsBag {
 	label?: string;
 	placeholder?: string;
 	embeds?: EmbedDef[];
+	images?: boolean;
 }
 
 export function RichtextForm({
@@ -30,6 +31,7 @@ export function RichtextForm({
 			placeholder={options?.placeholder}
 			disabled={disabled}
 			embeds={options?.embeds}
+			images={options?.images === true}
 			a11y={{
 				id: controlId,
 				labelledBy: groupLabelledBy(controlId, options?.label),

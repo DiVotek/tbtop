@@ -438,7 +438,7 @@ function MediaPreviewBlockContent({ item }: { item: MediaItem }): ReactNode {
 
 // ─── MediaPickerModal ─────────────────────────────────────────────────────────
 
-interface MediaPickerModalProps {
+export interface MediaPickerModalProps {
 	open: boolean;
 	multiple: boolean;
 	accept?: string[];
@@ -451,7 +451,11 @@ interface MediaPickerModalProps {
 // A closed picker must fire zero requests: useMediaItems/useMediaFolders live
 // in a separate component that only mounts while open, instead of the modal
 // body always mounting and merely hiding its dialog chrome.
-function MediaPickerModal({ open, onClose, ...contentProps }: MediaPickerModalProps): ReactNode {
+export function MediaPickerModal({
+	open,
+	onClose,
+	...contentProps
+}: MediaPickerModalProps): ReactNode {
 	if (!open) {
 		return null;
 	}

@@ -21,7 +21,7 @@ it('omits fields without a label from the attributes map', function () {
     expect($form->collectAttributes())->toBe([]);
 });
 
-it('expands a labeled translatable field into per-locale attributes', function () {
+it('expands a labeled translatable field into per-locale attributes and its own key', function () {
     config(['tbtop-admin.content_locales' => ['en', 'uk']]);
     $s = new S;
     $form = $s->form('post', [
@@ -29,6 +29,7 @@ it('expands a labeled translatable field into per-locale attributes', function (
     ]);
 
     expect($form->collectAttributes())->toBe([
+        'title' => 'Title',
         'title.en' => 'Title (en)',
         'title.uk' => 'Title (uk)',
     ]);

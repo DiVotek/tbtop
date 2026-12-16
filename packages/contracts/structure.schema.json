@@ -843,6 +843,7 @@
 					"columnSearchable": { "type": "boolean" },
 					"toggleable": { "type": "boolean" },
 					"hiddenByDefault": { "type": "boolean" },
+					"visibleFrom": { "type": "string", "enum": ["sm", "md", "lg", "xl"] },
 					"align": { "type": "string", "enum": ["left", "center", "right"] },
 					"icon": { "$ref": "#/$defs/icon" },
 					"width": { "type": "string" },

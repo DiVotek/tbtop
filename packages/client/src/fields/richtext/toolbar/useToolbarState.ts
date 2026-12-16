@@ -3,9 +3,10 @@ import { $isCodeNode } from "@lexical/code";
 import { $isLinkNode } from "@lexical/link";
 import { $isListNode, ListNode } from "@lexical/list";
 import { $isHeadingNode } from "@lexical/rich-text";
-import { $getNearestNodeOfType } from "@lexical/utils";
-import type { LexicalEditor } from "lexical";
-import { $getSelection, $isRangeSelection } from "lexical";
+import { $isTableCellNode } from "@lexical/table";
+import { $findMatchingParent, $getNearestNodeOfType } from "@lexical/utils";
+import type { ElementFormatType, LexicalEditor, LexicalNode } from "lexical";
+import { $getSelection, $isElementNode, $isRangeSelection } from "lexical";
 import { useCallback, useEffect, useState } from "react";
 
 export interface ToolbarState {
@@ -15,6 +16,10 @@ export interface ToolbarState {
 	isStrikethrough: boolean;
 	isLink: boolean;
 	blockType: string;
+	/** The alignment of the block under the caret; "" is the default (start). */
+	align: ElementFormatType;
+	/** The caret sits in a table cell. */
+	inTable: boolean;
 }
 
 const INITIAL_TOOLBAR_STATE: ToolbarState = {
@@ -24,7 +29,15 @@ const INITIAL_TOOLBAR_STATE: ToolbarState = {
 	isStrikethrough: false,
 	isLink: false,
 	blockType: "paragraph",
+	align: "",
+	inTable: false,
 };
+
+/** The block FORMAT_ELEMENT_COMMAND aligns: the nearest non-inline element. */
+function $alignOf(node: LexicalNode): ElementFormatType {
+	const block = $findMatchingParent(node, (n) => $isElementNode(n) && !n.isInline());
+	return $isElementNode(block) ? block.getFormatType() : "";
+}
 
 // Extracted from the toolbar component: derives active/pressed button state
 // from the current Lexical selection on every editor update.
@@ -67,6 +80,8 @@ export function useToolbarState(editor: LexicalEditor): ToolbarState {
 			isStrikethrough: selection.hasFormat("strikethrough"),
 			isLink: $isLinkNode(parent) || $isLinkNode(anchorNode),
 			blockType,
+			align: $alignOf(anchorNode),
+			inTable: $findMatchingParent(anchorNode, $isTableCellNode) !== null,
 		});
 	}, []);
 

@@ -14,6 +14,7 @@ const external = [
 	"@lexical/react",
 	"@lexical/rich-text",
 	"@lexical/selection",
+	"@lexical/table",
 	"@lexical/utils",
 	"@radix-ui/react-checkbox",
 	"@radix-ui/react-dialog",
@@ -39,10 +40,12 @@ const external = [
 	"tailwind-merge",
 	"vaul",
 	"react-image-crop",
+	"postcss",
+	"vite",
 ];
 
 export default defineConfig({
-	entry: ["src/index.ts"],
+	entry: { index: "src/index.ts", "vite/index": "src/vite/index.ts" },
 	format: ["esm"],
 	target: "es2022",
 	dts: true,

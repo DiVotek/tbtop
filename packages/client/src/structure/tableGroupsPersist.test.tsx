@@ -61,4 +61,27 @@ describe("collapsible row groups on a named table", () => {
 		await findByText("Emma");
 		expect(queryByText("Dune")).toBeNull();
 	});
+
+	test("a hidden grouped column still renders its header through its own cell", async () => {
+		localStorage.setItem("tbtop:table.flags.columns.v2", JSON.stringify({ live: false }));
+		const Wrap = wrap(() => new Response("{}"));
+		const view = render(
+			<Wrap>
+				{renderNode(
+					s.table({
+						name: "flags",
+						query: async () => [{ id: "1", title: "Dune", live: true }],
+						columns: [
+							{ name: "title", label: "Title" },
+							{ name: "live", label: "Live", kind: "boolean" },
+						],
+						groups: { column: "live" },
+					} as Parameters<typeof s.table>[0]),
+				)}
+			</Wrap>,
+		);
+		await view.findByText("Dune");
+		// BooleanIconCell draws an icon, never the raw "true".
+		expect(view.queryByText("true")).toBeNull();
+	});
 });

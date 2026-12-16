@@ -6,7 +6,7 @@
  * translate function as a prop so it can still read i18n messages despite
  * not being able to call hooks itself.
  */
-import { Component, type Key, type ReactNode } from "react";
+import { Component, type Key, type ReactNode, useEffect } from "react";
 import { useTranslation } from "../i18n/i18n";
 import { Button } from "../ui/button";
 
@@ -40,6 +40,8 @@ class ErrorBoundaryBase extends Component<BoundaryProps, BoundaryState> {
  * and by AdminPage (materialize-time throws, which happen in AdminPage's own
  * render and so pass the boundary by). `page-content-error-boundary` is the
  * single testid for this screen regardless of which path produced it.
+ * Showing it reports the error (reportCaught), so a caught crash reaches an
+ * error tracker the host loads as an uncaught one would.
  */
 export function PageContentErrorPanel({
 	error,
@@ -48,6 +50,7 @@ export function PageContentErrorPanel({
 	error: Error;
 	t: (key: string, fallback?: string) => string;
 }) {
+	useEffect(() => reportCaught(error), [error]);
 	return (
 		<div
 			className="rounded-surface-lg border border-destructive/50 bg-destructive/5 p-6"
@@ -84,4 +87,16 @@ export function PageContentErrorBoundary({
 			{children}
 		</ErrorBoundaryBase>
 	);
+}
+
+/**
+ * Hands a crash the admin caught to the window's error handlers
+ * (`window.reportError`): an error tracker the host loads in a client plugin,
+ * such as Sentry's global handler, sees it as it sees an uncaught error.
+ * Without such a tracker the browser logs it to the console.
+ */
+export function reportCaught(error: Error): void {
+	if (typeof window !== "undefined" && typeof window.reportError === "function") {
+		window.reportError(error);
+	}
 }
