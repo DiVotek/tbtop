@@ -31,7 +31,7 @@ export function belowVisibleFrom(col: TableColumn, width: number | undefined): b
 	return width < rem * remPx();
 }
 
-/** The live content width of an element, measured before paint and on every resize. */
+/** The live layout width of an element, measured before paint and on every resize. */
 export function useElementWidth<T extends HTMLElement>(): [RefCallback<T>, number | undefined] {
 	const [node, setNode] = useState<T | null>(null);
 	const [width, setWidth] = useState<number | undefined>();
@@ -41,7 +41,9 @@ export function useElementWidth<T extends HTMLElement>(): [RefCallback<T>, numbe
 		if (!node) {
 			return;
 		}
-		const measure = () => setWidth(node.getBoundingClientRect().width);
+		// Layout width, not getBoundingClientRect: a dialog's zoom-in scales the
+		// box while it opens, and ResizeObserver never reports a transform.
+		const measure = () => setWidth(node.offsetWidth);
 		measure();
 		if (typeof ResizeObserver === "undefined") {
 			return;

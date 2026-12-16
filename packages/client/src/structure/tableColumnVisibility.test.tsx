@@ -141,21 +141,25 @@ describe("Table: column visibility", () => {
 	});
 
 	describe("visibleFrom", () => {
-		const realRect = HTMLElement.prototype.getBoundingClientRect;
+		const realWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
 		let gridWidth = 390;
 
 		beforeEach(() => {
 			// No layout in the test DOM: give the grid box a width, nothing else.
-			HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-				const rect = realRect.call(this);
-				return this.dataset.testid === "table-grid-box"
-					? ({ ...rect.toJSON(), width: gridWidth } as DOMRect)
-					: rect;
-			};
+			Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+				configurable: true,
+				get(this: HTMLElement) {
+					return this.dataset.testid === "table-grid-box"
+						? gridWidth
+						: (realWidth?.get?.call(this) ?? 0);
+				},
+			});
 		});
 
 		afterEach(() => {
-			HTMLElement.prototype.getBoundingClientRect = realRect;
+			if (realWidth) {
+				Object.defineProperty(HTMLElement.prototype, "offsetWidth", realWidth);
+			}
 		});
 
 		const node = () =>
