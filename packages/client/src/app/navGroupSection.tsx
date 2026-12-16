@@ -1,6 +1,13 @@
 import { Link } from "@inertiajs/react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { type ComponentPropsWithoutRef, Fragment, type Ref, useEffect, useState } from "react";
+import {
+	type ComponentPropsWithoutRef,
+	Fragment,
+	type Ref,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { cn } from "../lib/cn";
 import { isExternalUrl } from "../structure/actionBlock";
 import { resolveColorClasses } from "../structure/table/colorRegistry";
@@ -10,6 +17,7 @@ import type { ChromeData, NavGroup, NavItem } from "./chromeContext";
 import { useDensity } from "./densityContext";
 import { readGroupExpanded, writeGroupExpanded } from "./navGroupStorage";
 import { sectionRuns } from "./navSections";
+import { TruncationTooltip } from "./truncationTooltip";
 
 // New-gen shape: the sidebar tree maps onto upstream's shadcn sidebar parts,
 // with visuals from the `cn-sidebar-*` rules in `ui/presets/style-preset-*.css`:
@@ -215,6 +223,7 @@ export function NavItemLink({
 }: NavItemLinkProps) {
 	const active = isActiveUrl(item.href, currentUrl);
 	const density = useDensity();
+	const labelRef = useRef<HTMLSpanElement>(null);
 	const icon = item.icon ? <NodeIcon icon={item.icon} className="size-4 shrink-0" /> : null;
 	const { className: shapeClassName, ...shapeAttrs } = shapeProps(
 		shape,
@@ -225,14 +234,16 @@ export function NavItemLink({
 	const content = (
 		<>
 			{item.icon?.position !== "right" && icon}
-			<span className="flex-1 truncate">{item.label}</span>
+			<span ref={labelRef} className="flex-1 truncate">
+				{item.label}
+			</span>
 			{item.icon?.position === "right" && icon}
 			{item.badge !== undefined && <NavBadge badge={item.badge} color={item.badgeColor} />}
 		</>
 	);
 
-	if (item.newTab || isExternalUrl(item.href)) {
-		return (
+	const link =
+		item.newTab || isExternalUrl(item.href) ? (
 			<a
 				{...linkProps}
 				{...shapeAttrs}
@@ -244,12 +255,20 @@ export function NavItemLink({
 			>
 				{content}
 			</a>
+		) : (
+			<Link {...linkProps} {...shapeAttrs} ref={ref} href={item.href} className={className}>
+				{content}
+			</Link>
 		);
+	// Sidebar rows truncate a long label to one line; the tooltip gives it back.
+	// Dropdown rows (`menu`) are wide enough and sit inside a Radix menu already.
+	if (shape === "menu") {
+		return link;
 	}
 	return (
-		<Link {...linkProps} {...shapeAttrs} ref={ref} href={item.href} className={className}>
-			{content}
-		</Link>
+		<TruncationTooltip labelRef={labelRef} label={item.label}>
+			{link}
+		</TruncationTooltip>
 	);
 }
 
