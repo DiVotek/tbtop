@@ -149,8 +149,14 @@ function SummaryLabelLoader({ opts, groupsKey, onAsked, onLabels }: LoaderProps)
 			onAsked(group.values, true);
 			void fetchLabels(ctxRef.current, optsRef.current, group).then(
 				(labels) => {
-					if (mountedRef.current) {
-						onLabels(labels);
+					if (!mountedRef.current) {
+						return;
+					}
+					onLabels(labels);
+					// A relation looks values up one by one: one that failed is asked again.
+					const unlabelled = group.values.filter((v) => labels[v] === undefined);
+					if (unlabelled.length > 0) {
+						onAsked(unlabelled, false);
 					}
 				},
 				() => onAsked(group.values, false),

@@ -296,6 +296,38 @@ describe("collapsible repeater: async option labels", () => {
 		expect(onLoadMany).toHaveBeenCalledTimes(2);
 	});
 
+	test("a relation value whose lookup failed is asked again by itself", async () => {
+		let fail = true;
+		const onLoad = mock(async (_ctx: unknown, value: string) => {
+			if (fail) {
+				fail = false;
+				throw new Error("network");
+			}
+			return rows.find((r) => r.value === value);
+		});
+		const author: SubField = {
+			kind: "relation",
+			name: "author",
+			options: {
+				query: async () => rows,
+				onLoad,
+				optionValue: (row: unknown) => (row as { value: string }).value,
+				optionLabel: (row: unknown) => (row as { label: string }).label,
+			},
+			meta: {},
+		};
+		const { findByText } = render(
+			<Wrap>
+				<Harness
+					initial={[{ author: "c" }]}
+					options={{ fields: [author], collapsible: true, summary: "author" }}
+				/>
+			</Wrap>,
+		);
+		expect(await findByText("Gamma", undefined, { timeout: 2500 })).toBeTruthy();
+		expect(onLoad).toHaveBeenCalledTimes(2);
+	});
+
 	test("a new row takes the label of the option picked in it, with no lookup", async () => {
 		const user = userEvent.setup();
 		const onLoadMany = lookupMock();
