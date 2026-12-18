@@ -263,8 +263,6 @@ export const defaultMessages: Messages = {
 	"media.picker.add": "Add from library",
 	"media.picker.add_short": "Add",
 	"media.picker.count": "Files: {count}",
-	"media.picker.collapse": "Collapse list",
-	"media.picker.expand": "Expand list",
 	"media.preview.open": "Open",
 	"media.preview.download": "Download",
 	"media.preview.download_started": "Download started",

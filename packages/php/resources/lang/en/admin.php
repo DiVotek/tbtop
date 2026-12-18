@@ -355,8 +355,6 @@ return [
             'add' => 'Add from library',
             'add_short' => 'Add',
             'count' => 'Files: {count}',
-            'collapse' => 'Collapse list',
-            'expand' => 'Expand list',
         ],
         'preview' => [
             'open' => 'Open',

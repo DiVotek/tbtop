@@ -255,8 +255,6 @@
 	"media.picker.add": "Додати з медіатеки",
 	"media.picker.add_short": "Додати",
 	"media.picker.count": "Файлів: {count}",
-	"media.picker.collapse": "Згорнути список",
-	"media.picker.expand": "Розгорнути список",
 	"media.preview.open": "Відкрити",
 	"media.preview.download": "Завантажити",
 	"media.preview.download_started": "Завантаження розпочато",

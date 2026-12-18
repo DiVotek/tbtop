@@ -155,8 +155,8 @@ function CollapseHeader(
 				variant="ghost"
 				size="icon-sm"
 				onClick={props.onToggle}
-				aria-label={t(props.open ? "media.picker.collapse" : "media.picker.expand")}
-				aria-expanded={props.open}
+				tabIndex={-1}
+				aria-hidden
 			>
 				<ChevronDownIcon
 					className={cn("size-4 transition-transform", props.open && "rotate-180")}
