@@ -168,7 +168,11 @@ export function MediaPickerForm({
 	function handleReplaced(oldId: string, item: MediaItem) {
 		setReplaceId(null);
 		setPickerOpen(false);
+		if (item.id === oldId) {
+			return;
+		}
 		if (ids.includes(item.id)) {
+			handleRemove(oldId);
 			return;
 		}
 		const next = ids.map((i) => (i === oldId ? item.id : i));

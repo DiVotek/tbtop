@@ -767,6 +767,31 @@ describe("MediaPickerForm: multiple list", () => {
 		await waitFor(() => expect(changes).toEqual([["pdf1"]]));
 	});
 
+	test("replacing a row with a file already in the list drops that row", async () => {
+		const user = userEvent.setup({ delay: null });
+		const changes: Array<unknown> = [];
+		const Wrap = wrap(libraryHandler);
+		const { findByTestId } = render(
+			<Wrap>
+				<MediaPickerForm
+					name="gallery"
+					value={["img1", "pdf1"]}
+					onChange={(v) => changes.push(v)}
+					options={{ multiple: true }}
+				/>
+			</Wrap>,
+		);
+		const replace = await findByTestId("media-preview-replace-img1");
+		await act(async () => {
+			await user.click(replace);
+		});
+		const card = await findByTestId("media-card-pdf1");
+		await act(async () => {
+			await user.click(card);
+		});
+		await waitFor(() => expect(changes).toEqual([["pdf1"]]));
+	});
+
 	test("collapsed shows the count header and hides the rows until toggled", async () => {
 		const user = userEvent.setup({ delay: null });
 		const Wrap = wrap(libraryHandler);
