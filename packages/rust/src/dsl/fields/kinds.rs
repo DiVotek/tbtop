@@ -154,6 +154,16 @@ impl FieldBuilder<kind::Media> {
         let list: Vec<Value> = mimes.into_iter().map(|m| Value::String(m.into())).collect();
         self.put("accept", list)
     }
+
+    /// Multiple only: a header with the file count and first thumbnails folds the list.
+    pub fn collapsible(self) -> Self {
+        self.put("collapsible", true)
+    }
+
+    /// Multiple only: start with the list folded; implies `collapsible()`.
+    pub fn collapsed(self) -> Self {
+        self.put("collapsed", true)
+    }
 }
 
 impl FieldBuilder<kind::Relation> {

@@ -242,6 +242,10 @@ pub struct MediaOptions {
     pub reorderable: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accept: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collapsible: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collapsed: Option<bool>,
     /// The shared container options this kind does not refine.
     #[serde(flatten)]
     pub base: ContainerOptions,

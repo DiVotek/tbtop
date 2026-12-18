@@ -72,7 +72,10 @@ fn all_26_field_kinds_validate_against_structure_schema() {
             .disk("public")
             .directory("uploads")
             .accept("image/*,.pdf"),
-        s.media("f_media").accept(["image/*", "application/pdf"]),
+        s.media("f_media")
+            .accept(["image/*", "application/pdf"])
+            .collapsible()
+            .collapsed(),
         s.relation("f_relation").label_key("name"),
         s.repeater("f_repeater").fields([s.text("item").required()]),
         s.richtext("f_richtext"),

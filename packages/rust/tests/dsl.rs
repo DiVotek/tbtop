@@ -319,3 +319,13 @@ fn a_live_region_first_renders_from_the_seeded_record() {
     assert_eq!(region["initialDeps"], json!({ "title": "Hello" }));
     assert_eq!(region["initial"][0]["options"]["content"], json!("Hello"));
 }
+
+#[test]
+fn media_collapsible_and_collapsed_ship_as_options() {
+    let s = S::new();
+    let open = s.media("gallery").collapsible().into_node().to_value();
+    assert_eq!(open["options"]["collapsible"], json!(true));
+    assert!(open["options"].get("collapsed").is_none());
+    let folded = s.media("gallery").collapsed().into_node().to_value();
+    assert_eq!(folded["options"]["collapsed"], json!(true));
+}
