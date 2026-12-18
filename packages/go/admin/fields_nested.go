@@ -181,6 +181,12 @@ func (f *MediaField) Variant(variant string) *MediaField {
 	return f.Set("variant", oneOf(variant, []string{"inline", "preview"}, "media variant"))
 }
 
+// Collapsible puts the selected files under a header with their count that folds the list; multiple only.
+func (f *MediaField) Collapsible(state ...bool) *MediaField { return f.Set("collapsible", flag(state)) }
+
+// Collapsed starts the list folded and implies Collapsible; multiple only.
+func (f *MediaField) Collapsed(state ...bool) *MediaField { return f.Set("collapsed", flag(state)) }
+
 // RepeaterField is rows of sub-fields; it may nest another repeater.
 type RepeaterField struct {
 	FieldBase[*RepeaterField]

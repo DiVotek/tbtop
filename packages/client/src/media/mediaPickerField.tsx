@@ -2,32 +2,25 @@
  * MediaPickerField — form control + cell for kind=media.
  *
  * Form: opens a picker modal to select media items. Single-select rendering
- *       depends on options.variant — "inline" (default) is a Choose button
- *       next to a read-only filename display with a clear button; "preview"
- *       is a fully clickable preview block (dashed placeholder when empty,
- *       large image / typed file card when filled) with a corner clear
- *       button. Multiple mode always renders preview chips + Choose,
- *       regardless of variant.
+ *       depends on options.variant — "inline" (default) is one row with a
+ *       thumbnail, name, meta line, Replace and clear; "preview" is a fully
+ *       clickable preview block (dashed placeholder when empty, large image /
+ *       typed file card when filled) with a corner clear button. Multiple mode
+ *       always renders the same rows as a list plus a dashed Add row,
+ *       optionally under a collapsible header (options.collapsible/collapsed).
  * Cell: icon + id stub (cells don't fetch; demo can enrich via column mapping).
  *
  * accept filtering: applied client-side only — the server list endpoint has no
  * mime filter. Server-side filtering can be added later.
  */
 import {
-	closestCenter,
-	DndContext,
 	type DragEndEvent,
 	KeyboardSensor,
 	PointerSensor,
 	useSensor,
 	useSensors,
 } from "@dnd-kit/core";
-import { restrictToParentElement } from "@dnd-kit/modifiers";
-import {
-	rectSortingStrategy,
-	SortableContext,
-	sortableKeyboardCoordinates,
-} from "@dnd-kit/sortable";
+import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { FileIcon, ImageIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { groupLabelledBy } from "../fields/fieldChrome";
@@ -36,13 +29,13 @@ import { useTranslation } from "../i18n/i18n";
 import { cn } from "../lib/cn";
 import { useLatest } from "../lib/useLatest";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
 import { ModalShell } from "../ui/modal-shell";
 import { fileKindOf } from "./fileType";
 import { FolderTree } from "./folderTree";
 import { MediaGrid } from "./mediaGrid";
 import { orderMediaItems, reorderMediaIds } from "./mediaOrder";
-import { MediaPreviewChip, SortableMediaPreviewChip } from "./mediaPreviewChip";
+import { MediaPickerList } from "./mediaPickerList";
+import { MediaEmptyRow, MediaSingleRow } from "./mediaPickerRows";
 import type { MediaItem } from "./types";
 import type { MediaQueryParams } from "./useMediaApi";
 import {
@@ -67,6 +60,10 @@ interface MediaPickerOptions {
 	 * mode (chips always).
 	 */
 	variant?: "inline" | "preview";
+	/** Multiple only: a header with count and thumbnails folds the list. */
+	collapsible?: boolean;
+	/** Multiple only: start folded; implies collapsible. */
+	collapsed?: boolean;
 }
 
 // ─── Value types ──────────────────────────────────────────────────────────────
@@ -106,7 +103,6 @@ export function MediaPickerForm({
 	describedBy,
 	options,
 }: FieldFormProps<MediaPickerValue, MediaPickerOptions>): ReactNode {
-	const t = useTranslation();
 	const client = useMediaClient();
 	const multiple = options?.multiple ?? false;
 	const reorderable = multiple && options?.reorderable === true;
@@ -119,6 +115,8 @@ export function MediaPickerForm({
 
 	const [resolvedItems, setResolvedItems] = useState<MediaItem[]>([]);
 	const [pickerOpen, setPickerOpen] = useState(false);
+	// Multiple mode: the id a row's Replace swaps out; the picker then selects one.
+	const [replaceId, setReplaceId] = useState<string | null>(null);
 	const run = useLatest();
 
 	// Form values may arrive as JSON numbers (e.g. settings-backed forms);
@@ -167,8 +165,26 @@ export function MediaPickerForm({
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [ids.join(",")]);
 
+	function handleReplaced(oldId: string, item: MediaItem) {
+		setReplaceId(null);
+		setPickerOpen(false);
+		if (ids.includes(item.id)) {
+			return;
+		}
+		const next = ids.map((i) => (i === oldId ? item.id : i));
+		setResolvedItems((prev) => prev.map((i) => (i.id === oldId ? item : i)));
+		onChange(next);
+	}
+
+	function openPicker(forReplace: string | null) {
+		setReplaceId(forReplace);
+		setPickerOpen(true);
+	}
+
 	function handleSelected(item: MediaItem) {
-		if (multiple) {
+		if (replaceId !== null) {
+			handleReplaced(replaceId, item);
+		} else if (multiple) {
 			const current = Array.isArray(value) ? (value as string[]) : [];
 			if (!current.includes(item.id)) {
 				setResolvedItems((prev) => [...prev, item]);
@@ -219,48 +235,33 @@ export function MediaPickerForm({
 		onChange(null);
 	}
 
-	const singleControl =
-		variant === "preview" ? (
-			<MediaPreviewBlock
+	const singleControl = (() => {
+		if (variant === "preview") {
+			return (
+				<MediaPreviewBlock
+					name={name}
+					item={resolvedItems[0]}
+					onOpen={() => openPicker(null)}
+					onClear={handleClear}
+					disabled={disabled}
+				/>
+			);
+		}
+		if (!hasValue && resolvedItems.length === 0) {
+			return (
+				<MediaEmptyRow name={name} onOpen={() => openPicker(null)} disabled={disabled} />
+			);
+		}
+		return (
+			<MediaSingleRow
 				name={name}
 				item={resolvedItems[0]}
-				onOpen={() => setPickerOpen(true)}
+				onOpen={() => openPicker(null)}
 				onClear={handleClear}
 				disabled={disabled}
 			/>
-		) : (
-			<div className="flex items-center gap-2">
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					disabled={disabled}
-					onClick={() => setPickerOpen(true)}
-					data-testid={`media-picker-choose-${name}`}
-				>
-					{t("media.picker.choose")}
-				</Button>
-				<Input
-					readOnly
-					value={resolvedItems[0]?.name ?? ""}
-					placeholder={t("media.picker.no_selection")}
-					data-testid={`media-picker-name-${name}`}
-				/>
-				{hasValue && (
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						disabled={disabled}
-						onClick={handleClear}
-						aria-label={t("media.picker.clear")}
-						data-testid={`media-picker-clear-${name}`}
-					>
-						<XIcon className="h-4 w-4" />
-					</Button>
-				)}
-			</div>
 		);
+	})();
 
 	return (
 		<div
@@ -271,30 +272,19 @@ export function MediaPickerForm({
 			data-testid={`media-picker-${name}`}
 		>
 			{multiple ? (
-				<>
-					{resolvedItems.length > 0 && (
-						<MediaPreviewChips
-							items={resolvedItems}
-							reorderable={reorderable}
-							disabled={disabled}
-							sensors={sensors}
-							onDragEnd={handleDragEnd}
-							onRemove={handleRemove}
-						/>
-					)}
-					<div className="flex gap-2">
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							disabled={disabled}
-							onClick={() => setPickerOpen(true)}
-							data-testid={`media-picker-choose-${name}`}
-						>
-							{t("media.picker.choose")}
-						</Button>
-					</div>
-				</>
+				<MediaPickerList
+					name={name}
+					items={resolvedItems}
+					reorderable={reorderable}
+					collapsible={options?.collapsible === true || options?.collapsed === true}
+					collapsed={options?.collapsed === true}
+					disabled={disabled}
+					sensors={sensors}
+					onDragEnd={handleDragEnd}
+					onAdd={() => openPicker(null)}
+					onReplace={(itemId) => openPicker(itemId)}
+					onRemove={handleRemove}
+				/>
 			) : (
 				singleControl
 			)}
@@ -302,55 +292,17 @@ export function MediaPickerForm({
 			{/* Picker modal */}
 			<MediaPickerModal
 				open={pickerOpen}
-				multiple={multiple}
+				multiple={multiple && replaceId === null}
 				accept={accept}
-				initialItems={resolvedItems}
-				onClose={() => setPickerOpen(false)}
+				initialItems={replaceId === null ? resolvedItems : []}
+				onClose={() => {
+					setPickerOpen(false);
+					setReplaceId(null);
+				}}
 				onSelect={handleSelected}
 				onConfirm={handleConfirm}
 			/>
 		</div>
-	);
-}
-
-interface MediaPreviewChipsProps {
-	items: MediaItem[];
-	reorderable: boolean;
-	disabled?: boolean;
-	sensors: ReturnType<typeof useSensors>;
-	onDragEnd: (event: DragEndEvent) => void;
-	onRemove: (id: string) => void;
-}
-
-function MediaPreviewChips(props: MediaPreviewChipsProps): ReactNode {
-	const chips = props.items.map((item) => {
-		const Chip = props.reorderable ? SortableMediaPreviewChip : MediaPreviewChip;
-		return (
-			<Chip
-				key={item.id}
-				item={item}
-				onRemove={() => props.onRemove(item.id)}
-				disabled={props.disabled}
-			/>
-		);
-	});
-	if (!props.reorderable) {
-		return <div className="flex flex-wrap gap-2">{chips}</div>;
-	}
-	return (
-		<DndContext
-			sensors={props.sensors}
-			collisionDetection={closestCenter}
-			onDragEnd={props.onDragEnd}
-			modifiers={[restrictToParentElement]}
-		>
-			<SortableContext
-				items={props.items.map((item) => item.id)}
-				strategy={rectSortingStrategy}
-			>
-				<div className="flex flex-wrap gap-2">{chips}</div>
-			</SortableContext>
-		</DndContext>
 	);
 }
 

@@ -132,8 +132,9 @@ describe("MediaPickerForm: inline filename display", () => {
 				/>
 			</Wrap>,
 		);
-		const input = getByTestId("media-picker-name-cover") as HTMLInputElement;
-		await waitFor(() => expect(input.value).toBe(ITEM_IMG.name));
+		await waitFor(() =>
+			expect(getByTestId("media-picker-name-cover").textContent).toBe(ITEM_IMG.name),
+		);
 		// Inline is the default: no clickable preview block.
 		expect(queryByTestId("media-picker-preview-cover")).toBeNull();
 	});
@@ -150,8 +151,7 @@ describe("MediaPickerForm: inline filename display", () => {
 				/>
 			</Wrap>,
 		);
-		const input = getByTestId("media-picker-name-cover") as HTMLInputElement;
-		expect(input.value).toBe("");
+		getByTestId("media-picker-empty-cover");
 	});
 });
 
@@ -470,8 +470,7 @@ describe("MediaPickerForm: single select", () => {
 		await waitFor(() => expect(queryByTestId("media-picker-modal")).toBeNull());
 
 		// The inline display field shows the selected file name
-		const input = getByTestId("media-picker-name-cover") as HTMLInputElement;
-		expect(input.value).toBe(ITEM_IMG.name);
+		expect(getByTestId("media-picker-name-cover").textContent).toBe(ITEM_IMG.name);
 	});
 });
 
@@ -652,8 +651,9 @@ describe("MediaPickerForm: clear single value", () => {
 			</Wrap>,
 		);
 		// Wait for the display field to resolve the file name
-		const input = getByTestId("media-picker-name-cover") as HTMLInputElement;
-		await waitFor(() => expect(input.value).toBe(ITEM_IMG.name));
+		await waitFor(() =>
+			expect(getByTestId("media-picker-name-cover").textContent).toBe(ITEM_IMG.name),
+		);
 		const clearBtn = await findByTestId("media-picker-clear-cover");
 		await act(async () => {
 			await user.click(clearBtn);
@@ -694,8 +694,7 @@ describe("MediaPickerForm: stale id resolution", () => {
 		media.respond();
 		await flushResponses();
 
-		const input = getByTestId("media-picker-name-cover") as HTMLInputElement;
-		expect(input.value).toBe("");
+		getByTestId("media-picker-empty-cover");
 		expect(queryByTestId("media-picker-clear-cover")).toBeNull();
 	});
 
@@ -724,5 +723,88 @@ describe("MediaPickerForm: stale id resolution", () => {
 
 		expect(queryByTestId("media-preview-pdf1")).toBeNull();
 		expect(queryByTestId("media-preview-img1")).not.toBeNull();
+	});
+});
+
+// ─── Form: multiple list — replace a row, collapse ────────────────────────────
+
+describe("MediaPickerForm: multiple list", () => {
+	const libraryHandler: FetchHandler = (req) => {
+		if (req.url.includes("/media/folders")) {
+			return new Response("[]");
+		}
+		if (req.url.includes("/media/img1")) {
+			return new Response(JSON.stringify(ITEM_IMG), { status: 200 });
+		}
+		if (req.url.includes("/media/pdf1")) {
+			return new Response(JSON.stringify(ITEM_PDF), { status: 200 });
+		}
+		return mediaListResponse([ITEM_PDF]);
+	};
+
+	test("a row's Replace swaps that id in place", async () => {
+		const user = userEvent.setup({ delay: null });
+		const changes: Array<unknown> = [];
+		const Wrap = wrap(libraryHandler);
+		const { findByTestId } = render(
+			<Wrap>
+				<MediaPickerForm
+					name="gallery"
+					value={["img1"]}
+					onChange={(v) => changes.push(v)}
+					options={{ multiple: true }}
+				/>
+			</Wrap>,
+		);
+		const replace = await findByTestId("media-preview-replace-img1");
+		await act(async () => {
+			await user.click(replace);
+		});
+		const card = await findByTestId("media-card-pdf1");
+		await act(async () => {
+			await user.click(card);
+		});
+		await waitFor(() => expect(changes).toEqual([["pdf1"]]));
+	});
+
+	test("collapsed shows the count header and hides the rows until toggled", async () => {
+		const user = userEvent.setup({ delay: null });
+		const Wrap = wrap(libraryHandler);
+		const { findByTestId, getByTestId, queryByTestId } = render(
+			<Wrap>
+				<MediaPickerForm
+					name="gallery"
+					value={["img1", "pdf1"]}
+					onChange={() => {}}
+					options={{ multiple: true, collapsed: true }}
+				/>
+			</Wrap>,
+		);
+		const toggle = await findByTestId("media-picker-toggle-gallery");
+		await waitFor(() => expect(toggle.textContent).toContain("Files: 2"));
+		expect(queryByTestId("media-preview-img1")).toBeNull();
+		getByTestId("media-picker-choose-gallery");
+		await act(async () => {
+			await user.click(toggle);
+		});
+		getByTestId("media-preview-img1");
+		getByTestId("media-preview-pdf1");
+		expect(toggle.getAttribute("aria-expanded")).toBe("true");
+	});
+
+	test("without collapsible there is no header", async () => {
+		const Wrap = wrap(libraryHandler);
+		const { findByTestId, queryByTestId } = render(
+			<Wrap>
+				<MediaPickerForm
+					name="gallery"
+					value={["img1"]}
+					onChange={() => {}}
+					options={{ multiple: true }}
+				/>
+			</Wrap>,
+		);
+		await findByTestId("media-preview-img1");
+		expect(queryByTestId("media-picker-toggle-gallery")).toBeNull();
 	});
 });
