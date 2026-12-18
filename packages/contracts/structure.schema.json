@@ -164,7 +164,9 @@
 								"properties": {
 									"multiple": { "type": "boolean" },
 									"reorderable": { "type": "boolean" },
-									"accept": { "type": "array", "items": { "type": "string" } }
+									"accept": { "type": "array", "items": { "type": "string" } },
+									"collapsible": { "type": "boolean" },
+									"collapsed": { "type": "boolean" }
 								}
 							}
 						}

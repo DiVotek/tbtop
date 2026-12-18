@@ -4,6 +4,23 @@ Every release of `tbtop/admin` (Packagist), `@tbtop/inertia-admin` (npm) and
 `@tbtop/admin` (npm, Node) — all three ship in lockstep from one tag. Versioning rules: [VERSIONING.md](VERSIONING.md).
 Upgrade steps for breaking releases: [UPGRADE.md](UPGRADE.md).
 
+## [0.9.3](https://github.com/DiVotek/tbtop/releases/tag/v0.9.3) — 2026-12-17
+
+### Features
+
+- **go:** a media profile can crop to its box (Fit: FitCover) ([#544](https://github.com/DiVotek/tbtop/pull/544))
+- **go:** LinkMedia adds a file stored elsewhere to the media library without copying it ([#547](https://github.com/DiVotek/tbtop/pull/547))
+- LinkMedia updates the item under its Key, and PHP reads linked media ([#548](https://github.com/DiVotek/tbtop/pull/548))
+- cover media profiles in PHP, EXIF orientation in PHP, Go and Node ([#546](https://github.com/DiVotek/tbtop/pull/546))
+- **richtext:** tables, dividers and text alignment ([#551](https://github.com/DiVotek/tbtop/pull/551))
+- **client:** tooltip with the full label of a truncated sidebar nav item ([#552](https://github.com/DiVotek/tbtop/pull/552))
+- Column visibleFrom hides a column by default on a narrow table ([#553](https://github.com/DiVotek/tbtop/pull/553))
+- **client:** option labels in collapsed repeater rows and embed card summaries ([#554](https://github.com/DiVotek/tbtop/pull/554))
+
+### Fixes
+
+- **php:** the media API shows a linked item's URL only when it is http(s) ([#549](https://github.com/DiVotek/tbtop/pull/549))
+
 ## [0.9.2](https://github.com/DiVotek/tbtop/releases/tag/v0.9.2) — 2026-12-10
 
 ### Features

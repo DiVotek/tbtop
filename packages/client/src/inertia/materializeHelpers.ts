@@ -89,7 +89,8 @@ function asyncOptionsBag(endpoint: string): Bag {
 /**
  * A multiple() select resolves every stored value in one request: onLoad takes
  * the whole id list and gets a list back, which is why the endpoint reads
- * `values` rather than overloading `value` with an array.
+ * `values` rather than overloading `value` with an array. Every select also
+ * gets it as onLoadMany, which labels a repeater's collapsed rows in one call.
  */
 function asyncMultiOptionsBag(endpoint: string): Bag {
 	return {
@@ -138,7 +139,7 @@ export function selectOptionsEndpoint(
 		? `${scope.basePath}/tables/${scope.tableName}/filters/${fieldName}/options`
 		: `${scope.basePath}/select-options/${fieldName}`;
 	const bag = opts.multiple === true ? asyncMultiOptionsBag(endpoint) : asyncOptionsBag(endpoint);
-	return { ...opts, ...bag };
+	return { ...opts, ...bag, onLoadMany: asyncMultiOptionsBag(endpoint).onLoad };
 }
 
 // ---------------------------------------------------------------------------

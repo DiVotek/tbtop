@@ -13,6 +13,7 @@ import {
 	type DependencyState,
 	useFieldDependencies,
 } from "./fieldDependencies";
+import { useReportOptionLabels } from "./summaryLabels";
 
 export interface RemoteOptionsArgs<TBag extends AsyncSingleOptionsBag & DependencyConfig> {
 	name: string;
@@ -48,6 +49,7 @@ export function useRemoteOptions<TBag extends AsyncSingleOptionsBag & Dependency
 	opts,
 }: RemoteOptionsArgs<TBag>): RemoteOptionsState<TBag> {
 	const ctx = useClientActionContext();
+	const reportLabels = useReportOptionLabels();
 	const dep = useFieldDependencies({ config: opts });
 	const isGated = dep.hasDeps && !dep.ready;
 	const bound = dep.hasDeps ? bindDeps(opts, dep.deps) : opts;
@@ -77,6 +79,7 @@ export function useRemoteOptions<TBag extends AsyncSingleOptionsBag & Dependency
 	const lastReady = useRef<ReadyLabels>(EMPTY_LABELS);
 	if (resolved.kind === "ready") {
 		lastReady.current = resolved;
+		reportLabels(name, resolved.labels);
 	}
 
 	return {
@@ -89,6 +92,7 @@ export function useRemoteOptions<TBag extends AsyncSingleOptionsBag & Dependency
 			for (const [rowValue, option] of Object.entries(rows)) {
 				seenRef.current[rowValue] = { option, depsKey: dep.depsKey };
 			}
+			reportLabels(name, rows);
 		},
 	};
 }

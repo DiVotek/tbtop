@@ -1,9 +1,11 @@
 package models
 
 import (
+	"context"
 	"time"
 
 	"go.laravel.com/db"
+	"go.laravel.com/model"
 )
 
 type Theme struct {
@@ -21,4 +23,16 @@ type Setting struct {
 	Theme           db.JSON[Theme] `json:"theme" db:",default"`
 	CreatedAt       time.Time      `json:"created_at"`
 	UpdatedAt       time.Time      `json:"updated_at"`
+}
+
+// CurrentSetting returns the single settings row, creating it with the column
+// defaults on first use. model.FirstOrCreate needs a lookup attribute since
+// go.laravel.com v0.4.0, and this table has none: it holds one row.
+func CurrentSetting(ctx context.Context) (Setting, error) {
+	setting, err := model.Query[Setting]().OrderBy("id").First(ctx)
+	if !db.IsNotFound(err) {
+		return setting, err
+	}
+	setting = Setting{}
+	return setting, model.Create(ctx, &setting)
 }

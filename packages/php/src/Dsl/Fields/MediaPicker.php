@@ -43,14 +43,31 @@ final class MediaPicker extends Field
 
     /**
      * Visual variant of the picker. Applies to single-select only —
-     * ->multiple() always renders preview chips regardless of variant.
+     * ->multiple() always renders a list of file rows regardless of variant.
      *
-     * @param  'inline'|'preview'|(Closure(): ('inline'|'preview'))  $variant  'inline' (default) — Choose button plus a
-     *                                                                         read-only filename display; 'preview' — a
+     * @param  'inline'|'preview'|(Closure(): ('inline'|'preview'))  $variant  'inline' (default) — a file row with
+     *                                                                         thumbnail, name and Replace; 'preview' — a
      *                                                                         clickable large-preview block.
      */
     public function variant(string|Closure $variant): static
     {
         return $this->set('variant', self::typedDeferral($variant, 'string', 'MediaPicker::variant'));
+    }
+
+    /**
+     * Multiple only: put the selected files under a header showing their
+     * count, first thumbnails and total size; the header folds the list.
+     */
+    public function collapsible(bool $value = true): static
+    {
+        return $this->set('collapsible', $value);
+    }
+
+    /**
+     * Multiple only: start with the list folded. Implies ->collapsible().
+     */
+    public function collapsed(bool $value = true): static
+    {
+        return $this->set('collapsed', $value);
     }
 }

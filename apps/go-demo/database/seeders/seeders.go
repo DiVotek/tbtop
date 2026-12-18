@@ -50,7 +50,7 @@ func database(ctx context.Context) error {
 		return err
 	}
 
-	if _, _, err = model.FirstOrCreate[models.Setting](ctx, db.Values{}, db.Values{}); err != nil {
+	if _, err = models.CurrentSetting(ctx); err != nil {
 		return err
 	}
 

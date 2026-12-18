@@ -15,6 +15,7 @@ import type {
 	SelectValueType,
 	StaticOption,
 } from "./selectShared";
+import { useReportOptionLabels } from "./summaryLabels";
 
 export function SelectMultiForm(props: FieldFormProps<SelectValueType, SelectOptionsBag>) {
 	const opts = props.options ?? {};
@@ -68,6 +69,7 @@ function StaticMultiCombobox(props: FieldFormProps<SelectValueType, SelectOption
 function AsyncMultiCombobox(props: FieldFormProps<SelectValueType, SelectOptionsBag>) {
 	const opts = (props.options ?? {}) as SelectMultiOptionsBag;
 	const ctx = useClientActionContext();
+	const reportLabels = useReportOptionLabels();
 	const current = Array.isArray(props.value) ? props.value : [];
 	const resolved = useMultiResolvedLabels({ ctx, fieldName: props.name, value: current, opts });
 	const [query, setQuery] = useState("");
@@ -116,6 +118,7 @@ function AsyncMultiCombobox(props: FieldFormProps<SelectValueType, SelectOptions
 		...seenRows.current,
 		...(resolved.kind === "ready" ? resolved.labels : {}),
 	};
+	reportLabels(props.name, resolvedLabels);
 
 	// A value with no label from either source stays hidden:
 	// a chip showing a raw id is worse than no chip.

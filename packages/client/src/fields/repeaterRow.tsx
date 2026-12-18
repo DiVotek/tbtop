@@ -9,9 +9,11 @@ import { type RevalidateScope, useRevalidatePath } from "../structure/revalidate
 import type { StructureNode } from "../structure/structure";
 import type { ConditionContext } from "../structure/types";
 import { Button } from "../ui/button";
+import type { OptionMap } from "./asyncOptions";
 import { chromeLayoutFor, describedBy, FieldChrome } from "./fieldChrome";
 import { FieldDependencyProvider } from "./fieldDependencies";
 import { RepeaterSummaryRow } from "./repeaterSummaryRow";
+import { summaryLabel } from "./summaryLabel";
 import { renderTranslatableField } from "./translatableField";
 
 type Item = Record<string, unknown>;
@@ -29,6 +31,10 @@ interface RepeaterRowProps {
 	disabled?: boolean;
 	collapsible?: boolean;
 	summaryField?: string;
+	/** The summary field's node, so an option value titles the row with its label. */
+	summaryNode?: StructureNode;
+	/** Labels resolved for an async summary field, keyed by option value. */
+	summaryLabels?: OptionMap;
 	onSubFieldChange: (subName: string, next: unknown) => void;
 	onRemove: () => void;
 	onMoveUp: () => void;
@@ -84,7 +90,12 @@ export function RepeaterRow(props: RepeaterRowProps) {
 				itemCount={props.itemCount}
 				minItems={props.minItems}
 				disabled={disabled}
-				title={summaryTitle(item, props.summaryField, { activeLocale, defaultLocale })}
+				title={summaryLabel({
+					node: props.summaryNode,
+					value: props.summaryField ? item[props.summaryField] : undefined,
+					locales: { activeLocale, defaultLocale },
+					resolved: props.summaryLabels,
+				})}
 				editor={editor}
 				onRemove={props.onRemove}
 				onMoveUp={props.onMoveUp}
@@ -148,55 +159,6 @@ function ExpandedRow({
 			{children}
 		</div>
 	);
-}
-
-/**
- * Resolves the collapsed row's title from the summary field's value. A
- * translatable subfield stores a locale map ({en, uk, ...}) rather than a
- * plain string — prefer the active content locale, fall back to the
- * default locale, then the first non-empty locale, so the row never shows
- * a blank title (or "[object Object]") just because the active tab has no
- * translation yet.
- */
-function summaryTitle(
-	item: Item,
-	summaryField: string | undefined,
-	locales: { activeLocale: string; defaultLocale: string },
-): string {
-	if (!summaryField) {
-		return "";
-	}
-	const value = item[summaryField];
-	if (typeof value === "string") {
-		return value;
-	}
-	if (isLocaleMap(value)) {
-		return (
-			firstNonEmpty(value[locales.activeLocale]) ??
-			firstNonEmpty(value[locales.defaultLocale]) ??
-			firstNonEmptyValue(value) ??
-			""
-		);
-	}
-	return "";
-}
-
-function isLocaleMap(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function firstNonEmpty(value: unknown): string | undefined {
-	return typeof value === "string" && value !== "" ? value : undefined;
-}
-
-function firstNonEmptyValue(map: Record<string, unknown>): string | undefined {
-	for (const v of Object.values(map)) {
-		const s = firstNonEmpty(v);
-		if (s !== undefined) {
-			return s;
-		}
-	}
-	return undefined;
 }
 
 function rowInitial(formInitial: Item | undefined, itemPath: string | undefined): Item {
