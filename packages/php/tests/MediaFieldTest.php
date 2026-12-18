@@ -68,3 +68,12 @@ it('MediaField: variant is absent by default (inline)', function () {
 
     expect($json['options'])->not->toHaveKey('variant');
 });
+
+it('MediaField: ->collapsible() and ->collapsed() reach the wire options', function () {
+    $json = encodeMediaField(MediaPicker::make('gallery')->multiple()->collapsible());
+    expect($json['options']['collapsible'])->toBeTrue()
+        ->and($json['options'])->not->toHaveKey('collapsed');
+
+    $json = encodeMediaField(MediaPicker::make('gallery')->multiple()->collapsed());
+    expect($json['options']['collapsed'])->toBeTrue();
+});

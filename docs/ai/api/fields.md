@@ -119,9 +119,11 @@ No methods beyond the shared base — see [Every field](#every-field).
 | Method | What it does |
 |---|---|
 | `accept(array $mimes): static` | Filter which MIME types are visible/uploadable in the picker. |
+| `collapsed(bool $value = true): static` | Multiple only: start with the list folded. Implies ->collapsible(). |
+| `collapsible(bool $value = true): static` | Multiple only: put the selected files under a header showing their count, first thumbnails and total size; the header folds the list. |
 | `multiple(bool $value = true): static` | Allow selecting more than one item. |
 | `reorderable(bool $value = true): static` | Allow drag-to-reorder when multiple is enabled. |
-| `variant(Closure\|string $variant): static` | Visual variant of the picker. Applies to single-select only — ->multiple() always renders preview chips regardless of variant. |
+| `variant(Closure\|string $variant): static` | Visual variant of the picker. Applies to single-select only — ->multiple() always renders a list of file rows regardless of variant. |
 
 ## Number (number)
 

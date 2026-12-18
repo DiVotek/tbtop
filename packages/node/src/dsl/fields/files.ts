@@ -129,4 +129,14 @@ export class MediaPicker<N extends string = string> extends Field<N, string | nu
 	variant(variant: "inline" | "preview"): this {
 		return this.set("variant", variant);
 	}
+
+	/** Multiple only: a header with count and thumbnails folds the list. */
+	collapsible(value = true): this {
+		return this.set("collapsible", value);
+	}
+
+	/** Multiple only: start with the list folded; implies collapsible. */
+	collapsed(value = true): this {
+		return this.set("collapsed", value);
+	}
 }

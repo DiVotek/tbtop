@@ -350,6 +350,11 @@ return [
             'confirm' => 'Confirm selection',
             'no_selection' => 'No file selected',
             'clear' => 'Clear selection',
+            'replace' => 'Replace',
+            'replace_item' => 'Replace {label}',
+            'add' => 'Add from library',
+            'add_short' => 'Add',
+            'count' => 'Files: {count}',
         ],
         'preview' => [
             'open' => 'Open',
