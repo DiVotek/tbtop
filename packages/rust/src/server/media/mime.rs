@@ -291,6 +291,8 @@ mod tests {
 
         let broken = accepted(None, "a.svg", b"<svg><g></svg>".to_vec(), &accept, &svg);
         assert_eq!(broken, Err(Refused::InvalidSvg));
+        let renamed_png = accepted(None, "a.svg", b"\x89PNG\r\n\x1a\n".to_vec(), &accept, &svg);
+        assert_eq!(renamed_png, Err(Refused::InvalidSvg));
         let pdf_only = ["application/pdf".to_string()];
         let refused = accepted(None, "a.svg", b"<svg/>".to_vec(), &pdf_only, &svg);
         assert_eq!(refused, Err(Refused::NotAllowed));
