@@ -34,13 +34,19 @@ async function tokenMatches(auth: AuthRuntime, row: AuthUserRow, token: string):
 	return safeEqual(token, await tokenFor(auth, row, expires));
 }
 
+/** Per IP; without `clientIp`, per email, so no one bucket blocks resets for everyone. */
+function throttleScope(auth: AuthRuntime, request: Request, email: unknown): string {
+	const ip = clientIp(auth, request);
+	return ip === "" ? `email:${String(email).toLowerCase()}` : ip;
+}
+
 /**
  * Every outcome but the per-IP throttle answers the same, or the form would
  * tell which accounts exist. A user gets at most one mail a minute.
  */
 async function sendLink(auth: AuthRuntime, reset: Reset, ctx: ActionCtx): Promise<Effects> {
 	const form = await check(ctx.form, { email: ["required", "string"] });
-	const key = `tbtop-forgot|${clientIp(auth, ctx.request)}`;
+	const key = `tbtop-forgot|${throttleScope(auth, ctx.request, form.email)}`;
 	await throttle(auth, { key, max: 5, field: "email" }, t("auth.forgot.throttle"));
 	await auth.limiter.hit(key, 60);
 	const row = await auth.users.findByEmail(String(form.email));
@@ -58,7 +64,7 @@ async function sendLink(auth: AuthRuntime, reset: Reset, ctx: ActionCtx): Promis
 async function resetPassword(auth: AuthRuntime, ctx: ActionCtx): Promise<Effects> {
 	const rules = ["required", "string", "confirmed", ...auth.settings.passwordRules];
 	const form = await check(ctx.form, { email: ["required", "string"], password: rules });
-	const key = `tbtop-reset|${clientIp(auth, ctx.request)}`;
+	const key = `tbtop-reset|${throttleScope(auth, ctx.request, form.email)}`;
 	await throttle(auth, { key, max: 5, field: "email" }, t("auth.reset.throttle"));
 	const row = await auth.users.findByEmail(String(form.email));
 	if (row === null || !(await tokenMatches(auth, row, ctx.params.token ?? ""))) {

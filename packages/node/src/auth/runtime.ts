@@ -45,6 +45,7 @@ export class AuthRuntime<U extends AuthUserRow = AuthUserRow> {
 	) {
 		this.remember = {
 			name: `remember_${panel.id}`,
+			origin: settings.config.appUrl,
 			path: panel.prefix || "/",
 			secret: settings.config.secret,
 			seconds: settings.rememberSeconds,

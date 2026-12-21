@@ -4,13 +4,13 @@ import type { AuthUserRow, AuthUserStore, UpdateGuard } from "../auth/config";
 export interface KyselyUsersOptions {
 	/** Default `users`, Laravel's table with Fortify's two-factor columns. */
 	table?: string;
-	/** Touch `updated_at` on every write (default true, as Eloquent does). */
+	/** Touch `updated_at` on every write (default true, as Eloquent does): the column must exist. */
 	timestamps?: boolean;
 }
 
 type Db = Kysely<Record<string, AuthUserRow>>;
 
-/** `updated_at` as Laravel writes it, while the table has one. */
+/** `updated_at` as Laravel writes it; a table without the column sets `timestamps: false`. */
 const stamp = () => new Date().toISOString().slice(0, 19).replace("T", " ");
 
 /**

@@ -29,9 +29,12 @@ async function assets(): Promise<string> {
 }
 
 /**
- * DEMO ONLY: one in-memory user, admin@admin.com / password, and mails printed to the
- * console. A real app passes kyselyUsers(db) and its mailer.
+ * DEMO ONLY, never deploy: admin@admin.com / password is a public login, which is why
+ * server.ts binds to loopback. A real app passes kyselyUsers(db), its mailer and APP_KEY.
  */
+if (production && process.env.APP_KEY === undefined) {
+	throw new Error("Set APP_KEY (32+ characters) to run the demo in production mode.");
+}
 const users = memoryUsers([
 	{
 		id: 1,

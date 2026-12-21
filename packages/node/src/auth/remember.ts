@@ -8,6 +8,8 @@ import { fromBase64url, hmac, randomString, safeEqual, toBase64url } from "./cry
  */
 export interface RememberCookie {
 	name: string;
+	/** `appUrl`: behind a TLS proxy the request itself says http. */
+	origin?: string;
 	path: string;
 	secret: string;
 	seconds: number;
@@ -31,7 +33,7 @@ export function forgetLine(cookie: RememberCookie, request: Request): string {
 }
 
 function attributes(cookie: RememberCookie, request: Request): string {
-	const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+	const secure = new URL(cookie.origin ?? request.url).protocol === "https:" ? "; Secure" : "";
 	return `Path=${cookie.path}; HttpOnly; SameSite=Lax${secure}`;
 }
 

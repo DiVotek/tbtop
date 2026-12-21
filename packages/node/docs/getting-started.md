@@ -141,7 +141,7 @@ from `users` on each request, and the client sees it without `password`,
 - **Throttles** match PHP: five sign-ins a minute per email and IP, five
   reset requests and failed resets per IP, five codes per user. The default
   `memoryRateLimiter()` is one process; several servers pass a shared `limiter`.
-  Without `clientIp` the IP part is empty, so sign-ins are throttled per email only.
+  Without `clientIp` sign-ins and resets are throttled per email only.
 - **Sessions**: a password change from the profile or a reset signs every other
   session and remember cookie out (Laravel's AuthenticateSession).
 - **Links**: a reset token is signed, not stored (`expires.hmac(user, password hash)`),
