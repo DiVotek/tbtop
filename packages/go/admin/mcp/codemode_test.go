@@ -296,6 +296,26 @@ func TestToolNamesThatCamelCaseAlikeClashWithCodemode(t *testing.T) {
 }
 
 // A host tool that never answers stops the script at the deadline instead of holding the request.
+// A host tool that panics fails the request, as a panic in a direct call does, and leaves the process up.
+func TestAToolThatPanicsFailsTheRequestNotTheProcess(t *testing.T) {
+	p := panel("posts")
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
+		admin.New(p),
+		mcp.New(p, mcp.Config{
+			Authenticate: func(*web.Request) any { return "ada" },
+			Tools: []mcp.Tool{{Name: "boom", Description: "Panics.", Call: func(*web.Request, map[string]any) (any, error) {
+				panic("boom")
+			}}},
+			Codemode: &mcp.Codemode{},
+		}),
+	}})
+	res := client.PostJSON("/api/admin/mcp",
+		rpc("tools/call", map[string]any{"name": "run", "arguments": map[string]any{"code": "admin.boom({});"}}))
+	if res.Status < 500 {
+		t.Fatalf("got %d %s", res.Status, res.Body)
+	}
+}
+
 func TestAToolCallThatNeverAnswersStopsAtTheDeadline(t *testing.T) {
 	cancelled := make(chan error, 1)
 	p := panel("posts")

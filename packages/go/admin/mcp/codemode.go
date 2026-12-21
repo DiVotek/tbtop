@@ -347,13 +347,29 @@ func (b *budget) spend() {
 // that never answers must not hold the request past the deadline (the call itself
 // runs on, unseen).
 func (b *budget) wait(call func() map[string]any) map[string]any {
-	answered := make(chan map[string]any, 1)
-	go func() { answered <- call() }()
+	type outcome struct {
+		answer   map[string]any
+		panicked any
+	}
+	answered := make(chan outcome, 1)
+	go func() {
+		// A panic goes back to the request goroutine, where it would have been raised anyway.
+		defer func() {
+			if p := recover(); p != nil {
+				answered <- outcome{panicked: p}
+			}
+		}()
+		answered <- outcome{answer: call()}
+	}()
 	late := time.NewTimer(time.Until(b.deadline))
 	defer late.Stop()
 	select {
-	case answer := <-answered:
-		return answer
+	case got := <-answered:
+		if got.panicked != nil {
+			panic(got.panicked)
+		}
+
+		return got.answer
 	case <-late.C:
 		b.stop(fmt.Sprintf("The script ran past %gs while its last call was still running; that call may still complete.", b.timeout.Seconds()))
 		panic(b.vm.ToValue(b.stopped))
