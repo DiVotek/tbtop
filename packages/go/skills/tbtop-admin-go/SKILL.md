@@ -32,7 +32,7 @@ Done when the API you are about to call is in `go doc` output for the installed 
 
 ## 2. Concepts
 
-- **Panel** — one admin area under a prefix. The host owns auth: the panel only reads `Panel.User`; `Gates` decide who may enter.
+- **Panel** — one admin area under a prefix. The host owns auth: the panel only reads `Panel.User`; `Gates` decide who may enter. `adminauth.Auth[U]` in `Panel.Packages` adds the sign-in, password reset, email verification, profile and two-factor pages (two-factor needs `adminauth.TwoFactorMigration`).
 - **Page** — a path with `View(s, page)`. View runs on every request with a fresh `S`; closures are found again by **name**, never serialized. Names stay stable and unique within a page.
 - **S** — the builder: fields, layout, forms, tables, actions, widgets. Fluent options.
 - **Rules** — Laravel rule strings, checked on the server. Client checks are feedback only.
