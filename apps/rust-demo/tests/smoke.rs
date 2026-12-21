@@ -203,3 +203,36 @@ async fn dependent_options_and_the_live_region_query_the_models(app: Application
     assert_eq!(card.status(), 200, "{}", card.text());
     assert!(card.text().contains("admin@admin.com"), "{}", card.text());
 }
+
+#[laravel::test]
+async fn the_profile_refuses_an_email_another_user_has(app: Application) {
+    app.seed(app::seeders::database).await;
+    let session = sign_in(&app).await;
+    let taken: String = laravel::db::table("users")
+        .filter(laravel::db::col("email").ne("admin@admin.com"))
+        .value("email")
+        .await
+        .expect("query")
+        .expect("a seeded user besides the admin");
+
+    let refused = app
+        .post("/admin/profile/forms/profile")
+        .header("accept", "application/json")
+        .with_cookies_from(&session)
+        .json(json!({ "name": "Admin", "email": taken.to_uppercase() }))
+        .await;
+    refused.assert_status(422);
+    assert!(
+        refused.text().contains("already been taken"),
+        "{}",
+        refused.text()
+    );
+
+    let saved = app
+        .post("/admin/profile/forms/profile")
+        .header("accept", "application/json")
+        .with_cookies_from(&session)
+        .json(json!({ "name": "Admin", "email": "admin@admin.com" }))
+        .await;
+    assert!(saved.status().as_u16() < 400, "{}", saved.text());
+}

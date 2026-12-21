@@ -37,9 +37,21 @@ async fn signed_in(user: Option<&AuthUser>) -> Result<User, AdminError> {
 async fn update_profile(ctx: FormSubmitCtx) -> Result<Effects, AdminError> {
     let input: ProfileInput = serde_json::from_value(Value::Object(ctx.data))?;
     let mut user = signed_in(ctx.user.as_ref()).await?;
+    let email = input.email.to_lowercase();
+    // As PHP's ProfilePage: the address is unique among users (the index would answer 500).
+    let taken = User::query()
+        .filter(User::email.eq(email.as_str()) & User::id.ne(user.id))
+        .exists()
+        .await?;
+    if taken {
+        return Err(AdminError::Validation(ValidationErrors::from([(
+            "email".to_string(),
+            vec!["The email has already been taken.".to_string()],
+        )])));
+    }
     update!(user {
         name: input.name,
-        email: input.email.to_lowercase(),
+        email,
     })
     .await?;
     Ok(Effects::new().notify("Profile updated."))
