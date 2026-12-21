@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { s } from "../structure/structure";
 import { wrapForStructure } from "../structure/testFixtures";
 import type { StructureNode } from "../structure/types";
-import { clickIsNative } from "../testing/clickIsNative";
 import { clearBlockRegistry } from "./blockRegistry";
 import { ensureBuiltinsRegistered } from "./registerBuiltins";
 import { renderNode } from "./structureRenderer";
@@ -185,9 +184,7 @@ describe("section variant plain", () => {
 			collapsed: true,
 			children: [text],
 		});
-		const { getByRole, getByTestId, getByText, queryByTestId, queryByText } = render(
-			renderNode(section),
-		);
+		const { getByRole, getByText, queryByTestId, queryByText } = render(renderNode(section));
 		const toggle = getByRole("button", { name: "Browse" });
 
 		expect(toggle.getAttribute("aria-expanded")).toBe("false");

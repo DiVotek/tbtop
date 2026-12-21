@@ -15,6 +15,23 @@ heading has none.
 0.10.1 is the first 0.10 release (0.10.0 is skipped, see
 [VERSIONING.md](VERSIONING.md#skipped-versions)). It is the last breaking release before 1.0.
 
+### Duplicate form, action, table, chart and stat names fail the page build
+
+Endpoints resolve these by name alone, so a second registration under a name used to
+replace the first one silently (the last one won in PHP and Node). Two tables that each
+carry `DeleteAction::make($s, …)` both got the name `delete`, and both Delete buttons ran
+one handler with the other table's row ids. Now the page throws a `LogicException` (PHP) or
+an `Error` (Node) while it is built, naming the kind and the name:
+
+```
+Duplicate action name "delete" on one page: endpoints resolve actions by name, …
+```
+
+Give each a distinct name, for example `DeleteAction::make($s, $using, name: 'delete-page')`
+(`DeleteAction.make(s, using, { name: "delete-page" })` in Node). Two exceptions keep working:
+a `url()` or `submit()` action may repeat (one Save/Cancel footer in two forms), and a
+`when(false)` entry neither clashes with an included one nor hides it.
+
 ### Deprecated link and pagination aliases are removed
 
 Each of these raised an `E_USER_DEPRECATED` since 0.7 or 0.8; read the host's `deprecations`

@@ -1,4 +1,4 @@
-import type { ActionBuilder } from "./action";
+import { ActionBuilder } from "./action";
 import type { ChartBuilder } from "./chart";
 import { Select } from "./fields/choices";
 import type { Field } from "./fields/field";
@@ -20,12 +20,25 @@ interface Collected {
 	stats: Stat;
 }
 
+type Kind = keyof Collected;
+
+/** The kind as the duplicate-name error spells it. */
+const KIND_LABEL: Record<Kind, string> = {
+	forms: "form",
+	actions: "action",
+	tables: "table",
+	charts: "chart",
+	stats: "stat",
+};
+
 /**
  * The request-scoped registries of S: builders register by name before any
  * serialization, so a when(false) entity is found here but never reachable.
+ * Every registration is kept, in order: of same-named entries the included
+ * one is resolved, and assertUniqueNames() rejects two included ones (PageNames.php).
  */
 export class Registry {
-	private readonly collected: { [K in keyof Collected]: Map<string, Collected[K]> } = {
+	private readonly collected: { [K in Kind]: Map<string, Collected[K][]> } = {
 		forms: new Map(),
 		actions: new Map(),
 		tables: new Map(),
@@ -33,54 +46,90 @@ export class Registry {
 		stats: new Map(),
 	};
 
-	protected register<K extends keyof Collected, T extends Collected[K]>(
+	protected register<K extends Kind, T extends Collected[K]>(
 		kind: K,
 		name: string,
 		builder: T,
 	): T {
-		this.collected[kind].set(name, builder);
+		const list = this.collected[kind].get(name);
+		if (list === undefined) {
+			this.collected[kind].set(name, [builder]);
+		} else {
+			list.push(builder);
+		}
 		return builder;
 	}
 
 	collectedForms(): Map<string, FormBuilder> {
-		return this.collected.forms;
+		return this.resolved("forms");
 	}
 
 	collectedActions(): Map<string, ActionBuilder> {
-		return this.collected.actions;
+		return this.resolved("actions");
 	}
 
 	collectedTables(): Map<string, TableBuilder> {
-		return this.collected.tables;
+		return this.resolved("tables");
 	}
 
 	collectedCharts(): Map<string, ChartBuilder> {
-		return this.collected.charts;
+		return this.resolved("charts");
 	}
 
 	collectedStats(): Map<string, Stat> {
-		return this.collected.stats;
+		return this.resolved("stats");
+	}
+
+	/**
+	 * Endpoints resolve every kind by name alone (the client posts /actions/{name}),
+	 * so two included same-named entries would let one run the other's handler: two
+	 * tables with deleteAction() would both delete through one, with the other's ids.
+	 * A url() or submit() action may repeat; a when(false) entry never clashes.
+	 */
+	assertUniqueNames(): void {
+		for (const kind of Object.keys(this.collected) as Kind[]) {
+			const clash = [...this.collected[kind]].find(([, builders]) => clashes(builders));
+			if (clash !== undefined) {
+				const label = KIND_LABEL[kind];
+				throw new Error(
+					`Duplicate ${label} name "${clash[0]}" on one page: endpoints resolve ${label}s by name, ` +
+						"so one would run the other's handler. Give each a distinct name.",
+				);
+			}
+		}
+	}
+
+	private resolved<K extends Kind>(kind: K): Map<string, Collected[K]> {
+		const out = new Map<string, Collected[K]>();
+		for (const [name, builders] of this.collected[kind]) {
+			out.set(name, builders.find(isConditionMet) ?? (builders.at(-1) as Collected[K]));
+		}
+		return out;
+	}
+
+	private reachableOf<K extends Kind>(kind: K, name: string): Collected[K] | null {
+		return this.collected[kind].get(name)?.find(isConditionMet) ?? null;
 	}
 
 	reachableTable(name: string): TableBuilder | null {
-		return reachable(this.collected.tables.get(name));
+		return this.reachableOf("tables", name);
 	}
 
 	reachableForm(name: string): FormBuilder | null {
-		return reachable(this.collected.forms.get(name));
+		return this.reachableOf("forms", name);
 	}
 
 	reachableChart(name: string): ChartBuilder | null {
-		return reachable(this.collected.charts.get(name));
+		return this.reachableOf("charts", name);
 	}
 
 	reachableStat(name: string): Stat | null {
-		return reachable(this.collected.stats.get(name));
+		return this.reachableOf("stats", name);
 	}
 
 	/** Actions also re-check authorize() against the gate. */
 	reachableAction(name: string): ActionBuilder | null {
-		const action = reachable(this.collected.actions.get(name));
+		const action = this.reachableOf("actions", name);
 		return action?.isAuthorized() === true ? action : null;
 	}
 
@@ -143,7 +192,7 @@ export class Registry {
 
 	/** First hit across the forms that exist; a when(false) form is skipped whole. */
 	private searchForms<T>(search: (form: FormBuilder) => T | null): T | null {
-		for (const form of this.collected.forms.values()) {
+		for (const form of this.collectedForms().values()) {
 			if (!form.isIncluded()) {
 				continue;
 			}
@@ -156,6 +205,11 @@ export class Registry {
 	}
 }
 
-function reachable<T>(entity: T | undefined): T | null {
-	return entity !== undefined && isConditionMet(entity) ? entity : null;
+function clashes(builders: readonly unknown[]): boolean {
+	const serverBound = builders.filter(
+		(builder) =>
+			isConditionMet(builder) &&
+			!(builder instanceof ActionBuilder && builder.isClientOnly()),
+	);
+	return serverBound.length > 1;
 }

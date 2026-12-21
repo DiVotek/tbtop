@@ -364,6 +364,13 @@ final class ActionBuilder implements JsonSerializable
         return $this->handler;
     }
 
+    /** A url() link or a submit(): the client runs it without an endpoint, so its name may repeat on a page. */
+    public function isClientOnly(): bool
+    {
+        return $this->handler === null && $this->queryClosure === null
+            && in_array($this->spec['type'] ?? null, ['visit', 'submit'], true);
+    }
+
     /**
      * Hide this action from the panel's MCP server (PanelConfig::mcp()): it is
      * neither listed by `search` nor runnable through `execute`. Server-only —
