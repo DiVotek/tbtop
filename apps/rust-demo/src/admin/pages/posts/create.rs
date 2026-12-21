@@ -41,7 +41,7 @@ impl Page for PostCreatePage {
             move |ctx: FormSubmitCtx<PostInput>| {
                 let urls = urls.clone();
                 async move {
-                    let post = Post::create().fill(ctx.data).await?;
+                    let post = Post::create().fill(ctx.data.agreeing()?).await?;
                     Ok(Effects::new()
                         .notify("Post created")
                         .redirect(PostEditPage::url(&urls, &[("post", &post.id)])?))

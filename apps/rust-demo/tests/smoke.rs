@@ -249,3 +249,25 @@ async fn the_mcp_server_answers_only_an_agent_with_the_token(app: Application) {
     refused.assert_status(401);
     assert_eq!(refused.json()["error"]["message"], "Unauthenticated.");
 }
+
+#[laravel::test]
+async fn the_post_form_refuses_a_status_the_published_toggle_contradicts(app: Application) {
+    app.seed(app::seeders::database).await;
+    let session = sign_in(&app).await;
+
+    let refused = app
+        .post("/admin/posts/new/forms/post")
+        .header("accept", "application/json")
+        .with_cookies_from(&session)
+        .json(json!({
+            "title": "Mismatch", "slug": "mismatch", "status": "published",
+            "published": false, "views": 0,
+        }))
+        .await;
+    refused.assert_status(422);
+    assert!(
+        refused.text().contains("must match the status"),
+        "{}",
+        refused.text()
+    );
+}

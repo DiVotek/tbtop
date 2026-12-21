@@ -88,7 +88,7 @@ impl Page for PostEditPage {
         let form = s.form("post", children).record(record(&post)).on_submit(
             move |ctx: FormSubmitCtx<PostInput>| async move {
                 let mut post = live_post(id).await?;
-                post.update().fill(ctx.data).await?;
+                post.update().fill(ctx.data.agreeing()?).await?;
                 Ok(Effects::new().notify("Saved"))
             },
         );

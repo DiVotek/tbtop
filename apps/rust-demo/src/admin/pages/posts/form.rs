@@ -37,6 +37,20 @@ pub struct PostInput {
     pub color: Option<String>,
 }
 
+impl PostInput {
+    /// The input when `status` and `published` agree; a published status with the toggle
+    /// off (or the reverse) is a validation error on `published`.
+    pub fn agreeing(self) -> Result<Self, AdminError> {
+        if (self.status == PostStatus::Published) != self.published {
+            return Err(AdminError::Validation(ValidationErrors::from([(
+                "published".to_string(),
+                vec!["Published must match the status.".to_string()],
+            )])));
+        }
+        Ok(self)
+    }
+}
+
 /// The name a new author is created with from the author picker.
 #[derive(Debug, Deserialize)]
 struct NewAuthor {
