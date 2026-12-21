@@ -123,6 +123,25 @@ impl Stat {
         self.included = cond;
         self
     }
+
+    /// The `value_fn` result for the params' defaults: the value a page renders with.
+    /// `None` without a `value_fn`.
+    pub(crate) async fn render_value(&self) -> Option<Result<Value, AdminError>> {
+        let f = self.value_fn.as_ref()?;
+        let defaults: Map<String, Value> = self
+            .params
+            .iter()
+            .filter_map(|field| {
+                let value = field.options.get("default")?;
+                let value = match value {
+                    Value::String(_) | Value::Null => value.clone(),
+                    other => Value::String(other.to_string()),
+                };
+                Some((field.name().to_string(), value))
+            })
+            .collect();
+        Some(f(defaults).await)
+    }
 }
 
 impl IntoNode for Stat {
@@ -130,6 +149,7 @@ impl IntoNode for Stat {
         let snapshot = Interactive::Stat(Box::new(self.clone()));
         let mut opts = Map::new();
         opts.insert("label".into(), Value::String(self.label.clone()));
+        let has_params = !self.params.is_empty();
         let computed = self.static_value.unwrap_or(Value::Null);
         opts.insert("value".into(), computed);
         if let Some((text, dir)) = self.delta {
@@ -153,7 +173,9 @@ impl IntoNode for Stat {
                 Value::Array(serialize_detached(self.params)),
             );
         }
-        if self.value_fn.is_some() {
+        // As PHP: the page resolves the value when it renders; the client refetches it from
+        // the data endpoint only when params change it.
+        if self.value_fn.is_some() && has_params {
             opts.insert("source".into(), Value::String(self.label));
         }
         Node::with_parts("stat", opts, None, self.meta)

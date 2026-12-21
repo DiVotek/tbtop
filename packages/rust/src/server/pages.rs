@@ -32,6 +32,7 @@ pub(crate) async fn show(page: ResolvedPage, inertia: Inertia) -> Result<Respons
     props.insert("layout".into(), json!(page.page.layout()));
     let mut structure = page.structure.to_value();
     render_async_regions(&mut structure, &page.registry).await?;
+    render_stat_values(&mut structure, &page.registry).await?;
     props.insert("structure".into(), structure);
     props.insert("data".into(), Value::Object(form_data));
     props.insert("params".into(), Value::Object(params));
@@ -62,6 +63,61 @@ async fn render_async_regions(
         }
     }
     Ok(())
+}
+
+/// Resolves each stat's `value_fn` into its `value`, as PHP's `Stat` does at render: a stat
+/// without params is never fetched by the client, and one with params starts from its
+/// defaults' value.
+async fn render_stat_values(
+    structure: &mut Value,
+    registry: &PageRegistry,
+) -> Result<(), AdminError> {
+    let mut found = Vec::new();
+    kind_pointers(structure, "stat", "label", String::new(), &mut found);
+    for (pointer, label) in found {
+        let Some(stat) = registry.stat(&label) else {
+            continue;
+        };
+        let Some(value) = stat.render_value().await else {
+            continue;
+        };
+        if let Some(Value::Object(options)) = structure.pointer_mut(&format!("{pointer}/options")) {
+            options.insert("value".into(), value?);
+        }
+    }
+    Ok(())
+}
+
+/// JSON pointers of the nodes of `kind`, with their `options[key]` text.
+fn kind_pointers(
+    value: &Value,
+    kind: &str,
+    key: &str,
+    pointer: String,
+    found: &mut Vec<(String, String)>,
+) {
+    match value {
+        Value::Object(map) => {
+            if map.get("kind").and_then(Value::as_str) == Some(kind)
+                && let Some(name) = map
+                    .get("options")
+                    .and_then(|o| o.get(key))
+                    .and_then(Value::as_str)
+            {
+                found.push((pointer.clone(), name.to_string()));
+            }
+            for (k, child) in map {
+                let k = k.replace('~', "~0").replace('/', "~1");
+                kind_pointers(child, kind, key, format!("{pointer}/{k}"), found);
+            }
+        }
+        Value::Array(items) => {
+            for (i, child) in items.iter().enumerate() {
+                kind_pointers(child, kind, key, format!("{pointer}/{i}"), found);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// JSON pointers (and names) of the `liveRegion` nodes in a serialized page.

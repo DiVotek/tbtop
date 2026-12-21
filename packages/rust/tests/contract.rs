@@ -330,6 +330,10 @@ async fn end_to_end_admin_contract_endpoints() {
     let validator = load_validator();
     assert!(validator.is_valid(&payload["props"]["structure"]));
     assert_typed(&payload["props"]["structure"]);
+    // A stat's value_fn resolves at render (as PHP); without params the client never fetches it.
+    let stat = find_stat(&payload["props"]["structure"], "Count").expect("the Count stat");
+    assert_eq!(stat["options"]["value"], 10);
+    assert!(stat["options"].get("source").is_none());
 
     // 3. Form validation enforces Rust-typed per-field rules + wildcard repeater rules (422)
     let bad_form = app
@@ -1356,4 +1360,20 @@ async fn p0_p1_and_rust_ergonomics_contract_tests() {
         .await
         .assert_status(302);
     assert!(logged_out.load(Ordering::SeqCst));
+}
+
+/// The `stat` node labelled `label` in a serialized page.
+fn find_stat<'a>(node: &'a Value, label: &str) -> Option<&'a Value> {
+    match node {
+        Value::Object(map) => {
+            if map.get("kind").and_then(Value::as_str) == Some("stat")
+                && map["options"]["label"] == label
+            {
+                return Some(node);
+            }
+            map.values().find_map(|child| find_stat(child, label))
+        }
+        Value::Array(items) => items.iter().find_map(|child| find_stat(child, label)),
+        _ => None,
+    }
 }

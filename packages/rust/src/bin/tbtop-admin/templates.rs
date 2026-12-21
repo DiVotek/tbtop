@@ -70,10 +70,10 @@ impl Page for DashboardPage {
     }
 
     async fn structure(&self, s: &S) -> Result<Node, AdminError> {
-        let users = User::query().count().await?;
-        Ok(s.stack((s
-            .grid(3)
-            .schema([s.stat("Users").value(json!(users)).icon("users")]),)))
+        Ok(s.stack((s.grid(3).schema([s
+            .stat("Users")
+            .value_fn(|_| async { Ok(json!(User::query().count().await?)) })
+            .icon("users")]),)))
     }
 }
 "#;
