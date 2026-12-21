@@ -21,17 +21,17 @@ pub(crate) struct ActionRoute {
 /// What the client posts for an action, either bare or wrapped in `{payload}`.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ActionPayload {
+pub(crate) struct ActionPayload {
     #[serde(default)]
-    form: Map<String, Value>,
+    pub form: Map<String, Value>,
     #[serde(default)]
-    row: Option<Map<String, Value>>,
+    pub row: Option<Map<String, Value>>,
     #[serde(default)]
-    selection: Vec<Value>,
+    pub selection: Vec<Value>,
     #[serde(default)]
-    bulk: Option<Bulk>,
+    pub bulk: Option<Bulk>,
     #[serde(default)]
-    form_name: Option<String>,
+    pub form_name: Option<String>,
 }
 
 impl ActionPayload {
@@ -65,24 +65,30 @@ pub(crate) async fn run(
     page: ResolvedPage,
     Json(body): Json<Map<String, Value>>,
 ) -> Result<Response, AdminError> {
-    let action = find_action(&page, &route.action)?;
+    let payload = ActionPayload::from_body(body)?;
+    let effects = run_payload(&page, &route.action, payload).await?;
+    Ok(Json(json!({ "effects": effects })).into_response())
+}
+
+/// Runs the action `name` of `page` on `payload` behind its gate: the effects as the wire
+/// lists them. Shared by the endpoint and the MCP `execute` tool.
+pub(crate) async fn run_payload(
+    page: &ResolvedPage,
+    name: &str,
+    payload: ActionPayload,
+) -> Result<Value, AdminError> {
+    let action = find_action(page, name)?;
     if let Some((ref ability, ref args)) = action.ability
         && !page.ctx().allows(ability, args)
     {
         return Err(AdminError::forbidden("Forbidden."));
     }
-    let payload = ActionPayload::from_body(body)?;
-    let form = narrow_form(&page, &action, &payload).await?;
+    let form = narrow_form(page, &action, &payload).await?;
     let Some(handler) = action.handler else {
-        return Ok(Json(json!({ "effects": [] })).into_response());
+        return Ok(json!([]));
     };
-    let selection = bulk::selection(
-        &page,
-        &action.name,
-        payload.bulk.as_ref(),
-        payload.selection,
-    )
-    .await?;
+    let selection =
+        bulk::selection(page, &action.name, payload.bulk.as_ref(), payload.selection).await?;
     let effects = handler(ActionCtx {
         form,
         row: payload.row,
@@ -90,7 +96,7 @@ pub(crate) async fn run(
         user: page.ctx().user.clone(),
     })
     .await?;
-    Ok(Json(json!({ "effects": effects.to_value() })).into_response())
+    Ok(effects.to_value())
 }
 
 /// The form payload narrowed to the named form's declared keys: validated, or as-is

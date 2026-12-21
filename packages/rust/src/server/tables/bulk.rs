@@ -20,12 +20,12 @@ use super::{driver, source};
 /// `payload.bulk` as the client sends it.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Bulk {
-    table: String,
+    pub table: String,
     #[serde(default)]
-    all: bool,
+    pub all: bool,
     /// `""` arrives as `null` (the request's empty-string conversion).
     #[serde(default)]
-    query: Option<String>,
+    pub query: Option<String>,
 }
 
 /// The keys the action runs on: `checked`, or every row the table's state matches when the

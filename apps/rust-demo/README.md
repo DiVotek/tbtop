@@ -81,6 +81,6 @@ dependent-option, create-option and live-region endpoints.
 | `/admin/settings` | `SettingsPage` | The settings row |
 | `/admin/login`, `/admin/profile` | auth pages | Sign-in, profile and password change through the session guard |
 
-Not ported: API tokens, the media library pages and picker (the Rust package has no media
-library), the soft-delete trash page, two-factor sign-in, and the PHP-only showcase pages
+Not ported: API tokens, the media library pages and picker (the package has the media
+library, `SqlMediaLibrary`; this demo does not wire one), the soft-delete trash page, two-factor sign-in, and the PHP-only showcase pages
 (playground, validation rules, new features, login preview, post documents, nested settings).

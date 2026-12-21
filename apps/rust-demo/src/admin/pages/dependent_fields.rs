@@ -86,6 +86,17 @@ async fn create_city(input: NewPlace, deps: Map<String, Value>) -> Result<Value,
             vec!["Pick a country first.".to_string()],
         )])));
     };
+    // The (country_id, name) index would answer 500: say it as a validation message.
+    let taken = City::query()
+        .filter(City::country_id.eq(country.id) & City::name.eq(input.name.as_str()))
+        .exists()
+        .await?;
+    if taken {
+        return Err(AdminError::Validation(ValidationErrors::from([(
+            "name".to_string(),
+            vec![format!("{} already has this city.", country.name)],
+        )])));
+    }
     let city = create!(country.cities() { name: &input.name }).await?;
     Ok(json!({ "value": city.id, "label": city.name }))
 }

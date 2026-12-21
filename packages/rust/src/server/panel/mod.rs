@@ -85,6 +85,12 @@ pub trait Page: Any + Send + Sync {
         false
     }
 
+    /// Whether AI agents reach this page over the panel's MCP server (defaults to `true`; a
+    /// public page never does). PHP: `$mcp = false` on the page.
+    fn mcp(&self) -> bool {
+        true
+    }
+
     /// Whether the current user may access this page (defaults to `true`).
     fn can_view(&self, _ctx: &RenderContext) -> bool {
         true

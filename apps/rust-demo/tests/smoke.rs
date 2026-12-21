@@ -236,3 +236,16 @@ async fn the_profile_refuses_an_email_another_user_has(app: Application) {
         .await;
     assert!(saved.status().as_u16() < 400, "{}", saved.text());
 }
+
+#[laravel::test]
+async fn the_mcp_server_answers_only_an_agent_with_the_token(app: Application) {
+    // `MCP_TOKEN` is unset in tests: no bearer token gets in.
+    let ping = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+    let refused = app
+        .post("/api/admin/mcp")
+        .header("authorization", "Bearer guess")
+        .json(ping)
+        .await;
+    refused.assert_status(401);
+    assert_eq!(refused.json()["error"]["message"], "Unauthenticated.");
+}

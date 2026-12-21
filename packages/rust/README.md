@@ -229,6 +229,41 @@ s.table("drafts")                             // any name, any source
 
 See `apps/rust-demo` for a complete runnable Laravel for Rust application with Dashboard and Posts CRUD pages.
 
+## MCP
+
+`.mcp(McpConfig)` serves the panel to AI agents at `POST /api/{prefix}/mcp` (the app's `api`
+group: no session, no CSRF), stateless streamable HTTP with JSON-RPC 2.0 batches. The three
+tools are the PHP, Node and Go servers': `search` (pages, their executables with fields and
+rules, their tables; `values: true` for a form's current data), `query` (table rows with
+search, filters, sort, paging; or a field's dynamic options) and `execute` (an action or a
+form, id `page:name`).
+
+```rust
+let admin = TabletopAdmin::new(config).mcp(
+    McpConfig::new(|request: McpRequest| async move {
+        // The token is the host's: look up the user it belongs to, or `None` for a 401.
+        Ok(tokens::user_for(request.bearer_token()).await?)
+    })
+    .allowed_origins(["https://admin.example.com"])
+    .read_only(|request, _user| tokens::is_read_only(request.bearer_token()))
+    .fetch_remote(PublicOnlyFetch::new()),
+);
+```
+
+- The agent acts as the user `authenticate` returns: the panel's gate, every page's `can_view`,
+  every action's `authorize()` and every validation rule run as for that user. Public pages and
+  pages whose `Page::mcp()` is `false` are never listed; `.mcp(false)` hides an action.
+- A request with an `Origin` outside `allowed_origins` gets `403` (DNS rebinding); without
+  `Origin` (a desktop agent, a CLI) it goes on to authentication.
+- A `read_only` caller sees and may run only `search`, `query` and host tools marked
+  `McpTool::read_only()`.
+- Upload fields take `{"url": "https://…"}` once `fetch_remote` is set: `PublicOnlyFetch`
+  refuses private, loopback, link-local and reserved addresses, pins the checked address, follows
+  no redirect and stops past the field's `max_size`; the file is then checked against the
+  field's `accept` and stored as the upload endpoint would. Media fields stay excluded.
+- `McpConfig::tool(McpTool::new(name, description, |call| async { … }))` adds host tools;
+  `no_panel_tools()` serves only those.
+
 ## Testing
 
 ```bash

@@ -306,6 +306,12 @@ impl TableBuilder {
         self.pagination_per_page
     }
 
+    /// The page sizes the UI offers beside [`default_per_page`](Self::default_per_page).
+    #[must_use]
+    pub fn per_page_options(&self) -> &[u64] {
+        &self.pagination_options
+    }
+
     /// The columns the server lets through: not [`Column::hidden`], not gated out by
     /// [`Column::visible`]. Only these reach the wire, the rows, search, export and edits.
     pub fn visible_columns(&self) -> impl Iterator<Item = &Column> {

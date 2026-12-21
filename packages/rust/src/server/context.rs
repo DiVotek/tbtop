@@ -244,6 +244,33 @@ impl PanelRequest {
     }
 }
 
+impl PanelRequest {
+    /// The request of an agent acting as `user` (an MCP call): JSON answers, no session,
+    /// the panel's default locale.
+    pub(crate) fn for_agent(
+        admin: Arc<TabletopAdmin>,
+        user: AuthUser,
+        signer: Option<UrlSigner>,
+        path: String,
+    ) -> Self {
+        let ctx = admin.render_context(Some(user), None);
+        Self {
+            admin,
+            auth: None,
+            signer,
+            meta: RequestMeta {
+                path,
+                inertia: false,
+                wants_json: true,
+                referer: None,
+                locale: None,
+            },
+            ctx,
+            intended: None,
+        }
+    }
+}
+
 impl<St: Send + Sync> FromRequestParts<St> for PanelRequest {
     type Rejection = Rejection;
 
@@ -339,14 +366,8 @@ impl<St: Send + Sync> FromRequestParts<St> for ResolvedPage {
                 .await
                 .map(|Params(map)| map.into_iter().collect())
                 .unwrap_or_default();
-        let (params, slug) = page_params(page.path(), &route_params);
-        req.ctx.params = params;
-        let structure = match page.can_view(&req.ctx) {
-            true => page.structure(&S::with_context(req.ctx.clone())).await,
-            false => Err(AdminError::forbidden("Forbidden.")),
-        };
-        let structure = match structure {
-            Ok(structure) => structure,
+        let structure = match Self::structure(&mut req, &page, &route_params).await {
+            Ok(built) => built,
             // A missing record (`find_or_fail`, `first_or_fail`, `AdminError::not_found`) or a
             // refusal (`can_view`, `AdminError::forbidden`) on a visit is the panel's error page,
             // as `ModelNotFoundException` and `abort(403)` are in PHP: Inertia rejects a bare
@@ -369,9 +390,45 @@ impl<St: Send + Sync> FromRequestParts<St> for ResolvedPage {
             }
             Err(err) => return Err(err.into()),
         };
+        Ok(Self::index(req, page, structure)?)
+    }
+}
+
+impl ResolvedPage {
+    /// `page` built for `req` with its route parameters, outside the router (an MCP tool
+    /// call): the caller has run the panel's gate; the page's own `can_view` runs here.
+    pub(crate) async fn resolve(
+        mut req: PanelRequest,
+        page: Arc<dyn Page>,
+        route_params: &[(String, String)],
+    ) -> Result<Self, AdminError> {
+        let structure = Self::structure(&mut req, &page, route_params).await?;
+        Self::index(req, page, structure)
+    }
+
+    /// Fills the request's params and builds the page behind its `can_view`.
+    async fn structure(
+        req: &mut PanelRequest,
+        page: &Arc<dyn Page>,
+        route_params: &[(String, String)],
+    ) -> Result<(String, Node), AdminError> {
+        let (params, slug) = page_params(page.path(), route_params);
+        req.ctx.params = params;
+        if !page.can_view(&req.ctx) {
+            return Err(AdminError::forbidden("Forbidden."));
+        }
+        let structure = page.structure(&S::with_context(req.ctx.clone())).await?;
+        Ok((slug, structure))
+    }
+
+    fn index(
+        req: PanelRequest,
+        page: Arc<dyn Page>,
+        (slug, structure): (String, Node),
+    ) -> Result<Self, AdminError> {
         let registry = PageRegistry::collect(&structure);
         if let Some(message) = registry.duplicate() {
-            return Err(AdminError::internal_message(message).into());
+            return Err(AdminError::internal_message(message));
         }
         Ok(Self {
             req,

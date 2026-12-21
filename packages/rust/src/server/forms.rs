@@ -7,7 +7,7 @@ use laravel::routing::Params;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::dsl::FormSubmitCtx;
+use crate::dsl::{FormBuilder, FormSubmitCtx};
 use crate::error::AdminError;
 
 use super::context::ResolvedPage;
@@ -32,27 +32,50 @@ pub(crate) async fn submit(
         .form(&route.form)
         .cloned()
         .ok_or_else(|| AdminError::not_found("Form not found."))?;
+    let validated = match validated(&page, &form, &body).await {
+        Ok(validated) => validated,
+        Err(failure) => return failed(&page, &inertia, failure),
+    };
+    if form.submit_handler.is_none() {
+        return Ok(Json(json!({ "effects": [] })).into_response());
+    }
+    match run_handler(&page, &form, validated).await {
+        Ok(effects) => Ok(succeeded(&page, &inertia, effects)),
+        Err(err) => failed(&page, &inertia, err),
+    }
+}
+
+/// `body` checked against the form's rules: only its declared keys.
+pub(crate) async fn validated(
+    page: &ResolvedPage,
+    form: &FormBuilder,
+    body: &Map<String, Value>,
+) -> Result<Map<String, Value>, AdminError> {
     let locales = page.admin().content_locales();
     let rules = form.field_rule_entries(&locales);
     let validator = page
         .admin()
         .validator()
         .attributes(form.field_attributes(&locales));
-    let validated = match validator.validate(&body, &rules).await {
-        Ok(validated) => validated,
-        Err(failure) => return failed(&page, &inertia, failure.into()),
+    Ok(validator.validate(body, &rules).await?)
+}
+
+/// The form's submit handler on validated data: its effects as the wire lists them (none
+/// without a handler).
+pub(crate) async fn run_handler(
+    page: &ResolvedPage,
+    form: &FormBuilder,
+    data: Map<String, Value>,
+) -> Result<Value, AdminError> {
+    let Some(ref handler) = form.submit_handler else {
+        return Ok(json!([]));
     };
-    let Some(handler) = form.submit_handler else {
-        return Ok(Json(json!({ "effects": [] })).into_response());
-    };
-    let submit_ctx = FormSubmitCtx {
-        data: validated,
+    let effects = handler(FormSubmitCtx {
+        data,
         user: page.ctx().user.clone(),
-    };
-    match handler(submit_ctx).await {
-        Ok(effects) => Ok(succeeded(&page, &inertia, effects.to_value())),
-        Err(err) => failed(&page, &inertia, err),
-    }
+    })
+    .await?;
+    Ok(effects.to_value())
 }
 
 /// Inertia gets a `303` to the first `redirect` effect (else back) with the other effects

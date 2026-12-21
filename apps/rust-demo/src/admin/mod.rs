@@ -9,6 +9,8 @@ use std::sync::Arc;
 use tbtop_admin::prelude::*;
 use tbtop_admin::server::SqlDriver;
 
+use crate::models::User;
+
 /// The `/admin` panel. Tables read the database through `SqlDriver`; uploads go to the
 /// `public` storage disk.
 pub fn panel() -> TabletopAdmin {
@@ -33,4 +35,37 @@ pub fn panel() -> TabletopAdmin {
         .disk(Arc::new(StorageDisk::public()))
         .notifications(notifications.clone())
         .pages(pages::all(notifications))
+        .mcp(mcp())
+}
+
+/// The panel's MCP server at `POST /api/admin/mcp`: an agent sending
+/// `Authorization: Bearer $MCP_TOKEN` acts as `admin@admin.com`, with exactly that user's
+/// permissions. Without `MCP_TOKEN` nobody gets in. Upload fields take `{url}`, fetched
+/// from public addresses only. `run` (experimental codemode) takes a script of many calls.
+fn mcp() -> McpConfig {
+    McpConfig::new(|request: McpRequest| async move {
+        let expected = std::env::var("MCP_TOKEN").unwrap_or_default();
+        let sent = request.bearer_token().unwrap_or_default();
+        if expected.is_empty() || !same_secret(sent, &expected) {
+            return Ok(None);
+        }
+        let admin = User::query()
+            .filter(User::email.eq("admin@admin.com"))
+            .first()
+            .await?;
+        Ok(admin.map(|u| AuthUser::new(u.id.to_string(), &u.name, &u.email)))
+    })
+    .fetch_remote(PublicOnlyFetch::new())
+    .codemode(Codemode::new())
+}
+
+/// Compares a sent secret with the expected one in time that does not depend on where they
+/// differ (only on the length).
+fn same_secret(sent: &str, expected: &str) -> bool {
+    sent.len() == expected.len()
+        && sent
+            .bytes()
+            .zip(expected.bytes())
+            .fold(0u8, |diff, (a, b)| diff | (a ^ b))
+            == 0
 }

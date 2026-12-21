@@ -12,7 +12,7 @@ use crate::error::AdminError;
 
 use super::context::ResolvedPage;
 use super::media::mime;
-use super::panel::{StoredFile, ensure_relative_path};
+use super::panel::{Disk, StoredFile, ensure_relative_path};
 use super::query::QueryParams;
 use super::respond;
 
@@ -40,19 +40,19 @@ pub(crate) struct ViewQuery {
 }
 
 /// Upload field storage settings (PHP `UploadFieldConfig`).
-struct UploadConfig {
-    directory: String,
-    private: bool,
+pub(crate) struct UploadConfig {
+    pub directory: String,
+    pub private: bool,
     /// The field's `accept` patterns (a comma-separated string or a list); empty allows any
     /// type but active markup.
-    accept: Vec<String>,
-    max_size: u64,
+    pub accept: Vec<String>,
+    pub max_size: u64,
 }
 
 /// PHP `UploadFieldConfig::DEFAULT_MAX_SIZE`.
 const DEFAULT_MAX_SIZE: u64 = 5 * 1024 * 1024;
 
-fn upload_config(registry: &PageRegistry, field_name: &str) -> Option<UploadConfig> {
+pub(crate) fn upload_config(registry: &PageRegistry, field_name: &str) -> Option<UploadConfig> {
     let field = registry
         .field(field_name)
         .filter(|f| f.kind() == "upload")
@@ -123,36 +123,59 @@ pub(crate) async fn store(
         return Ok(respond::invalid("file", &detail, &detail));
     }
     let bytes = file.bytes().await.map_err(AdminError::internal)?.to_vec();
+    let upload = Upload {
+        field: &route.field,
+        config: &config,
+        announced: file.content_type(),
+        name: file.client_name(),
+    };
+    match store_bytes(&page, disk, &upload, bytes).await? {
+        Ok(stored) => respond::json_of(StatusCode::OK, &json!({ "data": stored })),
+        Err(refused) => Ok(respond::message(StatusCode::UNPROCESSABLE_ENTITY, refused)),
+    }
+}
+
+/// A file to store for an upload field: its field, settings, announced type and name.
+pub(crate) struct Upload<'a> {
+    pub field: &'a str,
+    pub config: &'a UploadConfig,
+    pub announced: Option<&'a str>,
+    pub name: &'a str,
+}
+
+/// Stores `bytes` for `upload` under the field's directory with a random name: the stored
+/// file, or why its type was refused. Shared by the upload endpoint and MCP `{url}` files.
+pub(crate) async fn store_bytes(
+    page: &ResolvedPage,
+    disk: &dyn Disk,
+    upload: &Upload<'_>,
+    bytes: Vec<u8>,
+) -> Result<Result<StoredFile, String>, AdminError> {
+    let config = upload.config;
     // PHP `UploadFieldConfig::assertMime` + `UploadStorer`: active markup never, other types
     // by the field's accept list, an SVG only once its scripts are stripped. The stored
     // extension comes from the allowed type, never from the client's file name.
     let (mime, bytes) = match mime::accepted(
-        file.content_type(),
-        file.client_name(),
+        upload.announced,
+        upload.name,
         bytes,
         &config.accept,
         &*page.admin().svg_sanitizer,
     ) {
         Ok(accepted) => accepted,
         Err(mime::Refused::InvalidSvg) => {
-            return Ok(respond::message(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                mime::Refused::InvalidSvg.message(),
-            ));
+            return Ok(Err(mime::Refused::InvalidSvg.message().to_string()));
         }
         Err(mime::Refused::NotAllowed) => {
-            let announced = file
-                .content_type()
+            let announced = upload
+                .announced
                 .map(mime::from_header)
                 .filter(|m| !m.is_empty())
                 .unwrap_or_else(|| "application/octet-stream".into());
-            return Ok(respond::message(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                format!("File type {announced} is not allowed."),
-            ));
+            return Ok(Err(format!("File type {announced} is not allowed.")));
         }
     };
-    let ext = format!(".{}", mime::extension(&mime, file.client_name()));
+    let ext = format!(".{}", mime::extension(&mime, upload.name));
     let path = format!(
         "{}/{}{ext}",
         config.directory,
@@ -167,12 +190,12 @@ pub(crate) async fn store(
         })?;
         let view = page
             .admin()
-            .url(&format!("{}/uploads/{}/view", page.slug, route.field));
+            .url(&format!("{}/uploads/{}/view", page.slug, upload.field));
         signer.sign_upload_view(&view, &path)
     } else {
         disk.url(&path)
     };
-    respond::json_of(StatusCode::OK, &json!({ "data": StoredFile { path, url } }))
+    Ok(Ok(StoredFile { path, url }))
 }
 
 /// Streams a private file behind a signed URL, inside the field's own directory only.

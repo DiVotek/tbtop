@@ -61,7 +61,31 @@ pub(crate) async fn fetch(url: &Url, policy: &ImportPolicy<'_>) -> Result<Fetche
     if !host_allowed(url, policy.allowed_hosts) {
         return Err(ImportError::BlockedUrl);
     }
-    let seconds = policy.timeout_seconds.clamp(1, 86_400);
+    let accept = policy.accept;
+    let (header, bytes) = download(url, policy.max_size, policy.timeout_seconds, |header| {
+        header.is_empty() || mime::allows_announced(header, accept)
+    })
+    .await?;
+    let name = file_name(url);
+    let (mime, bytes) = mime::accepted(header.as_deref(), &name, bytes, policy.accept, policy.svg)
+        .map_err(|refused| match refused {
+            mime::Refused::NotAllowed => ImportError::MimeNotAllowed,
+            mime::Refused::InvalidSvg => ImportError::SvgInvalid,
+        })?;
+    Ok(Fetched { name, mime, bytes })
+}
+
+/// The SSRF-guarded download itself: `url` from a public address only, pinned to it, no
+/// proxy, no redirect, at most `max_size` bytes within `timeout_seconds`. `announced` may
+/// refuse the announced `Content-Type` (its essence, `""` when absent) before the body is read.
+/// Answers the essence and the bytes.
+pub(crate) async fn download(
+    url: &Url,
+    max_size: u64,
+    timeout_seconds: u64,
+    announced: impl FnOnce(&str) -> bool,
+) -> Result<(Option<String>, Vec<u8>), ImportError> {
+    let seconds = timeout_seconds.clamp(1, 86_400);
     // The lookup counts toward the timeout too: a hung resolver is a failed download.
     let target = tokio::time::timeout(std::time::Duration::from_secs(seconds), pinned_target(url))
         .await
@@ -86,20 +110,11 @@ pub(crate) async fn fetch(url: &Url, policy: &ImportPolicy<'_>) -> Result<Fetche
         return Err(ImportError::DownloadFailed);
     }
     let header = response.header("content-type").map(mime::from_header);
-    if let Some(ref header) = header
-        && !header.is_empty()
-        && !mime::allows_announced(header, policy.accept)
-    {
+    if !announced(header.as_deref().unwrap_or_default()) {
         return Err(ImportError::MimeNotAllowed);
     }
-    let bytes = read_capped(response.chunks(), policy.max_size).await?;
-    let name = file_name(url);
-    let (mime, bytes) = mime::accepted(header.as_deref(), &name, bytes, policy.accept, policy.svg)
-        .map_err(|refused| match refused {
-            mime::Refused::NotAllowed => ImportError::MimeNotAllowed,
-            mime::Refused::InvalidSvg => ImportError::SvgInvalid,
-        })?;
-    Ok(Fetched { name, mime, bytes })
+    let bytes = read_capped(response.chunks(), max_size).await?;
+    Ok((header, bytes))
 }
 
 /// The body, stopped as soon as it passes `max` bytes.
@@ -210,7 +225,7 @@ fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
 }
 
 /// PHP `UrlFetcher::hostAllowed`: any host when the list is empty, else one matching a pattern.
-fn host_allowed(url: &Url, allowed: &[String]) -> bool {
+pub(crate) fn host_allowed(url: &Url, allowed: &[String]) -> bool {
     if allowed.is_empty() {
         return true;
     }
@@ -226,7 +241,7 @@ fn host_allowed(url: &Url, allowed: &[String]) -> bool {
 
 /// PHP `UrlFetcher::filenameFromUrl`: the last path segment with anything outside
 /// `[A-Za-z0-9._-]` replaced, or `download_{time}.bin` when that leaves no extension.
-fn file_name(url: &Url) -> String {
+pub(crate) fn file_name(url: &Url) -> String {
     let last = url
         .path_segments()
         .and_then(|mut segments| segments.next_back())

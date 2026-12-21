@@ -10,7 +10,7 @@ pub(crate) mod mime;
 #[cfg(any(feature = "database", test))]
 mod sql;
 pub mod svg;
-mod url_import;
+pub(crate) mod url_import;
 #[cfg(any(feature = "database", test))]
 pub mod variants;
 

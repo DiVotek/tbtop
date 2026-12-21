@@ -178,6 +178,11 @@ impl PageRegistry {
         self.actions.get(name)
     }
 
+    /// Every action on the page.
+    pub fn actions(&self) -> impl Iterator<Item = &ActionBuilder> {
+        self.actions.values()
+    }
+
     /// The stat labelled `label`.
     #[must_use]
     pub fn stat(&self, label: &str) -> Option<&Stat> {
