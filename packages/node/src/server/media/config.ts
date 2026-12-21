@@ -145,7 +145,14 @@ function encoding(
 	};
 }
 
-function encodingProblem({ format, fit, height }: MediaProfile): string | null {
+function qualityProblem(quality: number | null): string | null {
+	const valid = quality === null || (Number.isInteger(quality) && quality >= 1 && quality <= 100);
+	return valid
+		? null
+		: `conversion quality '${String(quality)}' must be a whole number from 1 to 100.`;
+}
+
+function encodingProblem({ format, fit, height, quality }: MediaProfile): string | null {
 	if (!FORMATS.includes(format)) {
 		return `unknown conversion format '${format}'.`;
 	}
@@ -154,5 +161,5 @@ function encodingProblem({ format, fit, height }: MediaProfile): string | null {
 	}
 	return fit === "cover" && height === null
 		? "a 'cover' conversion profile needs a height."
-		: null;
+		: qualityProblem(quality);
 }

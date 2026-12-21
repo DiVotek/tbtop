@@ -99,6 +99,11 @@ describe("upload", () => {
 		expect(() => make({ profiles: { x: { width: 10, fit: "cover" } } })).toThrow(
 			/needs a height/,
 		);
+		for (const quality of [0, 101, 80.5, Number.NaN]) {
+			expect(() => make({ profiles: { x: { width: 10, quality } } })).toThrow(
+				/whole number from 1 to 100/,
+			);
+		}
 	});
 
 	test("without an image adapter an image keeps its size but gets no variants", async () => {

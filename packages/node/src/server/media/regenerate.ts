@@ -61,7 +61,8 @@ interface Job {
 async function original({ env, row, profiles, force }: Job) {
 	const wanted = profiles.filter((p) => force || row.sizes[p.name] === undefined);
 	const disk = row.disk === MEDIA_LINK_DISK ? null : diskNamed(env, row.disk);
-	const blob = wanted.length === 0 || disk === null ? null : await disk.get(row.path);
+	const idle = wanted.length === 0 || disk === null || env.media.images === undefined;
+	const blob = idle ? null : await disk.get(row.path);
 	if (disk === null || blob === null) {
 		return null;
 	}
@@ -84,7 +85,10 @@ async function regenerate(job: Job): Promise<number> {
 	const { env, row } = job;
 	const { disk, bytes, size, wanted } = source;
 	const written = await writeVariants(env, { disk, bytes, path: row.path }, wanted);
-	const isWanted = (name: string) => wanted.some((p) => p.name === name);
+	// A failed variant keeps its old file; one too wide for the image goes.
+	const tooWide = (p: MediaProfile) => p.height === null && size.width <= p.width;
+	const gone = new Set(wanted.filter(tooWide).map((p) => p.name));
+	const isWanted = (name: string) => written[name] !== undefined || gone.has(name);
 	const kept = Object.fromEntries(Object.entries(row.sizes).filter(([name]) => !isWanted(name)));
 	const fresh = variantPaths(written);
 	try {

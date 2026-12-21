@@ -18,6 +18,9 @@ function idColumn(dialect: Dialect) {
 				? c.unsigned().primaryKey().autoIncrement()
 				: c.primaryKey().autoIncrement();
 		},
+		/** A column that references an id: Laravel's `foreignId()`. */
+		refType: dialect === "postgres" ? "bigint" : types[dialect],
+		ref: <C extends { unsigned(): C }>(c: C) => (dialect === "mysql" ? c.unsigned() : c),
 	};
 }
 
@@ -47,8 +50,8 @@ export async function createMediaTables<DB>(
 		.ifNotExists()
 		.addColumn("id", id.type, id.build)
 		.addColumn("name", "varchar(255)", (c) => c.notNull())
-		.addColumn("parent_id", id.type === "bigserial" ? "bigint" : id.type, (c) =>
-			c.references(`${folders}.id`).onDelete("set null"),
+		.addColumn("parent_id", id.refType, (c) =>
+			id.ref(c).references(`${folders}.id`).onDelete("set null"),
 		)
 		.addColumn("created_at", "timestamp")
 		.addColumn("updated_at", "timestamp")
@@ -57,8 +60,8 @@ export async function createMediaTables<DB>(
 		.createTable(table)
 		.ifNotExists()
 		.addColumn("id", id.type, id.build)
-		.addColumn("folder_id", id.type === "bigserial" ? "bigint" : id.type, (c) =>
-			c.references(`${folders}.id`).onDelete("set null"),
+		.addColumn("folder_id", id.refType, (c) =>
+			id.ref(c).references(`${folders}.id`).onDelete("set null"),
 		)
 		.addColumn("name", "varchar(255)", (c) => c.notNull())
 		.addColumn("disk", "varchar(255)", (c) => c.notNull())

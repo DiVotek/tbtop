@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
-import { Kysely } from "kysely";
+import { DummyDriver, Kysely, MysqlAdapter, MysqlIntrospector, MysqlQueryCompiler } from "kysely";
 import { BunSqliteDialect } from "kysely-bun-sqlite";
 import { PGliteDialect } from "kysely-pglite-dialect";
 import sharp from "sharp";
@@ -63,6 +63,27 @@ describe("regenerate", () => {
 		).toMatch(/Unknown profile\(s\): nope/);
 	});
 
+	test("with force, a variant that fails to encode keeps its old file", async () => {
+		const { media, disk } = library(memoryMedia(), { thumb: [100, 100], wide: [400] });
+		const row = await media.add(new File([await png(800, 400)], "p.png"));
+		const failing = new MediaLibrary(
+			{
+				store: media.store,
+				images: { variant: async () => null },
+				profiles: { thumb: [100, 100], wide: [1600] },
+			},
+			{ disks: { public: disk } },
+		);
+		expect(await failing.regenerate({ force: true })).toMatchObject({ variants: 0 });
+		const sizes = (await media.store.find(row.id))?.sizes ?? {};
+		expect(Object.keys(sizes)).toEqual(["thumb"]);
+		expect(disk.files.has(sizes.thumb?.path ?? "")).toBe(true);
+		expect(disk.files.has(row.sizes.wide?.path ?? "")).toBe(false);
+		const bare = new MediaLibrary({ store: media.store }, { disks: { public: disk } });
+		expect(await bare.regenerate({ force: true })).toMatchObject({ media: 0 });
+		expect(Object.keys((await media.store.find(row.id))?.sizes ?? {})).toEqual(["thumb"]);
+	});
+
 	test("a row whose original is gone is skipped", async () => {
 		const { media, disk } = library();
 		await media.add(new File([await png(800, 400)], "p.png"));
@@ -86,6 +107,23 @@ describe("kyselyMedia", () => {
 		],
 		["Postgres", async () => new Kysely({ dialect: new PGliteDialect(new PGlite()) })],
 	];
+	test("on MySQL the id references are unsigned like the ids", async () => {
+		const sql: string[] = [];
+		const db = new Kysely<unknown>({
+			dialect: {
+				createAdapter: () => new MysqlAdapter(),
+				createDriver: () => new DummyDriver(),
+				createIntrospector: (k) => new MysqlIntrospector(k),
+				createQueryCompiler: () => new MysqlQueryCompiler(),
+			},
+			log: (event) => {
+				sql.push(event.query.sql);
+			},
+		});
+		await createMediaTables(db, { dialect: "mysql" });
+		expect(sql.join("\n")).toContain("`parent_id` bigint unsigned references");
+		expect(sql.join("\n")).toContain("`folder_id` bigint unsigned references");
+	});
 	for (const [name, open] of dialects) {
 		test(`stores rows and folders on ${name}`, async () => {
 			const db = await open();
