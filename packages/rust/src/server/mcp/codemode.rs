@@ -84,7 +84,7 @@ impl Codemode {
                 },
                 "required": ["code"],
             },
-            "annotations": { "readOnlyHint": false, "destructiveHint": true },
+            "annotations": run_annotations(tools),
         })
     }
 
@@ -144,6 +144,18 @@ impl Script {
                 calls: 0,
             })
             .answer()
+    }
+}
+
+/// A script that may call only read tools reads too; otherwise `run` may change anything.
+fn run_annotations(tools: &[Value]) -> Value {
+    if tools
+        .iter()
+        .all(|tool| tool["annotations"]["readOnlyHint"] == json!(true))
+    {
+        json!({ "readOnlyHint": true })
+    } else {
+        json!({ "readOnlyHint": false, "destructiveHint": true })
     }
 }
 
