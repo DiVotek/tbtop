@@ -374,7 +374,7 @@ func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call
 	logs := []string{}
 	value, err := c.script(vm, r, code, tools, call, b, &logs)
 	if tripped.Load() && b.stopped == "" {
-		b.stopped = fmt.Sprintf("The script used more than %d MiB.", c.memoryBytes()>>20)
+		b.stopped = fmt.Sprintf("The server's heap grew by more than %d MiB while the script ran.", c.memoryBytes()>>20)
 	}
 	if b.stopped != "" && err == nil {
 		err = errors.New(b.stopped)

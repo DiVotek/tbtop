@@ -307,7 +307,7 @@ func TestTheMemoryGuardStopsAScriptThatAllocates(t *testing.T) {
 	var saved []any
 	got := run(t, codemodeClient(t, &mcp.Codemode{MemoryBytes: 32 << 20}, &saved), "ada",
 		`const a = []; while (true) a.push("x".repeat(1e5) + a.length);`)
-	if !got.isError || got.body["message"] != "The script stopped after 0 calls: The script used more than 32 MiB." {
+	if !got.isError || got.body["message"] != "The script stopped after 0 calls: The server's heap grew by more than 32 MiB while the script ran." {
 		t.Fatalf("got %s", toJSON(got.body))
 	}
 }
