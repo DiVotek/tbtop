@@ -1,7 +1,7 @@
-import { trans } from "../../i18n";
 import type { AuthUserRow } from "../config";
 import { decrypt, encrypt, safeEqual } from "../crypto";
 import type { AuthRuntime } from "../runtime";
+import { t } from "../strings";
 import { verifyTotp } from "../totp";
 
 /** Failed codes allowed per user per minute. */
@@ -39,7 +39,7 @@ export async function isLockedOut(auth: AuthRuntime, row: AuthUserRow): Promise<
 }
 
 export async function lockoutMessage(auth: AuthRuntime, row: AuthUserRow): Promise<string> {
-	return trans("auth.two_factor.throttle", {
+	return t("auth.two_factor.throttle", {
 		seconds: await auth.limiter.availableIn(throttleKey(row)),
 	});
 }
