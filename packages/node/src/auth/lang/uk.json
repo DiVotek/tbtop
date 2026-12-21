@@ -6,5 +6,8 @@
 	"auth.profile.current_required": "Поле поточного пароля обов'язкове.",
 	"auth.profile.wrong_password": "Вказано неправильний пароль.",
 	"auth.profile.email_lowercase": "Email має бути в нижньому регістрі.",
-	"auth.profile.email_taken": "Такий email уже зайнятий."
+	"auth.profile.email_taken": "Такий email уже зайнятий.",
+	"auth.verify.unverified": "Вашу адресу електронної пошти не підтверджено.",
+	"auth.verify.invalid_signature": "Недійсний підпис.",
+	"auth.unauthorized": "Ця дія не дозволена."
 }

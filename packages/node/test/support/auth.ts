@@ -42,6 +42,7 @@ export async function authPanel(options: Partial<AuthConfig> = {}, row: Partial<
 			users,
 			passwords: hasher,
 			secret: SECRET,
+			appUrl: "http://x",
 			mail: {
 				resetPassword: (user, url) => void mailbox.resets.push({ user, url }),
 				verifyEmail: (user, url) => void mailbox.verifications.push({ user, url }),

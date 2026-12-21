@@ -43,7 +43,7 @@ async function updateProfile(auth: AuthRuntime, ctx: ActionCtx): Promise<Effects
 	await auth.users.update(row.id, patch);
 	const effects = Effects.make().notify(t("auth.profile.saved")).resetForm("profile");
 	if (reverify) {
-		await sendVerificationLink(auth, ctx.request, { ...row, ...patch });
+		await sendVerificationLink(auth, { ...row, ...patch });
 		effects.notify(t("auth.verify.sent"));
 	}
 	return effects;

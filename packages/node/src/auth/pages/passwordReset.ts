@@ -55,7 +55,7 @@ async function sendLink(auth: AuthRuntime, reset: Reset, ctx: ActionCtx): Promis
 		const token = await tokenFor(auth, row, Math.floor(Date.now() / 1000) + reset.expire * 60);
 		const query = new URLSearchParams({ email: row.email });
 		const path = `${auth.url(reset.resetPath)}/${encodeURIComponent(token)}?${query.toString()}`;
-		await auth.settings.config.mail?.resetPassword?.(row, mailUrl(auth, ctx.request, path));
+		await auth.settings.config.mail?.resetPassword?.(row, mailUrl(auth, path));
 	}
 	return Effects.make().notify(t("auth.forgot.sent")).resetForm();
 }
@@ -73,7 +73,11 @@ async function resetPassword(auth: AuthRuntime, ctx: ActionCtx): Promise<Effects
 	}
 	const password = await auth.settings.config.passwords.hash(String(form.password));
 	// A new remember_token signs out other devices that kept a remember cookie.
-	await auth.users.update(row.id, { password, remember_token: newRememberToken() });
+	const patch = { password, remember_token: newRememberToken() };
+	// Guarded on the old hash: two requests racing on one token cannot both redeem it.
+	if (!(await auth.users.update(row.id, patch, { column: "password", equals: row.password }))) {
+		throw fail("email", t("auth.reset.invalid"));
+	}
 	return Effects.make().notify(t("auth.reset.done")).redirect(auth.url(auth.settings.login.path));
 }
 

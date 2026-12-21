@@ -6,5 +6,8 @@
 	"auth.profile.current_required": "The current password field is required.",
 	"auth.profile.wrong_password": "The provided password is incorrect.",
 	"auth.profile.email_lowercase": "The email field must be lowercase.",
-	"auth.profile.email_taken": "The email has already been taken."
+	"auth.profile.email_taken": "The email has already been taken.",
+	"auth.verify.unverified": "Your email address is not verified.",
+	"auth.verify.invalid_signature": "Invalid signature.",
+	"auth.unauthorized": "This action is unauthorized."
 }

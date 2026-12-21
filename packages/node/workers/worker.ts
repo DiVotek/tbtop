@@ -38,6 +38,7 @@ const auth = createAdmin({
 			verify: (plain, hash) => hash === `plain:${plain}`,
 		},
 		secret: "workers-check-only-auth-secret-0123456789",
+		appUrl: "https://check.example",
 		mail: { resetPassword: () => {} },
 		twoFactor: true,
 	},

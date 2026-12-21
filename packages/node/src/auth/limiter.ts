@@ -18,9 +18,19 @@ interface Window {
 	resetAt: number;
 }
 
+/** Drops every window that has passed, so keys that never come back don't pile up. */
+function sweep(windows: Map<string, Window>, now: number): void {
+	for (const [key, window] of windows) {
+		if (window.resetAt <= now) {
+			windows.delete(key);
+		}
+	}
+}
+
 /** One process's limiter: enough for one server and for tests. */
 export function memoryRateLimiter(): RateLimiter {
 	const windows = new Map<string, Window>();
+	let sweptAt = Date.now();
 	const live = (key: string): Window | undefined => {
 		const window = windows.get(key);
 		if (window !== undefined && window.resetAt <= Date.now()) {
@@ -31,6 +41,10 @@ export function memoryRateLimiter(): RateLimiter {
 	};
 	return {
 		hit(key, decaySeconds) {
+			if (Date.now() - sweptAt >= 60_000) {
+				sweptAt = Date.now();
+				sweep(windows, sweptAt);
+			}
 			const window = live(key) ?? { count: 0, resetAt: Date.now() + decaySeconds * 1000 };
 			window.count += 1;
 			windows.set(key, window);

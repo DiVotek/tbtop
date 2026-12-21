@@ -29,11 +29,7 @@ export const verifySignature = (auth: AuthRuntime, pathAndExpiry: string) =>
 	hmac(auth.settings.config.secret, `verify|${pathAndExpiry}`);
 
 /** Mails `row` a signed link to `{path}/{id}/{hash}`, valid for `expire` minutes. */
-export async function sendVerificationLink(
-	auth: AuthRuntime,
-	request: Request,
-	row: AuthUserRow,
-): Promise<void> {
+export async function sendVerificationLink(auth: AuthRuntime, row: AuthUserRow): Promise<void> {
 	const verify = auth.settings.verify;
 	if (verify === null) {
 		return;
@@ -42,7 +38,7 @@ export async function sendVerificationLink(
 	const path = `${auth.url(verify.path)}/${encodeURIComponent(String(row.id))}/${await sha1(row.email)}`;
 	const signed = `${path}?expires=${expires}`;
 	const url = `${signed}&signature=${await verifySignature(auth, signed)}`;
-	await auth.settings.config.mail?.verifyEmail?.(row, mailUrl(auth, request, url));
+	await auth.settings.config.mail?.verifyEmail?.(row, mailUrl(auth, url));
 }
 
 async function resend(auth: AuthRuntime, verify: Verify, ctx: ActionCtx): Promise<Effects> {
@@ -56,7 +52,7 @@ async function resend(auth: AuthRuntime, verify: Verify, ctx: ActionCtx): Promis
 		return Effects.make().notify(t("auth.verify.throttle", { seconds }), "error");
 	}
 	await auth.limiter.hit(key, 60);
-	await sendVerificationLink(auth, ctx.request, row);
+	await sendVerificationLink(auth, row);
 	return Effects.make().notify(t("auth.verify.sent"));
 }
 

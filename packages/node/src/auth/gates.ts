@@ -50,7 +50,7 @@ async function signedInGates(
 	return bounce(auth, request, {
 		url: auth.url(verify.path),
 		json,
-		message: "Your email address is not verified.",
+		message: t("auth.verify.unverified"),
 	});
 }
 

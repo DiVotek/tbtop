@@ -67,6 +67,7 @@ export const admin = createAdmin({
 		users,
 		passwords: { hash: (plain) => Bun.password.hash(plain), verify: (plain, hash) => Bun.password.verify(plain, hash) },
 		secret: process.env.APP_KEY ?? "node-demo-only-secret-change-me-0123456789",
+		appUrl: process.env.APP_URL ?? `http://localhost:${process.env.PORT ?? 3000}`,
 		mail: { resetPassword: printLink("Reset password"), verifyEmail: printLink("Verify email") },
 		emailVerification: true,
 		twoFactor: true,

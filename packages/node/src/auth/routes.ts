@@ -10,7 +10,7 @@ import { t } from "./strings";
 import { isEnabled } from "./twoFactor/codes";
 import { TwoFactorSession } from "./twoFactor/session";
 
-const forbidden = (message = "This action is unauthorized.") => json({ message }, 403);
+const forbidden = (message = t("auth.unauthorized")) => json({ message }, 403);
 
 async function signatureValid(auth: AuthRuntime, url: URL): Promise<boolean> {
 	const expires = Number(url.searchParams.get("expires"));
@@ -55,7 +55,7 @@ async function verifyLink(
 	[id, hash]: string[],
 ): Promise<Response> {
 	if (!(await signatureValid(auth, new URL(request.url)))) {
-		return forbidden("Invalid signature.");
+		return forbidden(t("auth.verify.invalid_signature"));
 	}
 	const row = await auth.row(request);
 	const away = await signInFirst(auth, request, row);

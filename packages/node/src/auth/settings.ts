@@ -52,6 +52,14 @@ function assertConfig<U extends AuthUserRow>(
 	if (settings.verify !== null && config.mail?.verifyEmail === undefined) {
 		throw new Error("auth.emailVerification needs mail.verifyEmail to send the link.");
 	}
+	assertAppUrl(config, settings);
+}
+
+/** A Host header must never pick the origin of a link in a mail. */
+function assertAppUrl<U extends AuthUserRow>(config: AuthConfig<U>, settings: AuthSettings<U>) {
+	if ((settings.reset !== null || settings.verify !== null) && config.appUrl === undefined) {
+		throw new Error("auth.appUrl is required when the auth pages send mail links.");
+	}
 }
 
 const resetSettings = (reset: PasswordResetOptions | null) =>

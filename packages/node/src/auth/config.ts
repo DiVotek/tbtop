@@ -123,7 +123,7 @@ export interface AuthConfig<U extends AuthUserRow = AuthUserRow> {
 	 * Without it sign-ins are throttled per email only.
 	 */
 	clientIp?(request: Request): string | null | undefined;
-	/** Origin of the links in mails (default the request's own, e.g. `https://example.com`). */
+	/** Origin of the links in mails, e.g. `https://example.com`; required with reset or verification. */
 	appUrl?: string;
 	/** The issuer an authenticator app shows (default the panel's brand). */
 	appName?: string;

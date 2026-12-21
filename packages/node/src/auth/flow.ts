@@ -92,6 +92,6 @@ export async function signedIn(auth: AuthRuntime, request: Request): Promise<Aut
 	return row;
 }
 
-/** Absolute link for a mail: `appUrl`, else the request's own origin. */
-export const mailUrl = (auth: AuthRuntime, request: Request, path: string): string =>
-	new URL(path, auth.settings.config.appUrl ?? request.url).href;
+/** Absolute link for a mail, always on `appUrl` (settings require it when mail links are on). */
+export const mailUrl = (auth: AuthRuntime, path: string): string =>
+	new URL(path, auth.settings.config.appUrl).href;

@@ -47,6 +47,34 @@ describe("auth: password reset", () => {
 		);
 	});
 
+	test("two requests racing on one token redeem it once", async () => {
+		const { visit, mailbox } = await authPanel();
+		const browser = visit();
+		await submit(browser, "/admin/forgot-password/forms/forgot", { email: "max@x.dev" });
+		const page = pathOf(mailbox.resets[0]?.url ?? "");
+		const form = page.replace(/\?.*$/, "/forms/reset");
+		const body = (password: string) => ({
+			email: "max@x.dev",
+			password,
+			password_confirmation: password,
+		});
+		const racers = [visit(), visit()];
+		await Promise.all(racers.map((racer, i) => submit(racer, form, body(`racer-pass-${i}`))));
+		const errors = await Promise.all(
+			racers.map(async (racer) => (await props(racer, page)).errors),
+		);
+		expect(errors.filter((bag) => JSON.stringify(bag).includes("invalid"))).toHaveLength(1);
+	});
+
+	test("mail links use appUrl, never the request's Host", async () => {
+		const { visit, mailbox } = await authPanel({ appUrl: "https://admin.example" });
+		await submit(visit(), "/admin/forgot-password/forms/forgot", { email: "max@x.dev" });
+		expect(mailbox.resets[0]?.url ?? "").toStartWith(
+			"https://admin.example/admin/reset-password/",
+		);
+		await expect(authPanel({ appUrl: undefined })).rejects.toThrow("auth.appUrl is required");
+	});
+
 	test("one mail a minute per user", async () => {
 		const { visit, mailbox } = await authPanel();
 		const browser = visit();

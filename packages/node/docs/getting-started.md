@@ -110,6 +110,7 @@ export const admin = createAdmin({
 		users: kyselyUsers(db), // Laravel's users table, Fortify's 2FA columns
 		passwords: { hash: (p) => Bun.password.hash(p), verify: (p, h) => Bun.password.verify(p, h) },
 		secret: process.env.APP_KEY, // 32+ chars: signs links, encrypts 2FA secrets
+		appUrl: process.env.APP_URL, // origin of mailed links; required with reset or verification
 		mail: {
 			resetPassword: (user, url) => mailer.send(user.email, "Reset your password", url),
 			verifyEmail: (user, url) => mailer.send(user.email, "Verify your email", url),
@@ -146,7 +147,7 @@ from `users` on each request, and the client sees it without `password`,
   session and remember cookie out (Laravel's AuthenticateSession).
 - **Links**: a reset token is signed, not stored (`expires.hmac(user, password hash)`),
   so it expires in `expire` minutes (60) and works once; the verification link is a
-  signed URL checked against the signed-in user. Behind a proxy set `appUrl`.
+  signed URL checked against the signed-in user. Mailed links always use `appUrl`, never the Host header.
 - **2FA**: SHA-1, six digits, 30 s, one step of drift, no replay; eight
   recovery codes shown once; the secret and codes are AES-GCM under `secret`
   (not Laravel's `encrypt()`, so 2FA is per stack even on a shared table).
