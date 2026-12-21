@@ -1,5 +1,12 @@
 # Tabletop for Go
 
+[![Go Reference](https://pkg.go.dev/badge/github.com/DiVotek/tbtop/packages/go/admin.svg)](https://pkg.go.dev/github.com/DiVotek/tbtop/packages/go/admin)
+
+> Part of [Tabletop](https://github.com/DiVotek/tbtop): the same admin DSL and React client in
+> [PHP](https://github.com/DiVotek/tbtop/tree/main/packages/php), Go,
+> [Rust](https://github.com/DiVotek/tbtop/tree/rust/packages/rust) and
+> [Node.js](https://github.com/DiVotek/tbtop/tree/main/packages/node).
+
 An admin panel builder for [Laravel for Go](https://laravel.com/go/docs): the Go port of
 `tbtop/admin`. Pages, tables, forms and actions are written in Go and rendered by the
 `@tbtop/inertia-admin` React client over Inertia.
