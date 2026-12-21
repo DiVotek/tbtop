@@ -16,14 +16,21 @@ export interface ProfileCore {
 	updatePassword(ctx: ActionCtx): Promise<Effects>;
 }
 
-/** A new email is lowercase (as Breeze) and unique among users; a stored mixed-case one still saves the name. */
+/**
+ * A new email is lowercase (as Breeze) and unique among users; a stored mixed-case one
+ * still saves the name. Uniqueness is checked only after the current password, so the
+ * form can't probe which addresses have an account.
+ */
 async function profileInput(auth: AuthRuntime, row: AuthUserRow, ctx: ActionCtx) {
 	const changed = ctx.form.email !== row.email;
 	const email = ["required", "string", ...(changed ? ["lowercase"] : []), "email", "max:255"];
 	const form = await check(ctx.form, { name: ["required", "string", "max:255"], email });
-	const owner = changed ? await auth.users.findByEmail(String(form.email)) : null;
-	if (owner !== null && String(owner.id) !== String(row.id)) {
-		throw fail("email", t("auth.profile.email_taken"));
+	if (changed) {
+		await confirmCurrentPassword(auth, row, ctx.form.current_password);
+		const owner = await auth.users.findByEmail(String(form.email));
+		if (owner !== null && String(owner.id) !== String(row.id)) {
+			throw fail("email", t("auth.profile.email_taken"));
+		}
 	}
 	return { name: String(form.name), email: String(form.email), changed };
 }
@@ -35,9 +42,6 @@ async function profileInput(auth: AuthRuntime, row: AuthUserRow, ctx: ActionCtx)
 async function updateProfile(auth: AuthRuntime, ctx: ActionCtx): Promise<Effects> {
 	const row = await signedIn(auth, ctx.request);
 	const { name, email, changed } = await profileInput(auth, row, ctx);
-	if (changed) {
-		await confirmCurrentPassword(auth, row, ctx.form.current_password);
-	}
 	const reverify = changed && needsVerification(auth, { ...row, email_verified_at: null });
 	const patch = { name, email, ...(reverify ? { email_verified_at: null } : {}) };
 	await auth.users.update(row.id, patch);

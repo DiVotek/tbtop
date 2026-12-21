@@ -32,6 +32,9 @@ async function assets(): Promise<string> {
  * DEMO ONLY, never deploy: admin@admin.com / password is a public login, which is why
  * server.ts binds to loopback. A real app passes kyselyUsers(db), its mailer and APP_KEY.
  */
+if (production && process.env.TBTOP_DEMO !== "1") {
+	throw new Error("The demo's public login must not run in production: set TBTOP_DEMO=1 to insist.");
+}
 if (production && process.env.APP_KEY === undefined) {
 	throw new Error("Set APP_KEY (32+ characters) to run the demo in production mode.");
 }

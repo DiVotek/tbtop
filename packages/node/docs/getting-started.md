@@ -149,7 +149,8 @@ from `users` on each request, and the client sees it without `password`,
   so it expires in `expire` minutes (60) and works once; the verification link is a
   signed URL checked against the signed-in user. Mailed links always use `appUrl`, never the Host header.
 - **2FA**: SHA-1, six digits, 30 s, one step of drift, no replay; eight
-  recovery codes shown once; the secret and codes are AES-GCM under `secret`
+  recovery codes shown once (flashed in the session, which `cookieSessions` encrypts,
+  and dropped on sign-out); the secret and codes are AES-GCM under `secret`
   (not Laravel's `encrypt()`, so 2FA is per stack even on a shared table).
 - **Your own view**: each page takes `view(s, core)`, where `core` is that page's
   security core (`authenticate`, `sendLink`, `challenge`, the profile's forms…),

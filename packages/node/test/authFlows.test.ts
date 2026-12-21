@@ -142,6 +142,25 @@ describe("auth: profile", () => {
 		expect(users.rows[0]?.email).toBe("new@x.dev");
 	});
 
+	test("a taken email is only revealed after the current password", async () => {
+		const { visit, users } = await authPanel();
+		users.rows.push({ id: 2, name: "Ann", email: "ann@x.dev", password: "x" });
+		const browser = visit();
+		await signIn(browser);
+		const body = { name: "Max", email: "ann@x.dev" };
+		await submit(browser, "/admin/profile/forms/profile", body);
+		expect(Object.keys((await props(browser, "/admin/profile")).errors as object)).toEqual([
+			"current_password",
+		]);
+		await submit(browser, "/admin/profile/forms/profile", {
+			...body,
+			current_password: "secret-password",
+		});
+		expect((await props(browser, "/admin/profile")).errors).toEqual({
+			email: "The email has already been taken.",
+		});
+	});
+
 	test("a password change keeps this session and ends the others", async () => {
 		const { visit, users } = await authPanel();
 		const other = visit();
