@@ -185,6 +185,10 @@ async function runScript(code: string, tools: McpTool[], config: CodemodeConfig)
  * same auth and the same refusals. Limits: wall time, calls, log lines.
  */
 export function runTool(tools: McpTool[], config: CodemodeConfig): McpTool {
+	const names = new Set(["run", ...tools.map((tool) => camel(tool.name))]);
+	if (names.size !== tools.length + 1) {
+		throw new TypeError("MCP codemode: two tools would be the same admin.* function.");
+	}
 	return {
 		name: "run",
 		description: describe(tools, config.timeoutMs ?? 20_000, config.maxCalls ?? 500),

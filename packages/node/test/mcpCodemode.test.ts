@@ -258,6 +258,20 @@ describe("MCP codemode (run)", () => {
 		);
 	});
 
+	test("tools that would be the same admin.* function are refused", () => {
+		const tool = (name: string) => ({
+			name,
+			description: "",
+			inputSchema: {},
+			annotations: {},
+			call: () => Promise.reject(new Error("unused")),
+		});
+		expect(() =>
+			runTool([tool("site_save"), tool("site-save")], { engine: quickjsEngine() }),
+		).toThrow("two tools would be the same admin.* function");
+		expect(() => runTool([tool("run")], { engine: quickjsEngine() })).toThrow();
+	});
+
 	test("an empty script is refused without running", async () => {
 		expect((await run("  ")).data).toEqual({ message: "Pass the script as `code`." });
 	});
