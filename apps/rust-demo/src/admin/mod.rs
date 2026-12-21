@@ -42,7 +42,8 @@ pub fn panel() -> TabletopAdmin {
 fn mcp() -> McpConfig {
     McpConfig::new(|request: McpRequest| async move {
         let expected = std::env::var("MCP_TOKEN").unwrap_or_default();
-        if expected.is_empty() || request.bearer_token() != Some(expected.as_str()) {
+        let sent = request.bearer_token().unwrap_or_default();
+        if expected.is_empty() || !same_secret(sent, &expected) {
             return Ok(None);
         }
         let admin = User::query()
@@ -53,4 +54,15 @@ fn mcp() -> McpConfig {
     })
     .fetch_remote(PublicOnlyFetch::new())
     .codemode(Codemode::new())
+}
+
+/// Compares a sent secret with the expected one in time that does not depend on where they
+/// differ (only on the length).
+fn same_secret(sent: &str, expected: &str) -> bool {
+    sent.len() == expected.len()
+        && sent
+            .bytes()
+            .zip(expected.bytes())
+            .fold(0u8, |diff, (a, b)| diff | (a ^ b))
+            == 0
 }

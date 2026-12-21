@@ -90,6 +90,8 @@ fn stats_row(s: &S) -> Result<Node, AdminError> {
                         .get("months")
                         .and_then(Value::as_str)
                         .and_then(|m| m.parse().ok())
+                        // Only the periods the filter offers.
+                        .filter(|m| [1, 6, 12].contains(m))
                         .unwrap_or(6);
                     let since = laravel::now().minus((months * 30).days()).timestamp();
                     let recent = posts().filter(Post::created_at.ge(since)).count().await?;
