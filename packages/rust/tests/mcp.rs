@@ -994,6 +994,6 @@ async fn a_tool_call_that_never_answers_stops_at_the_deadline() {
     assert!(failed, "{text}");
     assert_eq!(
         text,
-        r#"{"message":"The script stopped after 1 call: The script ran past 0.1s.","logs":[],"calls":1}"#
+        r#"{"message":"The script stopped after 1 call: The script ran past 0.1s while its last call was still running; that call may still complete.","logs":[],"calls":1}"#
     );
 }

@@ -259,7 +259,10 @@ impl Budget {
 
     /// Stops the script for running out of time, and says so.
     fn overdue(&mut self) -> String {
-        let reason = format!("The script ran past {}s.", seconds(self.timeout));
+        let reason = format!(
+            "The script ran past {}s while its last call was still running; that call may still complete.",
+            seconds(self.timeout)
+        );
         self.stop(reason.clone());
         reason
     }
