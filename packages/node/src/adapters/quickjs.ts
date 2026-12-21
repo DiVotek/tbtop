@@ -48,7 +48,8 @@ export function quickjsEngine(options: QuickJSEngineOptions = {}): CodeEngine {
 	return {
 		async run(code, api, limits) {
 			const ctx = (await load()).newContext();
-			ctx.runtime.setMemoryLimit(options.memoryBytes ?? 64 * 1024 * 1024);
+			const memoryBytes = options.memoryBytes ?? 64 * 1024 * 1024;
+			ctx.runtime.setMemoryLimit(memoryBytes);
 			ctx.runtime.setMaxStackSize(1024 * 1024);
 			ctx.runtime.setInterruptHandler(() => Date.now() > limits.deadline);
 			const logs: string[] = [];
@@ -59,7 +60,7 @@ export function quickjsEngine(options: QuickJSEngineOptions = {}): CodeEngine {
 				if (result.error !== undefined) {
 					const error = ctx.dump(result.error) as { message?: unknown } | unknown;
 					result.error.dispose();
-					throw new CodeError(messageOf(error, limits.deadline), logs);
+					throw new CodeError(messageOf(error, limits.deadline, memoryBytes), logs);
 				}
 				const text = ctx.getString(result.value);
 				result.value.dispose();
@@ -71,9 +72,12 @@ export function quickjsEngine(options: QuickJSEngineOptions = {}): CodeEngine {
 	};
 }
 
-function messageOf(error: unknown, deadline: number): string {
+function messageOf(error: unknown, deadline: number, memoryBytes: number): string {
 	if (Date.now() > deadline) {
 		return "The script ran out of time.";
+	}
+	if (/out of memory/i.test(JSON.stringify(error) ?? "")) {
+		return `The script used more than ${Math.floor(memoryBytes / 1048576)} MiB.`;
 	}
 	if (error !== null && typeof error === "object" && "message" in error) {
 		const { name, message } = error as { name?: unknown; message?: unknown };
@@ -115,7 +119,10 @@ function install(ctx: QuickJSAsyncContext, api: Record<string, HostFunction>, lo
 		const raw = __admin, log = __log, print = ${PRINT};
 		const admin = {};
 		for (const name of ${names}) {
-			admin[name] = (args) => JSON.parse(raw["__" + name](args === undefined ? undefined : JSON.stringify(args)));
+			admin[name] = (args) => {
+				if (args !== undefined && (args === null || typeof args !== "object" || Array.isArray(args))) throw new TypeError("admin." + name + "() takes an object of arguments.");
+				return JSON.parse(raw["__" + name](args === undefined ? undefined : JSON.stringify(args)));
+			};
 		}
 		globalThis.admin = Object.freeze(admin);
 		globalThis.console = Object.freeze({ log: (...v) => log(v.map(print).join(" ")) });

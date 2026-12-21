@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"runtime/metrics"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/dop251/goja"
@@ -18,8 +20,8 @@ import (
 // admin.search(args), admin.query(args), admin.execute(args) (and each host
 // Tool by its camelCase name) in a fresh goja sandbox, behind the same auth
 // and refusals as a direct call. The sandbox has no network, files or
-// timers. goja has no heap limit: a script can still allocate until the
-// process runs short, so serve run only to callers you trust that far.
+// timers. goja has no heap of its own, so MemoryBytes guards the process
+// heap instead: a script that grows it past the limit is interrupted.
 //
 // Experimental: the tool's name, arguments and answer may change in a minor.
 type Codemode struct {
@@ -27,6 +29,10 @@ type Codemode struct {
 	Timeout time.Duration
 	// MaxCalls is how many tool calls one script may make; default 500.
 	MaxCalls int
+	// MemoryBytes is how far the process heap may grow while a script runs
+	// before it is interrupted; default 64 MiB. goja has no heap of its own,
+	// so this is a guard sampled every 20ms, not a hard cap.
+	MemoryBytes uint64
 }
 
 // Log lines kept per run, and characters per line: a runaway loop cannot flood the answer.
@@ -41,6 +47,50 @@ func (c *Codemode) timeout() time.Duration {
 	}
 
 	return 20 * time.Second
+}
+
+func (c *Codemode) memoryBytes() uint64 {
+	if c.MemoryBytes > 0 {
+		return c.MemoryBytes
+	}
+
+	return 64 << 20
+}
+
+func heapBytes() uint64 {
+	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	metrics.Read(sample)
+	if sample[0].Value.Kind() != metrics.KindUint64 {
+		return 0
+	}
+
+	return sample[0].Value.Uint64()
+}
+
+// guardMemory interrupts vm once the heap grows past limit from where it
+// started; the returned stop ends the watch.
+func guardMemory(vm *goja.Runtime, limit uint64, tripped *atomic.Bool) (stop func()) {
+	done := make(chan struct{})
+	start := heapBytes()
+	go func() {
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				if heap := heapBytes(); heap > start && heap-start > limit {
+					tripped.Store(true)
+					vm.Interrupt("memory")
+
+					return
+				}
+			}
+		}
+	}()
+
+	return func() { close(done) }
 }
 
 func (c *Codemode) maxCalls() int {
@@ -222,8 +272,13 @@ func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call
 	b := &budget{max: c.maxCalls(), timeout: c.timeout(), deadline: time.Now().Add(c.timeout()), vm: vm}
 	timer := time.AfterFunc(c.timeout(), func() { vm.Interrupt("timeout") })
 	defer timer.Stop()
+	var tripped atomic.Bool
+	defer guardMemory(vm, c.memoryBytes(), &tripped)()
 	logs := []string{}
 	value, err := c.script(vm, r, code, tools, call, b, &logs)
+	if tripped.Load() && b.stopped == "" {
+		b.stopped = fmt.Sprintf("The script used more than %d MiB.", c.memoryBytes()>>20)
+	}
 	if b.stopped != "" && err == nil {
 		err = errors.New(b.stopped)
 	}
@@ -295,6 +350,7 @@ const codemodeSetup = `(() => {
 	const admin = {};
 	for (const name of Object.keys(raw)) {
 		admin[name] = (args) => {
+			if (args !== undefined && (args === null || typeof args !== "object" || Array.isArray(args))) throw new TypeError("admin." + name + "() takes an object of arguments.");
 			return JSON.parse(raw[name](args === undefined ? undefined : JSON.stringify(args)));
 		};
 	}

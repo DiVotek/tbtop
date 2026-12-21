@@ -189,12 +189,37 @@ func TestAnEmptyScriptIsRefused(t *testing.T) {
 	}
 }
 
-func TestAHostToolNamedRunDoesNotStart(t *testing.T) {
-	err := start(mcp.New(panel("posts"), mcp.Config{
-		Authenticate: func(*web.Request) any { return "ada" },
-		Tools:        []mcp.Tool{{Name: "run", Call: func(*web.Request, map[string]any) (any, error) { return nil, nil }}},
-	}))
+// "run" is reserved only while Codemode is on: a host tool of that name keeps working without it.
+func TestAHostToolNamedRunClashesOnlyWithCodemode(t *testing.T) {
+	config := func(codemode *mcp.Codemode) mcp.Config {
+		return mcp.Config{
+			Authenticate: func(*web.Request) any { return "ada" },
+			Tools:        []mcp.Tool{{Name: "run", Call: func(*web.Request, map[string]any) (any, error) { return nil, nil }}},
+			Codemode:     codemode,
+		}
+	}
+	if err := start(mcp.New(panel("posts"), config(nil))); err != nil {
+		t.Fatalf("without Codemode: %v", err)
+	}
+	err := start(mcp.New(panel("posts"), config(&mcp.Codemode{})))
 	if err == nil || !strings.Contains(err.Error(), `"run" is declared twice`) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestArgumentsThatAreNotAnObjectAreRefused(t *testing.T) {
+	var saved []any
+	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "ada", `admin.siteSave([1]);`)
+	if !got.isError || got.body["message"] != "The script stopped after 0 calls: TypeError: admin.siteSave() takes an object of arguments." {
+		t.Fatalf("got %s", toJSON(got.body))
+	}
+}
+
+func TestTheMemoryGuardStopsAScriptThatAllocates(t *testing.T) {
+	var saved []any
+	got := run(t, codemodeClient(t, &mcp.Codemode{MemoryBytes: 32 << 20}, &saved), "ada",
+		`const a = []; while (true) a.push("x".repeat(1e5) + a.length);`)
+	if !got.isError || got.body["message"] != "The script stopped after 0 calls: The script used more than 32 MiB." {
+		t.Fatalf("got %s", toJSON(got.body))
 	}
 }

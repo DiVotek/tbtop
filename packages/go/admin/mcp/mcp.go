@@ -135,7 +135,10 @@ func (s *Server) Register(app *laravel.Registrar) error {
 	if s.config.Authenticate == nil {
 		return errors.New("mcp: Config.Authenticate is required: without it the panel would be served to anyone")
 	}
-	builtIn := []string{"search", "query", "execute", "run"}
+	builtIn := []string{"search", "query", "execute"}
+	if s.config.Codemode != nil {
+		builtIn = append(builtIn, "run")
+	}
 	seen := map[string]bool{}
 	for _, tool := range s.config.Tools {
 		switch {

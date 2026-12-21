@@ -164,6 +164,34 @@ describe("MCP codemode (run)", () => {
 		expect(data.message).toBe("The script stopped after 0 calls: The script ran out of time.");
 	});
 
+	test("arguments that are not an object are refused", async () => {
+		const { data } = await run(`admin.query([1]);`);
+		expect(data.message).toBe(
+			"The script stopped after 0 calls: TypeError: admin.query() takes an object of arguments.",
+		);
+	});
+
+	test("the heap limit stops a script that allocates", async () => {
+		const app = createAdmin({
+			allowGuests: true,
+			prefix: "/admin",
+			pages,
+			driver,
+			mcp: {
+				authenticate: () => ({ name: "agent" }),
+				codemode: { engine: quickjsEngine({ memoryBytes: 16 * 1024 * 1024 }) },
+			},
+		});
+		const { data, isError } = await run(
+			`const a = []; while (true) a.push("x".repeat(1e5) + a.length);`,
+			app as never,
+		);
+		expect(isError).toBe(true);
+		expect(data.message).toBe(
+			"The script stopped after 0 calls: The script used more than 16 MiB.",
+		);
+	});
+
 	test("an empty script is refused without running", async () => {
 		expect((await run("  ")).data).toEqual({ message: "Pass the script as `code`." });
 	});
