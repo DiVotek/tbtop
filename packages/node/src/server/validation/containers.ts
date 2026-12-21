@@ -7,24 +7,23 @@
  */
 export function validatedValue(
 	value: unknown,
-	pattern: string,
-	list: readonly string[],
-	patterns: string[],
-	locales: string[],
+	target: { pattern: string; list: readonly string[] },
+	scope: { patterns: string[]; locales: string[] },
 ): unknown {
 	if (
-		!list.includes("array") ||
+		!target.list.includes("array") ||
 		value === null ||
 		typeof value !== "object" ||
 		Array.isArray(value) ||
-		!translatableContainer(pattern, patterns, locales)
+		!translatableContainer(target.pattern, scope.patterns, scope.locales)
 	) {
 		return value;
 	}
 	const translations = value as Record<string, unknown>;
 	const out: Record<string, unknown> = {};
 	for (const [key, v] of Object.entries(translations)) {
-		if (!locales.includes(key) && LOCALE_KEY.test(key) && sameShape(v, translations, locales)) {
+		const inactive = !scope.locales.includes(key) && LOCALE_KEY.test(key);
+		if (inactive && sameShape(v, translations, scope.locales)) {
 			out[key] = v;
 		}
 	}

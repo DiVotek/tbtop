@@ -63,11 +63,7 @@ export async function validate(
 		} else if (dataHas(data, target.key)) {
 			// A copy: a member written later must not edit the input it is read from.
 			const value = structuredClone(dataGet(data, target.key));
-			dataSet(
-				validated,
-				target.key,
-				validatedValue(value, target.pattern, target.list, patterns, locales),
-			);
+			dataSet(validated, target.key, validatedValue(value, target, { patterns, locales }));
 		}
 	}
 	return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, validated };
