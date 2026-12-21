@@ -44,11 +44,17 @@ impl inertia::Middleware for PanelInertia {
         let title = escape_html(prop("title"));
         let brand = escape_html(&self.config.brand.name);
         let head_extra = self.config.head_html.as_deref().unwrap_or("");
+        let client = match self.config.client {
+            super::panel::PanelClient::Embedded => super::panel::client_head_tags(|path| {
+                laravel::url::vendor_asset(super::panel::CLIENT_NAMESPACE, path)
+            }),
+            super::panel::PanelClient::Host => String::new(),
+        };
         let style_class = self.config.appearance.style_preset_class();
         Ok(Html::raw(format!(
             "<!DOCTYPE html><html lang=\"{lang}\" class=\"{style_class}\">\
              <head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-             {theme}<title>{title} — {brand}</title>{head}{head_extra}</head>\
+             {theme}<title>{title} — {brand}</title>{client}{head}{head_extra}</head>\
              <body class=\"font-sans antialiased\">{body}</body></html>",
             theme = self.theme_script(),
             head = page.head(),

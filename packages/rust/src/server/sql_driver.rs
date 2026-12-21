@@ -7,6 +7,7 @@
 //! `database-postgres`, `database-mysql`), which forward to `laravel-rust`'s.
 
 mod bind;
+mod form;
 mod related;
 #[cfg(test)]
 mod related_tests;

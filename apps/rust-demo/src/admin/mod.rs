@@ -20,6 +20,9 @@ pub fn panel() -> TabletopAdmin {
         .require_auth("/admin/login")
         .user_menu_items([UserMenuItem::new("Profile", "/admin/profile").icon("user")])
         .locales(["en", "uk"])
+        // The demo builds the client from packages/client/src with Vite (hot reload while it
+        // changes). A host without a client of its own leaves this out and gets the embedded one.
+        .host_client()
         .head_html(vite::head());
 
     // The package ships no database-backed notification store yet: the bell is in-memory.

@@ -263,6 +263,9 @@ pub struct PanelConfig {
     /// panel's routes in the `web` group. Set it with [`PanelConfig::inertia_version`].
     pub inertia_version: Option<String>,
     pub head_html: Option<String>,
+    /// The client that renders the panel: the embedded prebuilt one by default, or the
+    /// host's own build ([`PanelConfig::host_client`]).
+    pub client: super::PanelClient,
     pub extra_nav: Vec<NavItem>,
     pub user_menu_items: Vec<UserMenuItem>,
     pub chrome: Option<Arc<dyn Chrome>>,
@@ -315,6 +318,7 @@ impl Default for PanelConfig {
             inertia_component: "admin/page".into(),
             inertia_version: None,
             head_html: None,
+            client: super::PanelClient::Embedded,
             extra_nav: Vec::new(),
             user_menu_items: Vec::new(),
             chrome: None,
@@ -366,6 +370,14 @@ impl PanelConfig {
     /// `version()` returns the same value.
     pub fn inertia_version(mut self, version: impl Into<String>) -> Self {
         self.inertia_version = Some(version.into());
+        self
+    }
+
+    /// Renders the panel with the host's own build of `@tbtop/inertia-admin` instead of the
+    /// embedded client: the host adds its Vite tags with [`PanelConfig::head_html`] and serves
+    /// its build. For a host that develops the client, or registers fields of its own in it.
+    pub fn host_client(mut self) -> Self {
+        self.client = super::PanelClient::Host;
         self
     }
 

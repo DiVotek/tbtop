@@ -48,7 +48,7 @@ pub use page_url::{PageUrlError, PageUrls};
 pub use panel::{
     Appearance, Brand, Chrome, DefaultChrome, Disk, EnvironmentIndicator, InMemoryDisk,
     InMemoryNotificationStore, NavBadge, NavItem, Notification, NotificationStore, Page,
-    PanelConfig, StorageDisk, StoredFile, UserMenuItem, json_map, vite_dev_tags,
+    PanelClient, PanelConfig, StorageDisk, StoredFile, UserMenuItem, json_map, vite_dev_tags,
     vite_manifest_tags,
 };
 pub use relation::{RelatedField, RelationKind, RelationLink};

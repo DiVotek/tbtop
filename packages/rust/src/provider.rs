@@ -160,6 +160,18 @@ impl ServiceProvider for TabletopServiceProvider {
             app.migrations().add(migrations());
         }
 
+        // The embedded client's files at /vendor/tbtop-admin/, once for every panel on it.
+        if self
+            .panels
+            .iter()
+            .any(|p| p.config.client == crate::server::PanelClient::Embedded)
+        {
+            app.routing().assets(
+                crate::server::panel::CLIENT_NAMESPACE,
+                crate::server::panel::client_bundle(),
+            );
+        }
+
         let panels: Vec<Arc<TabletopAdmin>> = self.panels.iter().cloned().map(Arc::new).collect();
         let guard = self.guard.clone();
         app.routing().web(move |route| {
