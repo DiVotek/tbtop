@@ -81,6 +81,16 @@ export class Richtext<N extends string = string> extends Field<N, Record<string,
 		return this.set("placeholder", text);
 	}
 
+	/**
+	 * Lets the editor insert pictures from the media library: toolbar "Image" and /image
+	 * open the media picker, a dropped or pasted image file is uploaded to the library.
+	 * Stored as {type: "image", version: 1, mediaId, src, alt}: mediaId is what a site
+	 * renders, src only the editor preview. Needs the panel's media library.
+	 */
+	images(value = true): this {
+		return this.set("images", value);
+	}
+
 	/** Block kinds the editor inserts as cards; each validated against its fields on save. */
 	embeds(embeds: Embed[]): this {
 		const kinds = new Set<string>();
