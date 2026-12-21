@@ -10,10 +10,13 @@ const BUSY = "The server is busy: no sandbox came free in time.";
  * time, so each running script takes a module of its own and gives it back.
  * The pool grows to the number of scripts running at once.
  */
-class ModulePool {
+export class ModulePool {
 	private readonly idle: QuickJSAsyncWASMModule[] = [];
-	/** Each takes a module given back, or (past its wait) answers false and leaves it. */
-	private readonly waiting: ((module: QuickJSAsyncWASMModule) => boolean)[] = [];
+	/**
+	 * Each takes a module given back (null: a slot came free, make one), or,
+	 * past its wait, answers false and leaves it.
+	 */
+	private readonly waiting: ((module: QuickJSAsyncWASMModule | null) => boolean)[] = [];
 	private made = 0;
 
 	constructor(
@@ -44,17 +47,18 @@ class ModulePool {
 			this.made++;
 			return this.create().catch((error: unknown) => {
 				this.made--;
+				this.waiting.shift()?.(null);
 				throw error;
 			});
 		}
 		return new Promise((resolve, reject) => {
-			const waiter = (module: QuickJSAsyncWASMModule) => {
+			const waiter = (module: QuickJSAsyncWASMModule | null) => {
 				clearTimeout(timer);
 				if (Date.now() > waitUntil) {
 					reject(new CodeError(BUSY));
 					return false;
 				}
-				resolve(module);
+				resolve(module ?? this.take(waitUntil));
 				return true;
 			};
 			const timer = setTimeout(
