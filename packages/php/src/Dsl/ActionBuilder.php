@@ -136,22 +136,6 @@ final class ActionBuilder implements JsonSerializable
     }
 
     /**
-     * Deprecated (removed in 1.0): use url(), plus openUrlInNewTab() for a new tab.
-     *
-     * @deprecated Use url() and openUrlInNewTab().
-     */
-    public function visit(string $href, bool $newTab = false): self
-    {
-        $canon = $newTab ? 'url()->openUrlInNewTab()' : 'url()';
-        trigger_error(
-            "ActionBuilder::visit() is deprecated and will be removed in 1.0. Use {$canon} instead.",
-            E_USER_DEPRECATED,
-        );
-
-        return $this->url($href)->openUrlInNewTab($newTab);
-    }
-
-    /**
      * Submit spec: one of the mutually exclusive action specs (url/submit/
      * handle/modal/custom) — setting a second one throws. With $form omitted,
      * submits the form the action is rendered inside; pass a form name to

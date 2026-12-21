@@ -1,20 +1,11 @@
-import { Link } from "@inertiajs/react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { isExternalUrl } from "../lib/externalUrl";
 import { type IconDef, NodeIcon } from "../ui/node-icon";
-
-interface SectionHeaderAction {
-	label: string;
-	url: string;
-}
 
 interface SectionHeaderProps {
 	title?: string;
 	description?: string;
 	icon?: IconDef;
-	/** @deprecated Legacy hand-built payloads only; rendered before `actions`. Removed in 1.0. */
-	action?: SectionHeaderAction;
 	/** Already-rendered header-row actions (options.actions). */
 	actions?: ReactNode;
 	collapsible?: boolean;
@@ -33,14 +24,13 @@ export function SectionHeader({
 	title,
 	description,
 	icon,
-	action,
 	actions,
 	collapsible,
 	open,
 	onToggle,
 	variant,
 }: SectionHeaderProps) {
-	if (!title && !description && !icon && !action && actions === undefined) {
+	if (!title && !description && !icon && actions === undefined) {
 		return null;
 	}
 	const Heading = variant === undefined ? "h2" : "h3";
@@ -73,11 +63,10 @@ export function SectionHeader({
 	);
 	return (
 		<div className="flex flex-col gap-1">
-			{action || actions !== undefined ? (
+			{actions !== undefined ? (
 				<div className="flex items-center justify-between gap-2">
 					{titleRow}
 					<div className="flex shrink-0 items-center gap-2" data-testid="section-actions">
-						{action && <SectionActionLink action={action} />}
 						{actions}
 					</div>
 				</div>
@@ -86,23 +75,5 @@ export function SectionHeader({
 			)}
 			{description && <p className="text-sm text-muted-foreground">{description}</p>}
 		</div>
-	);
-}
-
-const ACTION_CLASS = "shrink-0 text-sm text-muted-foreground hover:text-foreground";
-
-// Inertia's <Link> only handles same-origin routes; anything else is a normal browser navigation.
-function SectionActionLink({ action }: { action: SectionHeaderAction }) {
-	if (isExternalUrl(action.url)) {
-		return (
-			<a href={action.url} className={ACTION_CLASS} data-testid="section-action">
-				{action.label}
-			</a>
-		);
-	}
-	return (
-		<Link href={action.url} className={ACTION_CLASS} data-testid="section-action">
-			{action.label}
-		</Link>
 	);
 }

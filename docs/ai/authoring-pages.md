@@ -295,11 +295,8 @@ header `'actions'`, a `'collapsible'` toggle, fields, tables — sits inside the
 click on it also navigates. Nested interactive content inside a link is standard HTML
 behavior and is not guarded; keep linked sections read-only.
 
-**Deprecated `'action'`.** The old `'action' => ['label' => …, 'url' => …]` still works
-until 1.0: it raises one `E_USER_DEPRECATED` and is rewritten server-side into
-`'actions'` holding one `url()->link()->size('sm')` action. The look changes — it renders
-with action-link styling (primary color) instead of the old muted link. Combining
-`'action'` and `'actions'` throws; migrate to `'actions' => [$s->action(...)->url(...)->link()]`.
+**Removed `'action'`.** The old `'action' => ['label' => …, 'url' => …]` option was removed
+in 0.10 and now throws; write `'actions' => [$s->action(...)->url(...)->link()]`.
 
 `->columnSpan(int|array $span)` / `->columnStart(int|array $start)` are fluent
 methods on `Field` only (same int-or-breakpoint-object shape, 1-8) — `Node`
@@ -874,17 +871,17 @@ inline editor for text / number / select columns. Typical use:
 `Column::make('price')->numberInput()->step('0.01')->suffix('USD')`.
 
 **Badges.** `badge()` maps a stored value to its text and color, keyed by the raw value. It
-takes one of three forms, on `Column` and on `displayValue(...)` alike:
+takes one of two forms, on `Column` and on `displayValue(...)` alike:
 
 - an inline map — `['in_progress' => ['label' => __('In progress'), 'color' => Color::Warning]]`.
   Both keys are optional, so `['color' => ...]` or `['label' => ...]` alone works;
 - an enum class — `badge(OrderStatus::class)` reads `HasLabel`/`HasColor` from
   `Tbtop\Admin\Contracts\` (Filament-compatible signatures), keys by `->value` (`->name` for a
   pure enum) and falls back to the case name for the label. `displayValue($order->status)`
-  accepts the enum instance directly;
-- the color-only map `['paid' => Color::Success]` — **deprecated, removed in 1.0**. Each call
-  using it raises one `E_USER_DEPRECATED` (Laravel logs it to the `deprecations` channel).
-  Write `['paid' => ['color' => Color::Success]]` instead.
+  accepts the enum instance directly.
+
+The color-only map `['paid' => Color::Success]` was removed in 0.10 and throws; write
+`['paid' => ['color' => Color::Success]]`.
 
 A value missing from the map shows as stored, in gray. An unknown descriptor key (`'colour'`),
 an empty label or a non-string color throws `InvalidArgumentException`. Keys must match what

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Star } from "lucide-react";
-import { registerTableIcon, resolveIcon } from "./iconRegistry";
+import { registerIcon, resolveIcon } from "./iconRegistry";
 
 describe("iconRegistry", () => {
 	test("resolves built-in check icon", () => {
@@ -57,8 +57,8 @@ describe("iconRegistry", () => {
 		expect(resolveIcon(undefined)).toBeUndefined();
 	});
 
-	test("registerTableIcon makes custom icon resolvable", () => {
-		registerTableIcon("my-star", Star);
+	test("registerIcon makes custom icon resolvable", () => {
+		registerIcon("my-star", Star);
 		expect(resolveIcon("my-star")).toBe(Star);
 	});
 });

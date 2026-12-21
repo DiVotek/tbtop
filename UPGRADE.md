@@ -10,6 +10,55 @@ Each breaking change gets a `###` entry under its release's heading, in the PR
 that makes the change. The release tooling refuses a breaking release whose
 heading has none.
 
+## 0.9 → 0.10
+
+0.10.1 is the first 0.10 release (0.10.0 is skipped, see
+[VERSIONING.md](VERSIONING.md#skipped-versions)). It is the last breaking release before 1.0.
+
+### Deprecated link and pagination aliases are removed
+
+Each of these raised an `E_USER_DEPRECATED` since 0.7 or 0.8; read the host's `deprecations`
+log channel to find the calls. The replacements behave the same.
+
+| Removed | Write instead |
+| --- | --- |
+| `TableBuilder::perPage($n)` | `->paginate($n)` (pass the per-page options as the second argument) |
+| `ActionBuilder::visit($href)` | `->url($href)` |
+| `ActionBuilder::visit($href, newTab: true)` | `->url($href)->openUrlInNewTab()` |
+| `NavItem::newTab()` | `->openUrlInNewTab()` |
+| `Command::openInNewTab()` | `->openUrlInNewTab()` |
+| `NotificationAction::openInNewTab()` | `->openUrlInNewTab()` |
+| `Stat::openInNewTab()` | `->openUrlInNewTab()` |
+
+The testing API's `->perPage()` on a table tester is not affected.
+
+### `section()` no longer takes `'action'`
+
+The `'action' => ['label' => …, 'url' => …]` option now throws `InvalidArgumentException`,
+also when its value is `null`. Use a header action:
+
+```php
+$s->section(['title' => 'Pages', 'actions' => [
+    $s->action('open-pages')->label('Open pages')->url('/admin/pages')->link()->size('sm'),
+]], [...]);
+```
+
+On the client, a hand-built section payload's `options.action` is no longer rendered, and
+the `action` key is gone from the `s.section()` builder type.
+
+### `badge()` no longer takes a bare color
+
+A badge map entry must be a descriptor array. `['paid' => Color::Success]` or
+`['paid' => 'success']` now throws `InvalidArgumentException`:
+
+```php
+Column::make('status')->badge(['paid' => ['color' => Color::Success]]);
+```
+
+### `registerTableIcon` is removed from `@tbtop/inertia-admin`
+
+Import `registerIcon` instead; it takes the same arguments.
+
 ## 0.8 → 0.9
 
 ### `@inertiajs/react` is a peer dependency of `@tbtop/inertia-admin`
