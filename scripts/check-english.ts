@@ -7,7 +7,7 @@ const DATA_PATH =
 	/(^|\/)(tests?|__tests__|fixtures?|seeders|factories|lang|locales?|i18n)\/|\.test\.tsx?$|_test\.go$|Test(Case)?\.php$/;
 const BINARY = /\.(png|jpe?g|gif|webp|ico|svg|woff2?|ttf|lock|lockb|sqlite)$/;
 // Build output committed for go:embed: minified dependencies, not our text.
-const BUILT = /^packages\/go\/admin\/client\/bundle\//;
+const BUILT = /^packages\/(go\/admin|rust)\/client\/bundle(\/|$)/;
 
 const ALLOWED: Record<string, string> = {
 	"packages/client/src/fields/slugify.ts": "transliteration table",
