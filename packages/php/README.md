@@ -3,6 +3,12 @@
 [![Latest Version on Packagist](https://img.shields.io/packagist/v/tbtop/admin.svg?style=flat-square)](https://packagist.org/packages/tbtop/admin)
 [![Total Downloads](https://img.shields.io/packagist/dt/tbtop/admin.svg?style=flat-square)](https://packagist.org/packages/tbtop/admin)
 
+> Part of [Tabletop](https://github.com/DiVotek/tbtop): one Laravel admin panel DSL in PHP,
+> [Go](https://github.com/DiVotek/tbtop/tree/main/packages/go),
+> [Rust](https://github.com/DiVotek/tbtop/tree/rust/packages/rust) and
+> [Node.js](https://github.com/DiVotek/tbtop/tree/main/packages/node), rendered by one React
+> client. Website: [tbtop.dev](https://tbtop.dev) · Live demo: [demo.tbtop.dev](https://demo.tbtop.dev)
+
 The PHP half of **Tabletop**, a Laravel admin builder. You compose admin pages
 with a fluent, Filament-shaped PHP DSL (the `S` builder); each page serializes
 to a JSON structure and ships as Inertia props. The companion npm package

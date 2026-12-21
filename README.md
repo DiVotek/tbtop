@@ -1,180 +1,231 @@
-# Tabletop — Laravel + Inertia admin builder
+<h1 align="center">Tabletop</h1>
 
-An admin builder: pages are authored in a PHP DSL, serialized to a JSON
-structure in Inertia props, and rendered by a React interpreter. Filament's
-authoring model, without Livewire.
+<p align="center">
+  <b>Laravel admin panel in PHP, Go and Rust. Node.js too.</b><br>
+  One DSL, one JSON contract, one React client.
+</p>
 
-## Layout
+<p align="center">
+  <a href="https://packagist.org/packages/tbtop/admin"><img src="https://img.shields.io/packagist/v/tbtop/admin.svg?label=tbtop%2Fadmin" alt="Packagist"></a>
+  <a href="https://pkg.go.dev/github.com/DiVotek/tbtop/packages/go/admin"><img src="https://pkg.go.dev/badge/github.com/DiVotek/tbtop/packages/go/admin.svg" alt="Go Reference"></a>
+  <a href="https://www.npmjs.com/package/@tbtop/admin"><img src="https://img.shields.io/npm/v/@tbtop/admin.svg?label=%40tbtop%2Fadmin" alt="npm @tbtop/admin"></a>
+  <a href="https://www.npmjs.com/package/@tbtop/inertia-admin"><img src="https://img.shields.io/npm/v/@tbtop/inertia-admin.svg?label=%40tbtop%2Finertia-admin" alt="npm @tbtop/inertia-admin"></a>
+  <a href="https://github.com/DiVotek/tbtop/actions/workflows/ci.yml"><img src="https://github.com/DiVotek/tbtop/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT"></a>
+</p>
 
-| Package | What it is |
-|---|---|
-| `packages/php` | composer `tbtop/admin` — DSL, controllers, Effects, nav, uploads |
-| `packages/client` | npm `@tbtop/inertia-admin` — render layer + Inertia integration |
-| `packages/contracts` | JSON Schema grammar + kitchen-sink fixture (the contract shared by both sides) |
-| `apps/demo` | Laravel 12 + Inertia v3 reference app (acceptance) |
+<p align="center">
+  <a href="https://tbtop.dev">Website</a> ·
+  <a href="https://docs.tbtop.dev">Docs</a> ·
+  <a href="https://demo.tbtop.dev">Live demo</a> ·
+  <a href="https://tbtop.dev/changelog">Changelog</a> ·
+  <a href="https://tbtop.dev/compare/filament">vs Filament</a> ·
+  <a href="https://tbtop.dev/compare/nova">vs Nova</a>
+</p>
 
-## Run the demo
+<p align="center"><img src="docs/assets/admin-posts.png" alt="The Tabletop admin: the posts table of the demo app" width="860"></p>
+
+Tabletop is an open-source Laravel admin panel builder. You describe pages, tables, forms
+and actions on the server, in your language. Every port emits the same JSON, and one React
+client renders it over Inertia. No Livewire, no hosted service, no per-seat fee.
+
+- **Same vocabulary everywhere.** The builders, option names and Laravel rule strings are the
+  same in PHP, Go, Rust and TypeScript, cased the way each language cases them.
+- **One contract.** A JSON Schema in [`packages/contracts`](packages/contracts) is the wire
+  grammar, and every port is tested against one kitchen-sink fixture, so the sides can't drift.
+- **Your framework stays the owner** of models, policies, queues and validation. Tabletop owns
+  the admin screens, not your architecture.
+
+We build every client project on it, and our own CMS ([tbtop/cms](https://github.com/DiVotek/tbtop-cms)).
+
+## The same table in four languages
+
+PHP (Laravel)
+
+```php
+$s->table('posts')
+    ->columns([
+        Column::make('title')->label('Title')->sortable()->searchable(),
+        Column::make('views')->label('Views')->number()->sortable(),
+    ])
+    ->defaultSort('title', 'asc')
+    ->query(fn () => Post::query());
+```
+
+Go (Laravel for Go)
+
+```go
+s.TableFor[models.Post]().
+	Columns(
+		admin.Col("title").Label("Title").Sortable().Searchable(),
+		admin.Col("views").Label("Views").Number().Sortable(),
+	).
+	DefaultSort("title", "asc")
+```
+
+TypeScript (Node.js, Bun, Workers)
+
+```ts
+s.table("posts")
+	.columns([
+		Column.make("title").label("Title").sortable().searchable(),
+		Column.make("views").label("Views").number().sortable(),
+	])
+	.defaultSort("title", "asc")
+	.query(() => db.selectFrom("posts").selectAll());
+```
+
+Rust (Laravel for Rust, early alpha)
+
+```rust
+s.table_for::<Post>()
+    .columns(vec![
+        Column::new("title").label("Title").sortable().searchable(),
+        Column::new("views").label("Views").number().sortable(),
+    ])
+    .default_sort("title", SortDir::Asc)
+```
+
+All four produce the same JSON and the same screen. Where rows come from stays idiomatic:
+an Eloquent query, a typed Go model, a Kysely query, a Rust model.
+
+## Status
+
+Everything ships in lockstep from one tag (now `0.9.3`). Until 1.0 a minor release may
+change an API: pin the minor version and read [UPGRADE.md](UPGRADE.md).
+
+| Port | Package | Status | Needs |
+|---|---|---|---|
+| PHP | [`tbtop/admin`](packages/php) on Packagist | Public beta | PHP 8.4+, Laravel 12 or 13 |
+| Go | [`github.com/DiVotek/tbtop/packages/go`](packages/go) | Tagged since 0.9.2 | Go 1.27+, [Laravel for Go](https://laravel.com/go/docs) v0.3.0+ |
+| Node.js | [`@tbtop/admin`](packages/node) on npm | Published, no media library yet | Node 22+, Bun or Cloudflare Workers |
+| Rust | `tbtop-admin` crate, [`rust` branch](https://github.com/DiVotek/tbtop/tree/rust) | Early alpha, not on crates.io | Rust 1.99+, laravel-rust 0.2 |
+| Client | [`@tbtop/inertia-admin`](packages/client) on npm | Shared by all ports | React 19, Inertia 3 |
+
+## Quick start
+
+PHP:
 
 ```bash
-# the demo aliases @tbtop/inertia-admin to packages/client/src, whose Tailwind
-# source pulls its own deps — install them first
-(cd packages/client && bun install)
+composer require tbtop/admin
+npm install @tbtop/inertia-admin
+php artisan vendor:publish --tag="tbtop-admin-config"
+php artisan migrate
+php artisan admin:install          # --auth adds sign-in and password reset pages
+php artisan make:tbtop-page Posts  # or make:tbtop-resource Post for list, create and edit
+```
 
+`admin:install` prints four more steps (Vite input, root view, Tailwind v4, build). The full
+walkthrough is in [packages/php](packages/php#installation).
+
+Go:
+
+```bash
+go get github.com/DiVotek/tbtop/packages/go@latest
+```
+
+```go
+// bootstrap/app.go
+Packages: []laravel.Package{
+	admin.New(panel.Admin()),
+},
+```
+
+The panel serves its own prebuilt React client, so a Go host needs no Vite for the admin.
+See [packages/go](packages/go#usage).
+
+Node.js:
+
+```bash
+npm install @tbtop/admin @tbtop/inertia-admin @inertiajs/react react react-dom
+```
+
+`createAdmin().handle(request)` is a Web `fetch` handler for Bun, Hono, Workers or any
+Web-standard server. See [packages/node](packages/node) and its [host guide](packages/node/docs/README.md).
+
+Rust: clone the [`rust` branch](https://github.com/DiVotek/tbtop/tree/rust) and run
+`apps/rust-demo` (steps on [tbtop.dev/rust](https://tbtop.dev/rust)).
+
+## What you get
+
+- **Tables:** sorting, global and per-column search, filters, filter tabs, grouping, summaries,
+  drag-to-reorder, inline-editable cells, row, bulk and header actions, CSV/XLSX export.
+- **Forms:** 26 field kinds, from text and selects (static, searchable, async, creatable) to
+  repeaters, relations, uploads, media and richtext with embedded blocks. Translatable fields
+  get per-locale tabs.
+- **Validation written once:** Laravel rules on the field. The declarative subset ships to the
+  client for on-blur checks; the server stays the only boundary.
+- **Actions with a closed set of effects:** `notify`, `redirect`, `refreshTable`, `resetForm`,
+  `closeModal`, `haltModal`, `copyToClipboard`, `setFormData`. Server closures resolve by name
+  and never travel over the wire.
+- **The shell is DSL too:** sidebar, top bar or icon rail, navigation groups, the ⌘K command
+  palette, database notifications, several panels with their own guard, prefix and locales.
+- **Media library** with folders and image variants (PHP and Go).
+- **Auth scaffolding:** sign-in, password reset, profile, optional TOTP two-factor
+  (`admin:install --auth --2fa`).
+- **Your React where you need it:** a custom field, block, live widget or whole page is one
+  React component you use from the server by name. No fork.
+- **Testing helpers** that drive a page through its real endpoints: `tbtop(Page::class)` in
+  PHP, `admintest` in Go, `testAdmin()` in Node.
+
+## For AI agents
+
+Tabletop is built to be written by an agent as much as by a person.
+
+- **MCP endpoint.** A panel can expose `search`, `query` and `execute` to an agent, running as
+  the signed-in user with that user's gates and validation. `execute` is flagged destructive,
+  so the MCP client can ask first. Available in PHP, Go and Node.
+  Guide: [docs.tbtop.dev/docs/integrations/mcp](https://docs.tbtop.dev/docs/integrations/mcp).
+- **Authoring guide for agents:** [`docs/ai`](docs/ai/README.md), short, lookup-shaped and
+  verified against source, with a method reference generated from the PHP docblocks
+  ([`docs/ai/api`](docs/ai/api)).
+- **Go:** every exported name is documented (a test keeps it that way), so
+  `go doc github.com/DiVotek/tbtop/packages/go/admin` is the reference for the installed
+  version. The module ships the [`tbtop-admin-go`](packages/go/skills) skill;
+  `laravel skills:install` writes it into `.agents/skills/`.
+- **Reference corpus:** the demo apps ([`apps/demo`](apps/demo/app/Admin/Pages),
+  [`apps/go-demo`](apps/go-demo/panel), [`apps/node-demo`](apps/node-demo)) use every feature
+  and are the place to copy patterns from.
+- **Site summary for agents:** [tbtop.dev/llms.txt](https://tbtop.dev/llms.txt).
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `packages/php` | `tbtop/admin`: PHP DSL, controllers, effects, navigation, uploads, media, MCP |
+| `packages/go` | the Go module: DSL, panels, MCP server, `admintest`, `enum` |
+| `packages/node` | `@tbtop/admin`: the TypeScript DSL and a Web `fetch` server |
+| `packages/client` | `@tbtop/inertia-admin`: the React renderer every port shares |
+| `packages/contracts` | `structure.schema.json` and the kitchen-sink fixture |
+| `apps/demo`, `apps/go-demo`, `apps/node-demo` | reference apps, one per stack |
+| `docs/ai` | the authoring guide and generated API reference |
+
+The Rust crate (`packages/rust`) and `apps/rust-demo` live on the `rust` branch.
+
+## Run the demo locally
+
+```bash
+(cd packages/client && bun install)
 cd apps/demo
 composer install && npm install
 cp .env.example .env && php artisan key:generate
 touch database/database.sqlite
 php artisan migrate --seed && php artisan storage:link
-npm run dev                     # keep running: without a Vite dev server or a
-                                # prior `npm run build`, admin pages 500 on the
-                                # missing manifest
-php artisan serve --port=8090   # in a second terminal
-# http://127.0.0.1:8090/admin/posts — admin@admin.com / password
+npm run dev                     # keep it running
+php artisan serve --port=8090   # second terminal
+# http://127.0.0.1:8090/admin/posts, admin@admin.com / password
 ```
 
-## A page in 30 seconds
+Or click through the hosted sandbox at [demo.tbtop.dev](https://demo.tbtop.dev) (PHP,
+resets every hour). Go and Node demos: [`apps/go-demo`](apps/go-demo/README.md),
+[`packages/node`](packages/node#host).
 
-```php
-class PostsIndexPage extends Page
-{
-    public static function path(): string { return 'posts'; }
+## Contributing
 
-    public static function nav(): ?array
-    {
-        return ['group' => 'Content', 'label' => 'Posts', 'order' => 1];
-    }
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and the root [CLAUDE.md](CLAUDE.md) (architecture and
+"where does code go"). A new field or block kind changes the contract: schema, builder and
+client component go in one PR. Security reports: [SECURITY.md](SECURITY.md).
 
-    public function view(S $s): Node
-    {
-        return $s->stack([
-            $s->table('posts')
-                ->columns(['title' => 'Title', 'views' => 'Views'])
-                ->searchable(['title'])
-                ->defaultSort('created_at', 'desc')
-                ->query(fn () => Post::query())
-                ->rowActions([
-                    $s->action('edit')->label('Edit')
-                        ->url('/admin/posts/{row.id}/edit'),   // row template
-                    $s->action('delete')->label('Delete')->color('danger')
-                        ->confirm('Delete this post?')
-                        ->handle(function (ActionCtx $ctx): Effects {
-                            Post::whereKey($ctx->row['id'])->delete();
-                            return Effects::make()->notify('Deleted')->refreshTable();
-                        }, needs: ['row']),
-                ])
-                ->toNode(),
-        ]);
-    }
-}
-```
+## License
 
-Registration: nothing per page. A panel (listed once in
-`config/tbtop-admin.php` → `'panels'`) declares a discovery root in its
-`configure()` —
-`->discoverPages(in: app_path('Admin/Pages'), for: 'App\\Admin\\Pages')` — and
-every page class under it is found and routed automatically. Adding a screen is
-`php artisan make:tbtop-page Posts` and nothing else. Pages outside that root
-(package-owned ones such as the media library) and any page that must come
-first are listed explicitly with `->pages([...])`; discovery merges them and
-drops duplicates. Routes and the table/data/form/action endpoints are wired
-under the panel's `prefix` + `middleware`.
-
-Discovery results are cached: run `php artisan tbtop:cache-pages` in
-deployment, and `php artisan tbtop:clear-cached-pages` after adding a page
-locally if the cache is warm.
-
-## Forms
-
-```php
-$s->form('post', [
-    $s->text('title')->label('Title')->required()->rules('max:200'),
-    $s->text('intro')->label('Intro')->translatable(),   // per content locale
-    $s->repeater('sections')->rules('array|max:10')->set('fields', [
-        $s->text('heading')->required(),
-    ]),
-    $s->actionsRow([
-        $s->action('save')->label('Save')->keybinding('mod+s')->submit(),
-    ]),
-])
-->record($post->toArray())                       // initial data → props
-->onSubmit(function (ActionCtx $ctx): Effects {  // $ctx->form = validated
-    $post->update($ctx->form);
-    return Effects::make()->notify('Saved');
-});
-```
-
-- Laravel owns validation: rules are collected from the fields (repeater →
-  `parent.*.child`), `validate()` → 422 → errors land on the fields. Regex rules
-  must use the array form.
-- The declarative subset of rules ships to the client as `constraints` for
-  on-blur validation.
-- Submit goes through Inertia `router.post` (errors bag, history); success
-  effects arrive via flash.
-- A field with no rules gets a baseline `nullable` (otherwise Laravel drops it
-  from the validated payload).
-
-## Actions — five kinds
-
-| Spec | What it does |
-|---|---|
-| `->url(url)` | Inertia visit; supports `{row.id}` templates |
-| `->submit()` | submit the nearest (or a named) form |
-| `->handle(fn, needs: [...])` | POST to a server closure; payload by `needs`: form/row/selection |
-| `->modal(title, $node)` | client modal with a StructureNode body |
-| `->custom('name', params)` | client registry via `defineCustomAction()` |
-
-`->confirm(title)` wraps a server action in a confirm modal. Server closures
-resolve by name per-request — they never travel over the wire.
-
-**Effects** (a closed set): `notify | redirect | refreshTable | resetForm |
-closeModal | haltModal | copyToClipboard | setFormData`.
-The set is closed: anything non-standard goes through `custom` or a server
-redirect. Adding an effect means changing the schema, the PHP builder and the
-client interpreter together, so it is a contract change, not an extension point.
-
-## Uploads
-
-An upload field carries its own storage config — there is no global profile
-registry, and the client cannot override any of it:
-
-```php
-$s->upload('doc')->label('Document')
-    ->disk('public')->directory('docs')->visibility('public')
-    ->accept('image/*')->maxSize(5 * 1024 * 1024)
-    ->convertTo('webp')->quality(80),          // optional GD conversion
-$s->upload('gallery')->multiple()->maxFiles(8)->reorderable(),
-```
-
-The endpoint is page-scoped — `POST {page-path}/uploads/{field}` — and inherits
-the page's gate. It answers `{data: {path, url}}`, and **the form value is the
-path string** (a list of them when `multiple()`), so `$ctx->form['doc']` is
-what you persist. A `private` field's `url` comes back signed and short-lived,
-so the preview renders without exposing the file publicly. `saveUsing()`
-replaces the storage step when you need your own.
-
-The media library is a separate feature with its own manager, tables and
-config (`'media'` in `config/tbtop-admin.php`) — use `$s->media()` for it.
-
-## The contract
-
-`packages/contracts/structure.schema.json` is the wire grammar. Gates:
-- PHP: the kitchen-sink page validates against the schema + a snapshot
-  (`UPDATE_FIXTURES=1 vendor/bin/pest` to regenerate);
-- client: the same fixture passes the zod mirror and a render smoke test.
-
-A new block = update the schema + the zod mirror + the fixture in one PR.
-
-## Quality gates
-
-```bash
-cd packages/php && vendor/bin/pest && vendor/bin/phpstan analyse && vendor/bin/pint --test
-cd packages/client && bun test && bunx tsc --noEmit
-cd apps/demo && php artisan test
-```
-
-phpstan runs at level 5 (the skeleton default; raise it in `phpstan.neon.dist`).
-
-## Status
-
-See `docs/backlog.md` for the current gap list. Sign-in, password reset and the profile page come
-from `php artisan admin:install --auth`; `--2fa` adds TOTP two-factor sign-in. Per-package contributor notes live in the root `CLAUDE.md`.
+MIT. Built by [DiVotek](https://divotek.com).
