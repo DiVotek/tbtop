@@ -1,4 +1,20 @@
-# @tbtop/admin (Bun/Node, experimental)
+# @tbtop/admin for Bun and Node.js
+
+[![npm](https://img.shields.io/npm/v/@tbtop/admin.svg)](https://www.npmjs.com/package/@tbtop/admin)
+
+> Part of [Tabletop](https://github.com/DiVotek/tbtop): the same admin DSL and React client in
+> [PHP](https://github.com/DiVotek/tbtop/tree/main/packages/php),
+> [Go](https://github.com/DiVotek/tbtop/tree/main/packages/go),
+> [Rust](https://github.com/DiVotek/tbtop/tree/rust/packages/rust) and Node.js.
+> Pre-1.0 and released in lockstep with `tbtop/admin`; the media library is not ported yet.
+
+## Install
+
+```bash
+npm install @tbtop/admin @tbtop/inertia-admin @inertiajs/react react react-dom
+```
+
+Node 22+, Bun or Cloudflare Workers. A first page and the handler: [Getting started](docs/getting-started.md).
 
 The tbtop admin server on Bun/Node: the PHP DSL in TypeScript, the same wire
 grammar (`packages/contracts`), the same React client (`packages/client`) on the
