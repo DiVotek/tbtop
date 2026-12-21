@@ -19,12 +19,14 @@ mod notifications;
 mod storage;
 mod vite;
 
+pub use client::PanelClient;
+pub(crate) use client::{
+    NAMESPACE as CLIENT_NAMESPACE, bundle as client_bundle, head_tags as client_head_tags,
+};
 pub use config::{
     Appearance, Brand, Chrome, DefaultChrome, EnvironmentIndicator, NavBadge, NavItem, PanelConfig,
     UserMenuItem,
 };
-pub use client::PanelClient;
-pub(crate) use client::{NAMESPACE as CLIENT_NAMESPACE, bundle as client_bundle, head_tags as client_head_tags};
 pub use notifications::{InMemoryNotificationStore, Notification, NotificationStore};
 pub use storage::{Disk, InMemoryDisk, StorageDisk, StoredFile, ensure_relative_path};
 pub use vite::{vite_dev_tags, vite_manifest_tags};

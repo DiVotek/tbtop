@@ -121,7 +121,10 @@ pub(crate) fn head_tags(url: impl Fn(&str) -> String) -> String {
         tags.push_str(&format!("<link rel=\"stylesheet\" href=\"{}\">", url(file)));
     }
     for file in &files.preloads {
-        tags.push_str(&format!("<link rel=\"modulepreload\" href=\"{}\">", url(file)));
+        tags.push_str(&format!(
+            "<link rel=\"modulepreload\" href=\"{}\">",
+            url(file)
+        ));
     }
     tags.push_str(&format!(
         "<script type=\"module\" src=\"{}\"></script>",
@@ -138,8 +141,16 @@ mod tests {
     fn the_embedded_bundle_has_its_entry_and_shared_modules() {
         let tags = head_tags(|path| format!("/vendor/tbtop-admin/{path}"));
         assert!(tags.starts_with("<script type=\"importmap\">"), "{tags}");
-        for module in ["react", "react-dom/client", "@inertiajs/react", "@tbtop/inertia-admin"] {
-            assert!(tags.contains(&format!("\"{module}\":\"/vendor/tbtop-admin/assets/")), "{module}: {tags}");
+        for module in [
+            "react",
+            "react-dom/client",
+            "@inertiajs/react",
+            "@tbtop/inertia-admin",
+        ] {
+            assert!(
+                tags.contains(&format!("\"{module}\":\"/vendor/tbtop-admin/assets/")),
+                "{module}: {tags}"
+            );
         }
         assert!(tags.contains("<link rel=\"stylesheet\" href=\"/vendor/tbtop-admin/assets/app-"));
         assert!(tags.ends_with(".js\"></script>"));

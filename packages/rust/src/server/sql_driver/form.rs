@@ -105,7 +105,9 @@ fn form_values(schema: &TableSchema, values: &Map<String, Value>) -> Result<Valu
     for (column, value) in values {
         let kind = schema.column(column)?;
         let value = match value {
-            Value::String(text) if kind != ColumnKind::Text && text.trim().is_empty() => &Value::Null,
+            Value::String(text) if kind != ColumnKind::Text && text.trim().is_empty() => {
+                &Value::Null
+            }
             other => other,
         };
         row = row.set(column, coerce_write(kind, schema.driver, column, value)?);

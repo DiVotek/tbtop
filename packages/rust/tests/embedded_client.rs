@@ -38,7 +38,10 @@ fn app(config: PanelConfig) -> laravel::Application {
 /// The `src`/`href` URLs under `/vendor/tbtop-admin/` in `html`, without their `?id=`.
 fn vendor_urls(html: &str) -> Vec<String> {
     html.split('"')
-        .filter_map(|part| part.split_once("/vendor/tbtop-admin/").map(|(_, rest)| rest))
+        .filter_map(|part| {
+            part.split_once("/vendor/tbtop-admin/")
+                .map(|(_, rest)| rest)
+        })
         .map(|rest| rest.split('?').next().unwrap_or(rest).to_owned())
         .filter(|path| path.ends_with(".js") || path.ends_with(".css"))
         .collect()
@@ -54,8 +57,16 @@ async fn the_root_view_loads_the_embedded_client_and_the_app_serves_it() {
     assert!(html.contains("<script type=\"importmap\">"), "{html}");
     assert!(html.contains("\"@tbtop/inertia-admin\":"), "{html}");
     let urls = vendor_urls(&html);
-    assert!(urls.iter().any(|u| u.starts_with("assets/app-") && u.ends_with(".css")), "{urls:?}");
-    assert!(urls.iter().any(|u| u.starts_with("assets/app-") && u.ends_with(".js")), "{urls:?}");
+    assert!(
+        urls.iter()
+            .any(|u| u.starts_with("assets/app-") && u.ends_with(".css")),
+        "{urls:?}"
+    );
+    assert!(
+        urls.iter()
+            .any(|u| u.starts_with("assets/app-") && u.ends_with(".js")),
+        "{urls:?}"
+    );
 
     for path in urls {
         let asset = app.get(&format!("/vendor/tbtop-admin/{path}")).await;
@@ -66,15 +77,15 @@ async fn the_root_view_loads_the_embedded_client_and_the_app_serves_it() {
 
 #[tokio::test]
 async fn a_host_client_panel_adds_no_client_tags() {
-    let app = app(
-        PanelConfig::new("admin", "/admin")
-            .host_client()
-            .head_html("<script type=\"module\" src=\"/build/host.js\"></script>"),
-    );
+    let app = app(PanelConfig::new("admin", "/admin")
+        .host_client()
+        .head_html("<script type=\"module\" src=\"/build/host.js\"></script>"));
 
     let html = app.get("/admin").await.text();
     assert!(!html.contains("importmap"), "{html}");
     assert!(vendor_urls(&html).is_empty(), "{html}");
     assert!(html.contains("/build/host.js"));
-    app.get("/vendor/tbtop-admin/importmap.json").await.assert_status(404);
+    app.get("/vendor/tbtop-admin/importmap.json")
+        .await
+        .assert_status(404);
 }
