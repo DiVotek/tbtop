@@ -7,6 +7,11 @@ Contract-first Rust DSL and Laravel for Rust (`laravel-rust`) server runtime for
 > **Early alpha.** The port runs, but it is not on crates.io yet and its API can change at any
 > time. To try it, clone the `rust` branch and run the [demo app](../../apps/rust-demo).
 
+> Part of [Tabletop](https://github.com/DiVotek/tbtop): the same admin DSL and React client in
+> [PHP](https://github.com/DiVotek/tbtop/tree/main/packages/php),
+> [Go](https://github.com/DiVotek/tbtop/tree/main/packages/go),
+> Rust and [Node.js](https://github.com/DiVotek/tbtop/tree/main/packages/node).
+
 ## Highlights
 
 - **100% wire-contract parity** with `packages/contracts/structure.schema.json` and `packages/contracts/fixtures/kitchen-sink.json` (verified byte-for-byte including key order).
