@@ -46,6 +46,16 @@ describe("auth: two-factor", () => {
 		expect((await browser("/admin/posts", { inertia: true })).status).toBe(200);
 	});
 
+	test("enable on an enabled account keeps the confirmed secret", async () => {
+		const { browser, row } = await enrolled();
+		const secret = row.two_factor_secret;
+		await submit(browser, "/admin/profile/forms/two_factor_enable", {
+			current_password: "secret-password",
+		});
+		expect(row.two_factor_secret).toBe(secret);
+		expect(row.two_factor_confirmed_at).toBeString();
+	});
+
 	test("a new sign-in is parked until the code passes, then lands where it was going", async () => {
 		const { visit, row } = await enrolled();
 		const browser = visit();
