@@ -488,6 +488,13 @@ impl ActionBuilder {
         self
     }
 
+    /// No handler and no modal query: nothing on the server answers its name (a
+    /// `url()` link, a `submit()`, a custom client handler such as `export_action`),
+    /// so the name may repeat on a page.
+    pub(crate) const fn is_client_only(&self) -> bool {
+        self.handler.is_none() && self.modal_query.is_none()
+    }
+
     fn is_denied(&self) -> bool {
         match (&self.ability, &self.ctx) {
             (Some((ability, args)), Some(ctx)) => !ctx.allows(ability, args),

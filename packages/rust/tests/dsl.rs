@@ -338,3 +338,82 @@ fn richtext_images_ship_as_an_option() {
     let off = s.richtext("body").into_node().to_value();
     assert!(off["options"].get("images").is_none());
 }
+
+fn delete_action(s: &S, name: &str) -> ActionBuilder {
+    s.action(name)
+        .on_row(|_: RowCtx| async { Ok(Effects::new()) })
+}
+
+// #489: endpoints resolve builders by name alone, so two tables with a
+// same-named Delete would run one handler with the other's row ids.
+#[test]
+fn two_tables_with_a_same_named_server_action_report_a_duplicate() {
+    let s = S::new();
+    let page = s.stack((
+        s.table("posts").row_actions([delete_action(&s, "delete")]),
+        s.table("pages").row_actions([delete_action(&s, "delete")]),
+    ));
+    let duplicate = PageRegistry::collect(&page).duplicate();
+    assert!(
+        duplicate
+            .as_deref()
+            .is_some_and(|m| m.starts_with("Duplicate action name \"delete\" on one page")),
+        "{duplicate:?}"
+    );
+}
+
+#[test]
+fn distinct_action_names_resolve_to_their_own_builders() {
+    let s = S::new();
+    let page = s.stack((
+        s.table("posts").row_actions([delete_action(&s, "delete")]),
+        s.table("pages")
+            .row_actions([delete_action(&s, "delete-page")]),
+    ));
+    let registry = PageRegistry::collect(&page);
+    assert_eq!(registry.duplicate(), None);
+    assert_eq!(
+        registry.action("delete-page").map(|a| a.name.as_str()),
+        Some("delete-page")
+    );
+}
+
+#[test]
+fn duplicate_tables_forms_stats_and_charts_are_reported() {
+    let s = S::new();
+    for (kind, page) in [
+        ("table", s.stack((s.table("posts"), s.table("posts")))),
+        (
+            "form",
+            s.stack((s.form("edit", s.text("a")), s.form("edit", s.text("b")))),
+        ),
+        (
+            "stat",
+            s.stack((s.stat("Posts").value(1), s.stat("Posts").value(2))),
+        ),
+    ] {
+        let duplicate = PageRegistry::collect(&page).duplicate().unwrap_or_default();
+        assert!(
+            duplicate.starts_with(&format!("Duplicate {kind} name")),
+            "{kind}: {duplicate}"
+        );
+    }
+}
+
+#[test]
+fn links_and_submits_may_repeat_and_excluded_nodes_never_clash() {
+    let s = S::new();
+    let page = s.stack((
+        s.action("cancel").url("/admin/posts"),
+        s.action("cancel").url("/admin/posts"),
+        s.action("save").submit(),
+        s.action("save").submit(),
+        s.export_action("posts"),
+        export_action("posts-selected"),
+        s.table("posts"),
+        s.table("posts").when(false),
+        delete_action(&s, "delete"),
+        delete_action(&s, "delete").when(false),
+    ));
+    assert_eq!(PageRegistry::collect(&page).duplicate(), None);
+}

@@ -370,6 +370,9 @@ impl<St: Send + Sync> FromRequestParts<St> for ResolvedPage {
             Err(err) => return Err(err.into()),
         };
         let registry = PageRegistry::collect(&structure);
+        if let Some(message) = registry.duplicate() {
+            return Err(AdminError::internal_message(message).into());
+        }
         Ok(Self {
             req,
             page,
