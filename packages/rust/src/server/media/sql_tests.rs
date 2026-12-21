@@ -5,6 +5,7 @@ use laravel::db::DatabaseManager;
 
 use super::*;
 use crate::error::StorageError;
+use crate::server::media::{ConversionFormat, InMemoryMediaLibrary};
 use crate::server::panel::InMemoryDisk;
 
 // The migration the provider adds, run here on the test connection.
@@ -396,5 +397,197 @@ async fn queries_on_the_handle_join_its_transaction() {
     assert!(
         media.folders().await.unwrap().is_empty(),
         "the insert rolled back"
+    );
+}
+
+/// Two libraries on one database and disk: `before` stored the rows, `after` has the
+/// profiles they are regenerated for.
+async fn libraries(
+    before: IndexMap<String, ConversionProfile>,
+    after: IndexMap<String, ConversionProfile>,
+) -> (SqlMediaLibrary, SqlMediaLibrary, InMemoryDisk) {
+    let (db, disk) = (connection().await, InMemoryDisk::new());
+    let on = |profiles: IndexMap<String, ConversionProfile>| {
+        SqlMediaLibrary::on(db.clone())
+            .disk("public", Arc::new(disk.clone()))
+            .profiles(profiles)
+    };
+    (on(before), on(after), disk)
+}
+
+fn profiles(list: &[(&str, ConversionProfile)]) -> IndexMap<String, ConversionProfile> {
+    list.iter()
+        .map(|(name, profile)| ((*name).to_string(), profile.clone()))
+        .collect()
+}
+
+#[tokio::test]
+async fn regenerate_adds_only_the_variants_a_row_lacks() {
+    let thumb = ConversionProfile::fit(10, 10).format(ConversionFormat::Png);
+    let og = ConversionProfile::cover(20, 10).format(ConversionFormat::Png);
+    let (old, new, disk) = libraries(
+        profiles(&[("thumb", thumb.clone())]),
+        profiles(&[("thumb", thumb), ("og", og)]),
+    )
+    .await;
+    let item = old
+        .store(upload("a.png", "image/png", png(100, 100)))
+        .await
+        .unwrap();
+    old.store(upload("doc.pdf", "application/pdf", b"%PDF-1.4".to_vec()))
+        .await
+        .unwrap();
+    let thumb_url = item.sizes["thumb"].url.clone();
+
+    let report = new.regenerate(&[], false).await.expect("regenerated");
+
+    assert_eq!((report.media, report.variants), (1, 1));
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    let after = new.get(item.id).await.unwrap().unwrap();
+    assert_eq!(after.sizes.keys().collect::<Vec<_>>(), ["thumb", "og"]);
+    assert_eq!(after.sizes["thumb"].url, thumb_url);
+    let og = &after.sizes["og"];
+    assert_eq!((og.width, og.height), (20, 10));
+    assert!(has(&disk, &og.url).await);
+    // Nothing is left to add.
+    assert_eq!(
+        new.regenerate(&[], false).await.unwrap(),
+        RegenerateReport::default()
+    );
+}
+
+#[tokio::test]
+async fn forced_regenerate_rebuilds_and_drops_the_files_the_new_set_no_longer_uses() {
+    let (old, new, disk) = libraries(
+        profiles(&[
+            (
+                "thumb",
+                ConversionProfile::fit(10, 10).format(ConversionFormat::Png),
+            ),
+            (
+                "wide",
+                ConversionProfile::width(50).format(ConversionFormat::Png),
+            ),
+        ]),
+        profiles(&[
+            (
+                "thumb",
+                ConversionProfile::fit(10, 10).format(ConversionFormat::Jpeg),
+            ),
+            // Wider than the image now: no variant applies.
+            (
+                "wide",
+                ConversionProfile::width(500).format(ConversionFormat::Png),
+            ),
+        ]),
+    )
+    .await;
+    let item = old
+        .store(upload("a.png", "image/png", png(100, 100)))
+        .await
+        .unwrap();
+    let (old_thumb, old_wide) = (
+        item.sizes["thumb"].url.clone(),
+        item.sizes["wide"].url.clone(),
+    );
+
+    let report = new.regenerate(&[], true).await.unwrap();
+
+    assert_eq!((report.media, report.variants), (1, 1));
+    let after = new.get(item.id).await.unwrap().unwrap();
+    assert_eq!(after.sizes.keys().collect::<Vec<_>>(), ["thumb"]);
+    assert!(
+        after.sizes["thumb"].url.ends_with("-thumb.jpg"),
+        "{}",
+        after.sizes["thumb"].url
+    );
+    assert!(has(&disk, &after.sizes["thumb"].url).await);
+    assert!(!has(&disk, &old_thumb).await, "the old PNG thumb is gone");
+    assert!(
+        !has(&disk, &old_wide).await,
+        "a profile that no longer applies loses its file"
+    );
+}
+
+#[tokio::test]
+async fn regenerate_limits_to_named_profiles_and_refuses_unknown_ones() {
+    let (old, new, _) = libraries(
+        IndexMap::new(),
+        profiles(&[
+            (
+                "thumb",
+                ConversionProfile::fit(10, 10).format(ConversionFormat::Png),
+            ),
+            (
+                "og",
+                ConversionProfile::fit(20, 20).format(ConversionFormat::Png),
+            ),
+        ]),
+    )
+    .await;
+    let item = old
+        .store(upload("a.png", "image/png", png(100, 100)))
+        .await
+        .unwrap();
+
+    let err = new
+        .regenerate(&["og".into(), "nope".into()], false)
+        .await
+        .expect_err("unknown profile");
+    assert!(
+        err.to_string()
+            .contains("Unknown profile(s): nope. Configured: thumb, og."),
+        "{err}"
+    );
+
+    let report = new.regenerate(&["og".into()], false).await.unwrap();
+    assert_eq!((report.media, report.variants), (1, 1));
+    let after = new.get(item.id).await.unwrap().unwrap();
+    assert_eq!(after.sizes.keys().collect::<Vec<_>>(), ["og"]);
+}
+
+#[tokio::test]
+async fn regenerate_skips_a_row_whose_original_is_gone_and_fixes_the_upright_size() {
+    let (old, new, disk) = libraries(
+        IndexMap::new(),
+        profiles(&[(
+            "thumb",
+            ConversionProfile::fit(10, 10).format(ConversionFormat::Png),
+        )]),
+    )
+    .await;
+    let gone = old
+        .store(upload("gone.png", "image/png", png(30, 30)))
+        .await
+        .unwrap();
+    disk.delete(path_of(&gone.url)).await.unwrap();
+    let kept = old
+        .store(upload("b.png", "image/png", png(40, 20)))
+        .await
+        .unwrap();
+    // A row stored before EXIF orientation was applied reports the wrong sides.
+    new.update(
+        MEDIA,
+        kept.id,
+        Values::new().set("width", 1).set("height", 2),
+    )
+    .await
+    .unwrap();
+
+    let report = new.regenerate(&[], false).await.unwrap();
+
+    assert_eq!((report.media, report.variants), (1, 1));
+    assert!(new.get(gone.id).await.unwrap().unwrap().sizes.is_empty());
+    let after = new.get(kept.id).await.unwrap().unwrap();
+    assert_eq!((after.width, after.height), (Some(40), Some(20)));
+}
+
+#[tokio::test]
+async fn a_library_without_variants_does_not_regenerate() {
+    assert!(
+        InMemoryMediaLibrary::new()
+            .regenerate(&[], false)
+            .await
+            .is_err()
     );
 }

@@ -210,6 +210,16 @@ impl FieldBuilder<kind::Repeater> {
 }
 
 impl FieldBuilder<kind::Richtext> {
+    /// Lets the editor insert pictures from the panel's media library
+    /// ([`TabletopAdmin::media`](crate::server::TabletopAdmin::media)): a toolbar button and
+    /// `/image` open the picker, a dropped or pasted file is uploaded to the library. The
+    /// document stores `{"type":"image","version":1,"mediaId":12,"src":"…","alt":"…"}`:
+    /// `mediaId` is what a site renders (the item's current URL), `src` only the editor
+    /// preview.
+    pub fn images(self) -> Self {
+        self.put("images", true)
+    }
+
     /// Blocks the editor can embed.
     pub fn embeds(self, embeds: impl IntoIterator<Item = Embed>) -> Self {
         let list: Vec<Embed> = embeds.into_iter().collect();

@@ -42,7 +42,7 @@ pub use media::{ConversionFormat, ConversionProfile};
 pub use media::{
     DefaultSvgSanitizer, FolderDeletion, FolderPatch, InMemoryMediaLibrary, MediaFile, MediaFolder,
     MediaItem, MediaLibrary, MediaListQuery, MediaListResult, MediaPatch, MediaSize, NewMedia,
-    SvgSanitizer,
+    RegenerateReport, SvgSanitizer,
 };
 pub use page_url::{PageUrlError, PageUrls};
 pub use panel::{

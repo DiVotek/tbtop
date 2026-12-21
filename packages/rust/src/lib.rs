@@ -6,6 +6,7 @@
 //! `use tbtop_admin::prelude::*;`.
 
 pub mod auth;
+mod commands;
 pub mod dsl;
 pub mod error;
 pub mod provider;
@@ -14,6 +15,7 @@ pub mod validation;
 pub mod wire;
 
 pub use async_trait::async_trait;
+pub use commands::RegenerateMedia;
 pub use error::AdminError;
 pub use error::{DriverError, StorageError};
 pub use laravel;

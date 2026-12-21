@@ -78,7 +78,7 @@ fn all_26_field_kinds_validate_against_structure_schema() {
             .collapsed(),
         s.relation("f_relation").label_key("name"),
         s.repeater("f_repeater").fields([s.text("item").required()]),
-        s.richtext("f_richtext"),
+        s.richtext("f_richtext").images(),
         s.in_filter("f_in").options([FieldOption::new("a", "A")]),
     ];
 

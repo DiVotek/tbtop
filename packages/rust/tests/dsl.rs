@@ -329,3 +329,12 @@ fn media_collapsible_and_collapsed_ship_as_options() {
     let folded = s.media("gallery").collapsed().into_node().to_value();
     assert_eq!(folded["options"]["collapsed"], json!(true));
 }
+
+#[test]
+fn richtext_images_ship_as_an_option() {
+    let s = S::new();
+    let on = s.richtext("body").images().into_node().to_value();
+    assert_eq!(on["options"]["images"], json!(true));
+    let off = s.richtext("body").into_node().to_value();
+    assert!(off["options"].get("images").is_none());
+}

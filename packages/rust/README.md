@@ -113,6 +113,9 @@ anything else.
   resolve the host again and undo the pinning), so a server without direct egress cannot import.
   A raster image gets PHP's resized variants in `sizes` (`thumb` 320x320, `sm` 640, `md` 1024,
   `lg` 1600, WebP; `SqlMediaLibrary::profiles(..)` replaces them, WebP is lossless here).
+  After adding or changing a profile, `tbtop:media-regenerate [--profile=NAME]... [--force]`
+  (registered by the provider) builds the variants stored images lack, as in PHP.
+  `s.richtext(..).images()` lets the editor insert pictures from the panel's media library.
   Replacing or deleting an item deletes its old files (after the row changes, so a failed
   file delete leaves a stray file, never a row without its file); a row's URL and files come from the disk
   its `disk` column names (`SqlMediaLibrary::read_disk(..)` adds one). A folder with items or

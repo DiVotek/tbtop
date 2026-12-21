@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use super::variants::{self, ConversionProfile, StoredVariant};
 use super::{
     FolderDeletion, FolderPatch, MediaFile, MediaFolder, MediaItem, MediaLibrary, MediaListQuery,
-    MediaListResult, MediaPatch, MediaSize, NewMedia,
+    MediaListResult, MediaPatch, MediaSize, NewMedia, RegenerateReport,
 };
 use crate::error::{AdminError, DriverError};
 use crate::server::panel::{Disk, StorageDisk};
@@ -64,7 +64,8 @@ const FOLDER_COLUMNS: [&str; 3] = ["id", "name", "parent_id"];
 ///     .media(Arc::new(SqlMediaLibrary::new()));
 /// ```
 ///
-/// Not ported from PHP: the `tbtop:media-regenerate` command.
+/// `tbtop:media-regenerate` (registered by the service provider) builds the variants rows
+/// stored before a profile was added or changed: [`MediaLibrary::regenerate`].
 #[must_use]
 pub struct SqlMediaLibrary {
     connection: ConnectionRef,
@@ -635,7 +636,18 @@ impl MediaLibrary for SqlMediaLibrary {
     fn uses_package_tables(&self) -> bool {
         true
     }
+
+    async fn regenerate(
+        &self,
+        only: &[String],
+        force: bool,
+    ) -> Result<RegenerateReport, AdminError> {
+        self.regenerate_all(only, force).await
+    }
 }
+
+#[path = "regenerate.rs"]
+mod regenerate;
 
 #[cfg(test)]
 #[path = "sql_tests.rs"]

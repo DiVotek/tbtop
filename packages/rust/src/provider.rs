@@ -144,6 +144,11 @@ impl ServiceProvider for TabletopServiceProvider {
             async move { Ok(registry) }
         });
 
+        // `tbtop:media-regenerate`, for panels with a media library.
+        if self.panels.iter().any(|p| p.media.is_some()) {
+            app.commands().add::<crate::RegenerateMedia>();
+        }
+
         // The media library's tables, only for a panel on `SqlMediaLibrary` (skipped where
         // PHP made them).
         #[cfg(feature = "database")]

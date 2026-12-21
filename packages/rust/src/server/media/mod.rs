@@ -202,4 +202,33 @@ pub trait MediaLibrary: Send + Sync {
     fn uses_package_tables(&self) -> bool {
         false
     }
+
+    /// Builds the conversion variants stored raster images lack, from their originals
+    /// (`tbtop:media-regenerate`, PHP's `MediaRegenerator`): for media uploaded before a
+    /// profile was added or changed. `only` limits it to the named profiles (an unknown name
+    /// is an error); `force` rebuilds existing variants too and deletes the files the new set
+    /// no longer uses. SVGs, linked rows and rows whose original is missing or not decodable
+    /// are skipped; a row that fails is reported in [`RegenerateReport::failed`] and the rest
+    /// go on. A library that keeps no variants answers an error.
+    async fn regenerate(
+        &self,
+        _only: &[String],
+        _force: bool,
+    ) -> Result<RegenerateReport, AdminError> {
+        Err(AdminError::internal_message(
+            "this media library does not keep conversion variants",
+        ))
+    }
+}
+
+/// What [`MediaLibrary::regenerate`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RegenerateReport {
+    /// Items that got at least one variant.
+    pub media: usize,
+    /// Variants written.
+    pub variants: usize,
+    /// One line per item that failed, with why.
+    pub failed: Vec<String>,
 }

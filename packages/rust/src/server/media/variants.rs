@@ -207,13 +207,32 @@ pub(crate) async fn generate(
     bytes: &[u8],
     profiles: &IndexMap<String, ConversionProfile>,
 ) -> Result<IndexMap<String, StoredVariant>, StorageError> {
-    if profiles.is_empty() || image::guess_format(bytes).is_err() {
+    if profiles.is_empty() {
         return Ok(IndexMap::new());
     }
+    Ok(generate_decodable(disk, path, bytes, profiles)
+        .await?
+        .unwrap_or_default())
+}
+
+/// [`generate`], but `None` (and nothing written) when the file is not a decodable raster
+/// image, so a caller can tell "no variants apply" from "no image to make them from".
+pub(crate) async fn generate_decodable(
+    disk: &dyn Disk,
+    path: &str,
+    bytes: &[u8],
+    profiles: &IndexMap<String, ConversionProfile>,
+) -> Result<Option<IndexMap<String, StoredVariant>>, StorageError> {
+    if image::guess_format(bytes).is_err() {
+        return Ok(None);
+    }
     let (source, profiles) = (bytes.to_vec(), profiles.clone());
-    let rendered = tokio::task::spawn_blocking(move || render(&source, &profiles))
+    let Some(rendered) = tokio::task::spawn_blocking(move || render(&source, &profiles))
         .await
-        .map_err(|e| StorageError::Backend(e.into()))?;
+        .map_err(|e| StorageError::Backend(e.into()))?
+    else {
+        return Ok(None);
+    };
 
     let (stem, _) = path.rsplit_once('.').unwrap_or((path, ""));
     let mut stored = IndexMap::new();
@@ -233,7 +252,7 @@ pub(crate) async fn generate(
             },
         );
     }
-    Ok(stored)
+    Ok(Some(stored))
 }
 
 /// Deletes variant files, logging (not returning) a failure: the caller is already cleaning
@@ -249,12 +268,11 @@ pub(crate) async fn delete_all<'a>(
     }
 }
 
-fn render(bytes: &[u8], profiles: &IndexMap<String, ConversionProfile>) -> Vec<Rendered> {
-    let Some(source) = decode(bytes) else {
-        return Vec::new();
-    };
+/// The variants of a decodable image; `None` when the bytes do not decode.
+fn render(bytes: &[u8], profiles: &IndexMap<String, ConversionProfile>) -> Option<Vec<Rendered>> {
+    let source = decode(bytes)?;
     let (width, height) = (source.width(), source.height());
-    profiles
+    let rendered = profiles
         .iter()
         .filter_map(|(name, profile)| {
             let plan = profile.plan(width, height)?;
@@ -275,7 +293,8 @@ fn render(bytes: &[u8], profiles: &IndexMap<String, ConversionProfile>) -> Vec<R
                 bytes,
             })
         })
-        .collect()
+        .collect();
+    Some(rendered)
 }
 
 /// The decoded image, turned upright by its EXIF orientation.
@@ -411,6 +430,7 @@ mod tests {
         )]);
 
         let [square] = render(&bytes, &profiles)
+            .expect("decodes")
             .try_into()
             .ok()
             .expect("one variant");
@@ -440,6 +460,7 @@ mod tests {
         )]);
 
         let [thumb] = render(&bytes, &profiles)
+            .expect("decodes")
             .try_into()
             .ok()
             .expect("one variant");
