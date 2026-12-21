@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"runtime"
 	"runtime/metrics"
 	"slices"
 	"strings"
@@ -76,24 +77,36 @@ func heapBytes() uint64 {
 }
 
 // guardMemory interrupts vm once the heap grows past limit from where it
-// started; the returned stop ends the watch.
+// started; the returned stop ends the watch. A reading over the limit is
+// checked again after a collection (at most once a second), so garbage not
+// yet swept does not stop a script.
 func guardMemory(vm *goja.Runtime, limit uint64, tripped *atomic.Bool) (stop func()) {
 	done := make(chan struct{})
 	start := heapBytes()
+	over := func() bool { heap := heapBytes(); return heap > start && heap-start > limit }
 	go func() {
 		ticker := time.NewTicker(20 * time.Millisecond)
 		defer ticker.Stop()
+		var collected time.Time
 		for {
 			select {
 			case <-done:
 				return
 			case <-ticker.C:
-				if heap := heapBytes(); heap > start && heap-start > limit {
-					tripped.Store(true)
-					vm.Interrupt("memory")
-
-					return
+				if !over() {
+					continue
 				}
+				if time.Since(collected) >= time.Second {
+					runtime.GC()
+					collected = time.Now()
+					if !over() {
+						continue
+					}
+				}
+				tripped.Store(true)
+				vm.Interrupt("memory")
+
+				return
 			}
 		}
 	}()

@@ -243,6 +243,21 @@ describe("MCP codemode (run)", () => {
 		).toEqual({ result: 2, logs: [], calls: 0 });
 	});
 
+	test("a script queued on one given module gives up at its deadline", async () => {
+		const { newQuickJSAsyncWASMModule } = await import("quickjs-emscripten");
+		const engine = quickjsEngine({ module: await newQuickJSAsyncWASMModule() });
+		const [first, second] = await Promise.all([
+			runTool([], { engine, timeoutMs: 300 }).call({ code: "for (;;) {}" }),
+			runTool([], { engine, timeoutMs: 50 }).call({ code: "return 1;" }),
+		]);
+		expect(JSON.parse(first.content[0]?.text ?? "null").message).toEndWith(
+			"The script ran out of time.",
+		);
+		expect(JSON.parse(second.content[0]?.text ?? "null").message).toEndWith(
+			"The server is busy: no sandbox came free in time.",
+		);
+	});
+
 	test("an empty script is refused without running", async () => {
 		expect((await run("  ")).data).toEqual({ message: "Pass the script as `code`." });
 	});
