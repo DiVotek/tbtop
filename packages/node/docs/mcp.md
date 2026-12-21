@@ -56,3 +56,35 @@ resolved address, do not follow redirects. A Worker's `fetch()` cannot pin
 DNS, so the runtime ships no guard of its own; without `fetchRemote` upload
 fields stay in `excludedFields`. So does a file field inside a richtext embed. Media fields are always excluded: the Node
 runtime has no media library to import into.
+
+## Codemode: the `run` tool (experimental)
+
+An agent that edits fifty records spends fifty round trips. With `codemode`
+the server adds a `run` tool: the agent sends the body of a JavaScript
+function, and the script calls the other tools as `admin.search(args)`,
+`admin.query(args)` and `admin.execute(args)`. Each answers what the tool
+answers, behind the same auth and the same checks; a refusal throws an
+`Error` whose message is the tool's JSON answer (`{message, errors?}`). The
+tool's description carries a `declare const admin` block typed from the
+other tools' input schemas.
+
+```ts
+import { quickjsEngine } from "@tbtop/admin/quickjs"; // npm i quickjs-emscripten
+
+mcp: {
+	authenticate,
+	codemode: { engine: quickjsEngine() }, // timeoutMs 20 000, maxCalls 500 by default
+},
+```
+
+Every run gets a fresh QuickJS sandbox: no network, files, timers or host
+globals, a 64 MiB heap. A run answers `{result, logs, calls}`; a script that
+throws or hits a limit answers an error with the same `logs` and `calls`.
+The limits stop a script even when it catches the refusal. There is no
+transaction: each call takes effect as it returns, so a script stopped
+halfway leaves its earlier calls done.
+
+On Cloudflare Workers, which compile no wasm at runtime, pass `module` to
+`quickjsEngine()`: a QuickJS async module built from an imported `.wasm`
+variant of quickjs-emscripten. Any other sandbox works too: `engine` is a
+`CodeEngine` with one `run(code, api, limits)` method.

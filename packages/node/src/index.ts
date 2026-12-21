@@ -24,6 +24,8 @@ export type { Clause, QueryDriver } from "./server/driver";
 export { HttpError, type Json } from "./server/http";
 export * from "./server/inertia";
 export type { McpConfig } from "./server/mcp";
+export type { CodeEngine, CodemodeConfig, HostFunction } from "./server/mcp/codemode";
+export { CodeError } from "./server/mcp/codemode";
 export {
 	type Crumb,
 	definePage,

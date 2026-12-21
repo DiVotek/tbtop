@@ -116,5 +116,7 @@ func MCP() mcp.Config {
 			return auth.WithUser(ctx, user.(*models.User))
 		},
 		FetchRemote: func(ctx context.Context, url string) (*http.Response, error) { return FetchRemote(ctx, url) },
+		// The experimental run tool: one script for many calls.
+		Codemode: &mcp.Codemode{},
 	}
 }

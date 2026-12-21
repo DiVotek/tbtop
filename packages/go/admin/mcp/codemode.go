@@ -1,0 +1,358 @@
+package mcp
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/dop251/goja"
+	"go.laravel.com/web"
+)
+
+// Codemode turns on the experimental run tool: the agent sends the body of a
+// JavaScript function, and the script calls the other tools as
+// admin.search(args), admin.query(args), admin.execute(args) (and each host
+// Tool by its camelCase name) in a fresh goja sandbox, behind the same auth
+// and refusals as a direct call. The sandbox has no network, files or
+// timers. goja has no heap limit: a script can still allocate until the
+// process runs short, so serve run only to callers you trust that far.
+//
+// Experimental: the tool's name, arguments and answer may change in a minor.
+type Codemode struct {
+	// Timeout is a script's wall time; default 20s.
+	Timeout time.Duration
+	// MaxCalls is how many tool calls one script may make; default 500.
+	MaxCalls int
+}
+
+// Log lines kept per run, and characters per line: a runaway loop cannot flood the answer.
+const (
+	maxLogLines = 200
+	maxLogLine  = 2000
+)
+
+func (c *Codemode) timeout() time.Duration {
+	if c.Timeout > 0 {
+		return c.Timeout
+	}
+
+	return 20 * time.Second
+}
+
+func (c *Codemode) maxCalls() int {
+	if c.MaxCalls > 0 {
+		return c.MaxCalls
+	}
+
+	return 500
+}
+
+var camelPart = regexp.MustCompile(`[_-]([a-z])`)
+
+func camel(name string) string {
+	return camelPart.ReplaceAllStringFunc(name, func(m string) string { return strings.ToUpper(m[1:]) })
+}
+
+var sentenceEnd = regexp.MustCompile(`\.(\s|$)`)
+
+// summary is the first sentence of a tool description: its one-line summary.
+func summary(description string) string {
+	flat := strings.Join(strings.Fields(description), " ")
+	if loc := sentenceEnd.FindStringIndex(flat); loc != nil {
+		return flat[:loc[0]+1]
+	}
+
+	return flat
+}
+
+// tsType is a JSON schema property as a TypeScript type, one level deep.
+func tsType(schema map[string]any) string {
+	if schema == nil {
+		return "any"
+	}
+	if values, ok := schema["enum"].([]any); ok {
+		parts := make([]string, len(values))
+		for i, v := range values {
+			raw, _ := json.Marshal(v)
+			parts[i] = string(raw)
+		}
+
+		return strings.Join(parts, " | ")
+	}
+	switch schema["type"] {
+	case "string":
+		return "string"
+	case "integer", "number":
+		return "number"
+	case "boolean":
+		return "boolean"
+	case "array":
+		return tsType(bag(schema["items"])) + "[]"
+	case "object":
+		return "Record<string, any>"
+	}
+
+	return "any"
+}
+
+// signature is `args: { page: string; table?: string }` from an input schema,
+// its properties in order.
+func signature(schema map[string]any, order []string) string {
+	properties := bag(schema["properties"])
+	var required []string
+	switch list := schema["required"].(type) {
+	case []string:
+		required = list
+	case []any:
+		for _, v := range list {
+			if s, ok := v.(string); ok {
+				required = append(required, s)
+			}
+		}
+	}
+	if len(properties) == 0 {
+		return "args?: Record<string, any>"
+	}
+	fields := []string{}
+	for _, key := range order {
+		if _, ok := properties[key]; !ok {
+			continue
+		}
+		optional := "?"
+		if slices.Contains(required, key) {
+			optional = ""
+		}
+		fields = append(fields, fmt.Sprintf("%s%s: %s", key, optional, tsType(bag(properties[key]))))
+	}
+	optional := ""
+	if len(required) == 0 {
+		optional = "?"
+	}
+
+	return fmt.Sprintf("args%s: { %s }", optional, strings.Join(fields, "; "))
+}
+
+// declaration is the `declare const admin` block the run description carries.
+func declaration(tools []map[string]any) string {
+	lines := []string{}
+	for _, tool := range tools {
+		name, _ := tool["name"].(string)
+		description, _ := tool["description"].(string)
+		schema := bag(tool["inputSchema"])
+		lines = append(lines, fmt.Sprintf("  /** %s */\n  %s(%s): any;", summary(description), camel(name), signature(schema, propertyOrder(schema))))
+	}
+
+	return "declare const admin: {\n" + strings.Join(lines, "\n") + "\n};\ndeclare const console: { log(...v: any[]): void };"
+}
+
+// propertyOrder is the schema's property names, sorted: every stack lists
+// them so, whatever order its schema literal keeps.
+func propertyOrder(schema map[string]any) []string {
+	keys := make([]string, 0, len(bag(schema["properties"])))
+	for key := range bag(schema["properties"]) {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+
+	return keys
+}
+
+func (c *Codemode) describe(tools []map[string]any) string {
+	return fmt.Sprintf("Experimental. Run JavaScript (ES2023, synchronous) against this admin panel, for work that takes many calls: loops, bulk edits, reading many rows. "+
+		"The tools are functions on `admin` taking the tool's arguments and returning its answer; a refusal throws an Error whose message is the tool's JSON answer ({message, errors?}). "+
+		"`return` a value to get it back; console.log lines come back too. Fresh sandbox each run, no network or files, and no transaction: each call takes effect as it returns, "+
+		"so when the script stops on an error the earlier calls stay done (the error names how many ran; read the data before retrying). %gs and %d calls at most.\n\n%s\n",
+		c.timeout().Seconds(), c.maxCalls(), declaration(tools))
+}
+
+// entry is the run tool's entry in tools/list.
+func (c *Codemode) entry(tools []map[string]any) map[string]any {
+	return map[string]any{
+		"name": "run", "description": c.describe(tools),
+		"inputSchema": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"code": map[string]any{"type": "string", "description": "The body of a function: statements, ending with `return ...`."},
+			},
+			"required": []string{"code"},
+		},
+		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true},
+	}
+}
+
+// budget is one script's limits; running out interrupts the VM, which a
+// script cannot catch.
+type budget struct {
+	calls, max int
+	deadline   time.Time
+	timeout    time.Duration
+	stopped    string
+	vm         *goja.Runtime
+}
+
+func (b *budget) spend() {
+	if b.stopped == "" && b.calls >= b.max {
+		b.stop(fmt.Sprintf("The script made more than %d calls.", b.max))
+	}
+	if b.stopped == "" && time.Now().After(b.deadline) {
+		b.stop(fmt.Sprintf("The script ran past %gs.", b.timeout.Seconds()))
+	}
+	if b.stopped != "" {
+		panic(b.vm.ToValue(b.stopped))
+	}
+	b.calls++
+}
+
+func (b *budget) stop(reason string) {
+	b.stopped = reason
+	b.vm.Interrupt(reason)
+}
+
+// toolAnswer is one tool's answer as the agent would get it.
+type toolAnswer func(r *web.Request, name string, args map[string]any) map[string]any
+
+// run executes one script: the tools are tools, answered through call.
+func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call toolAnswer) map[string]any {
+	vm := goja.New()
+	vm.SetMaxCallStackSize(1024)
+	b := &budget{max: c.maxCalls(), timeout: c.timeout(), deadline: time.Now().Add(c.timeout()), vm: vm}
+	timer := time.AfterFunc(c.timeout(), func() { vm.Interrupt("timeout") })
+	defer timer.Stop()
+	logs := []string{}
+	value, err := c.script(vm, r, code, tools, call, b, &logs)
+	if b.stopped != "" && err == nil {
+		err = errors.New(b.stopped)
+	}
+	if err != nil {
+		reason := b.stopped
+		if reason == "" {
+			reason = scriptMessage(err)
+		}
+		plural := "s"
+		if b.calls == 1 {
+			plural = ""
+		}
+
+		return codeAnswer(map[string]any{
+			"message": fmt.Sprintf("The script stopped after %d call%s: %s", b.calls, plural, reason),
+			"logs":    logs, "calls": b.calls,
+		}, true)
+	}
+
+	return codeAnswer(map[string]any{"result": value, "logs": logs, "calls": b.calls}, false)
+}
+
+func (c *Codemode) script(vm *goja.Runtime, r *web.Request, code string, tools []map[string]any, call toolAnswer, b *budget, logs *[]string) (any, error) {
+	raw := vm.NewObject()
+	for _, tool := range tools {
+		name, _ := tool["name"].(string)
+		_ = raw.Set(camel(name), func(fc goja.FunctionCall) goja.Value {
+			b.spend()
+			args := map[string]any{}
+			if text := fc.Argument(0); !goja.IsUndefined(text) {
+				_ = json.Unmarshal([]byte(text.String()), &args)
+			}
+			answer := call(r, name, args)
+			text := answerText(answer)
+			if answer["isError"] == true {
+				refused, _ := vm.New(vm.Get("Error"), vm.ToValue(text))
+				panic(refused)
+			}
+
+			return vm.ToValue(text)
+		})
+	}
+	_ = vm.Set("__admin", raw)
+	_ = vm.Set("__log", func(line string) {
+		if len(*logs) < maxLogLines {
+			*logs = append(*logs, truncate(line, maxLogLine))
+		}
+	})
+	if _, err := vm.RunString(codemodeSetup); err != nil {
+		return nil, err
+	}
+	result, err := vm.RunScript("run.js", "JSON.stringify((function () {\n"+code+"\n})() ?? null)")
+	if err != nil {
+		return nil, err
+	}
+	var value any
+	if goja.IsUndefined(result) || json.Unmarshal([]byte(result.String()), &value) != nil {
+		return nil, nil
+	}
+
+	return value, nil
+}
+
+// codemodeSetup wraps the raw host functions: arguments go in as JSON, the
+// answer comes back parsed, and console.log prints like Node's runtime.
+const codemodeSetup = `(() => {
+	const raw = __admin, log = __log;
+	const print = (v) => typeof v === "string" ? v : (() => { try { return JSON.stringify(v); } catch { return String(v); } })();
+	const admin = {};
+	for (const name of Object.keys(raw)) {
+		admin[name] = (args) => {
+			return JSON.parse(raw[name](args === undefined ? undefined : JSON.stringify(args)));
+		};
+	}
+	globalThis.admin = Object.freeze(admin);
+	globalThis.console = Object.freeze({ log: (...v) => log(v.map(print).join(" ")) });
+	delete globalThis.__admin;
+	delete globalThis.__log;
+})()`
+
+func answerText(answer map[string]any) string {
+	content, _ := answer["content"].([]any)
+	if len(content) == 0 {
+		return "null"
+	}
+	text, _ := bag(content[0])["text"].(string)
+
+	return text
+}
+
+func codeAnswer(body map[string]any, isError bool) map[string]any {
+	raw, _ := json.Marshal(body)
+	out := map[string]any{"content": []any{map[string]any{"type": "text", "text": string(raw)}}}
+	if isError {
+		out["isError"] = true
+	}
+
+	return out
+}
+
+// scriptMessage is what a failed script says: "TypeError: …" or a plain Error's message.
+func scriptMessage(err error) string {
+	var interrupted *goja.InterruptedError
+	if errors.As(err, &interrupted) {
+		return "The script ran out of time."
+	}
+	var exception *goja.Exception
+	if !errors.As(err, &exception) {
+		return err.Error()
+	}
+	obj, ok := exception.Value().(*goja.Object)
+	if !ok {
+		return exception.Value().String()
+	}
+	name, message := obj.Get("name"), obj.Get("message")
+	if message == nil || goja.IsUndefined(message) {
+		return obj.String()
+	}
+	if name != nil && !goja.IsUndefined(name) && name.String() != "Error" {
+		return name.String() + ": " + message.String()
+	}
+
+	return message.String()
+}
+
+func truncate(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+
+	return s
+}

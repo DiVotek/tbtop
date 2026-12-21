@@ -16,6 +16,12 @@
 // task tools, e.g. a whole page in one call), and Config.ReadOnly marks a
 // caller who may only read: execute and the tools not marked ReadOnly are
 // hidden from it and refused.
+//
+// Config.Codemode (experimental) adds a run tool: the agent sends the body of
+// a JavaScript function that calls the other tools as admin.search(args),
+// admin.query(args), admin.execute(args) and each host Tool by its camelCase
+// name, in a fresh goja sandbox, with the same auth and refusals. One script
+// does the work of many round trips; see Codemode for its limits.
 package mcp
 
 import (
@@ -71,6 +77,10 @@ type Config struct {
 	// Tools, for a package whose own tools speak its domain (a cms page, not
 	// the editor's form). The zero value keeps the panel tools.
 	NoPanelTools bool
+	// Codemode adds the experimental run tool: a JavaScript body that calls
+	// the other tools of this server as admin.<name>(args) (see Codemode).
+	// nil leaves it off.
+	Codemode *Codemode
 	// Instructions replace the server's instructions to the agent. Empty
 	// keeps the default: the panel tools' guide, or with NoPanelTools a
 	// neutral line that names none of them.
@@ -125,7 +135,7 @@ func (s *Server) Register(app *laravel.Registrar) error {
 	if s.config.Authenticate == nil {
 		return errors.New("mcp: Config.Authenticate is required: without it the panel would be served to anyone")
 	}
-	builtIn := []string{"search", "query", "execute"}
+	builtIn := []string{"search", "query", "execute", "run"}
 	seen := map[string]bool{}
 	for _, tool := range s.config.Tools {
 		switch {
@@ -339,6 +349,9 @@ func (s *Server) rpcMessage(r *web.Request, raw any) map[string]any {
 		return result(map[string]any{"tools": s.list(r)})
 	case "tools/call":
 		name, _ := params["name"].(string)
+		if name == "run" && s.config.Codemode != nil {
+			return result(s.runScript(r, bag(params["arguments"])))
+		}
 		value, found, err := s.call(r, name, bag(params["arguments"]))
 		if !found {
 			return rpcErrorBody(id, -32602, fmt.Sprintf("Unknown tool %q.", name))
@@ -350,9 +363,43 @@ func (s *Server) rpcMessage(r *web.Request, raw any) map[string]any {
 	return rpcErrorBody(id, -32601, fmt.Sprintf("Method %q not found.", method))
 }
 
-// list is the tools a caller sees: the panel's, then the host's; a read-only
-// caller sees only those that change nothing.
+// list is the tools a caller sees: the panel's, then the host's, then run;
+// a read-only caller sees only those that change nothing (and run, whose
+// script reaches only those).
 func (s *Server) list(r *web.Request) []any {
+	tools := s.direct(r)
+	if s.config.Codemode == nil {
+		return tools
+	}
+
+	return append(tools, s.config.Codemode.entry(entries(tools)))
+}
+
+func entries(tools []any) []map[string]any {
+	out := make([]map[string]any, len(tools))
+	for i, tool := range tools {
+		out[i] = bag(tool)
+	}
+
+	return out
+}
+
+// runScript is the run tool's answer: a script over the tools this caller may call directly.
+func (s *Server) runScript(r *web.Request, args map[string]any) map[string]any {
+	code, _ := args["code"].(string)
+	if strings.TrimSpace(code) == "" {
+		return codeAnswer(map[string]any{"message": "Pass the script as `code`."}, true)
+	}
+
+	return s.config.Codemode.run(r, code, entries(s.direct(r)), func(r *web.Request, name string, args map[string]any) map[string]any {
+		value, _, err := s.call(r, name, args)
+
+		return s.answer(value, err)
+	})
+}
+
+// direct is the tools a caller may call one by one: everything but run.
+func (s *Server) direct(r *web.Request) []any {
 	ro := readOnly(r)
 	var out []any
 	var panel []any

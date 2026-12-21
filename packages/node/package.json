@@ -52,6 +52,10 @@
 			"types": "./dist/sharp.d.ts",
 			"import": "./dist/sharp.js"
 		},
+		"./quickjs": {
+			"types": "./dist/quickjs.d.ts",
+			"import": "./dist/quickjs.js"
+		},
 		"./testing": {
 			"types": "./dist/testing.d.ts",
 			"import": "./dist/testing.js"
@@ -73,10 +77,14 @@
 		"markdown-it": "^15.0.3"
 	},
 	"peerDependencies": {
-		"kysely": "^0.28.0"
+		"kysely": "^0.28.0",
+		"quickjs-emscripten": "^0.32.0"
 	},
 	"peerDependenciesMeta": {
 		"kysely": {
+			"optional": true
+		},
+		"quickjs-emscripten": {
 			"optional": true
 		}
 	},
@@ -90,6 +98,7 @@
 		"kysely-bun-sqlite": "^0.4.0",
 		"kysely-pglite-dialect": "^1.4.0",
 		"publint": "^0.3.25",
+		"quickjs-emscripten": "^0.32.0",
 		"sharp": "0.34",
 		"tsup": "^8.5.1",
 		"typescript": "^5.9.0"

@@ -1,4 +1,5 @@
 import type { PageDef } from "../page";
+import { type CodemodeConfig, runTool } from "./codemode";
 import { McpPages } from "./pages";
 import { rpcError, serveRpc } from "./rpc";
 import { INSTRUCTIONS } from "./schemas";
@@ -25,6 +26,14 @@ export interface McpConfig {
 	 * runtime ships no guard of its own.
 	 */
 	fetchRemote?: (url: string) => Promise<Response>;
+	/**
+	 * @experimental Adds the `run` tool (codemode): the agent sends a JS
+	 * function body that calls the other tools as `admin.search(...)`,
+	 * `admin.query(...)`, `admin.execute(...)` in a fresh sandbox, with the
+	 * same auth and refusals as direct calls. Off unless an engine is given:
+	 * `{ engine: quickjsEngine() }` from `@tbtop/admin/quickjs`.
+	 */
+	codemode?: CodemodeConfig;
 }
 
 export function mcpPath(config: McpConfig): string {
@@ -86,11 +95,12 @@ export function serveMcp(
 		report: env.config.report ?? ((error) => console.error("MCP tool failed:", error)),
 		fetchRemote: env.config.fetchRemote,
 	});
+	const codemode = env.config.codemode;
 	return serveRpc(request, {
 		name: "Tabletop Admin",
 		version: "1.0.0",
 		instructions: INSTRUCTIONS,
-		tools,
+		tools: codemode === undefined ? tools : [...tools, runTool(tools, codemode)],
 	});
 }
 

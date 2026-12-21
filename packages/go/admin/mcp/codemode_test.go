@@ -1,0 +1,200 @@
+package mcp_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/DiVotek/tbtop/packages/go/admin"
+	"github.com/DiVotek/tbtop/packages/go/admin/mcp"
+	laravel "go.laravel.com"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/web"
+)
+
+type runAnswer struct {
+	body    map[string]any
+	isError bool
+}
+
+// codemodeClient serves a panel with two host tools and codemode on; "reader" may only read.
+func codemodeClient(t *testing.T, codemode *mcp.Codemode, saved *[]any) *laraveltest.Client {
+	t.Helper()
+	p := panel("posts")
+	tools := []mcp.Tool{
+		{Name: "site_describe", Description: "What the site holds. Long text.", ReadOnly: true,
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{
+				"kind":  map[string]any{"type": "string", "enum": []any{"page", "block"}},
+				"limit": map[string]any{"type": "integer"},
+			}},
+			Call: func(_ *web.Request, args map[string]any) (any, error) {
+				return map[string]any{"pages": []any{"home", "about"}, "kind": args["kind"]}, nil
+			}},
+		{Name: "site_save", Description: "Save a value.",
+			InputSchema: map[string]any{"type": "object", "required": []any{"id"}, "properties": map[string]any{
+				"id": map[string]any{"type": "integer"},
+			}},
+			Call: func(_ *web.Request, args map[string]any) (any, error) {
+				if args["id"] == nil {
+					return nil, &admin.HTTPError{Status: 422, Body: map[string]any{"errors": map[string]any{"id": []any{"The id field is required."}}}}
+				}
+				*saved = append(*saved, args["id"])
+
+				return map[string]any{"saved": args["id"]}, nil
+			}},
+	}
+
+	return laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
+		admin.New(p),
+		mcp.New(p, mcp.Config{
+			Authenticate: func(r *web.Request) any { return r.Header.Get("X-User") },
+			ReadOnly:     func(_ *web.Request, user any) bool { return user == "reader" },
+			Tools:        tools,
+			Codemode:     codemode,
+		}),
+	}})
+}
+
+func run(t *testing.T, client *laraveltest.Client, user, code string) runAnswer {
+	t.Helper()
+	res := client.WithHeader("X-User", user).PostJSON("/api/admin/mcp",
+		rpc("tools/call", map[string]any{"name": "run", "arguments": map[string]any{"code": code}})).AssertOK()
+	var out struct {
+		Result struct {
+			Content []struct{ Text string } `json:"content"`
+			IsError bool                    `json:"isError"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(res.Body), &out); err != nil || len(out.Result.Content) == 0 {
+		t.Fatalf("unexpected answer %s", res.Body)
+	}
+	body := map[string]any{}
+	if err := json.Unmarshal([]byte(out.Result.Content[0].Text), &body); err != nil {
+		t.Fatalf("not JSON: %s", out.Result.Content[0].Text)
+	}
+
+	return runAnswer{body, out.Result.IsError}
+}
+
+func toJSON(v any) string { raw, _ := json.Marshal(v); return string(raw) }
+
+func TestRunIsListedOnlyWithCodemodeAndTypedFromTheSchemas(t *testing.T) {
+	var saved []any
+	off := codemodeClient(t, nil, &saved).WithHeader("X-User", "ada").PostJSON("/api/admin/mcp", rpc("tools/list", nil)).AssertOK().Body
+	if strings.Contains(off, `"name":"run"`) {
+		t.Fatal("run listed without Codemode")
+	}
+	body := codemodeClient(t, &mcp.Codemode{}, &saved).WithHeader("X-User", "ada").PostJSON("/api/admin/mcp", rpc("tools/list", nil)).AssertOK().Body
+	var list struct {
+		Result struct {
+			Tools []struct{ Name, Description string } `json:"tools"`
+		} `json:"result"`
+	}
+	_ = json.Unmarshal([]byte(body), &list)
+	last := list.Result.Tools[len(list.Result.Tools)-1]
+	if last.Name != "run" {
+		t.Fatalf("last tool is %q", last.Name)
+	}
+	for _, want := range []string{
+		"Experimental.",
+		"20s and 500 calls at most.",
+		"  /** Read rows of a table found by search(). */\n  query(args: { columnSearch?: Record<string, any>; deps?: Record<string, any>; dir?: \"asc\" | \"desc\";",
+		"selection?: string[] }): any;",
+		"  /** What the site holds. */\n  siteDescribe(args?: { kind?: \"page\" | \"block\"; limit?: number }): any;",
+		"  /** Save a value. */\n  siteSave(args: { id: number }): any;",
+		"declare const console: { log(...v: any[]): void };",
+	} {
+		if !strings.Contains(last.Description, want) {
+			t.Errorf("description lacks %q:\n%s", want, last.Description)
+		}
+	}
+}
+
+func TestRunCallsTheToolsAndReturnsValueLogsAndCalls(t *testing.T) {
+	var saved []any
+	client := codemodeClient(t, &mcp.Codemode{}, &saved)
+	got := run(t, client, "ada", `
+		const site = admin.siteDescribe({ kind: "page" });
+		for (const [i, page] of site.pages.entries()) admin.siteSave({ id: i + 1 });
+		console.log("saved", site.pages.length, { kind: site.kind });
+		return { pages: site.pages, index: admin.search().pages.length > 0 };
+	`)
+	if got.isError || toJSON(got.body) != `{"calls":4,"logs":["saved 2 {\"kind\":\"page\"}"],"result":{"index":true,"pages":["home","about"]}}` {
+		t.Fatalf("got %v %s", got.isError, toJSON(got.body))
+	}
+	if toJSON(saved) != "[1,2]" {
+		t.Errorf("saved %v", saved)
+	}
+}
+
+func TestARefusalThrowsTheToolsJSONAnswer(t *testing.T) {
+	var saved []any
+	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "ada",
+		`try { admin.siteSave({}); } catch (error) { return JSON.parse(error.message); }`)
+	if toJSON(got.body["result"]) != `{"errors":{"id":["The id field is required."]},"message":"Validation failed; nothing was run."}` {
+		t.Fatalf("got %s", toJSON(got.body))
+	}
+}
+
+func TestAReadOnlyCallersScriptReachesOnlyReadTools(t *testing.T) {
+	var saved []any
+	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "reader",
+		`return [typeof admin.siteSave, typeof admin.execute, typeof admin.siteDescribe, typeof admin.query];`)
+	if toJSON(got.body["result"]) != `["undefined","undefined","function","function"]` {
+		t.Fatalf("got %s", toJSON(got.body))
+	}
+}
+
+func TestAnUncaughtErrorNamesTheCallsThatRan(t *testing.T) {
+	var saved []any
+	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "ada",
+		`admin.siteDescribe(); console.log("before"); throw new TypeError("nope");`)
+	if !got.isError || toJSON(got.body) != `{"calls":1,"logs":["before"],"message":"The script stopped after 1 call: TypeError: nope"}` {
+		t.Fatalf("got %v %s", got.isError, toJSON(got.body))
+	}
+}
+
+func TestTheSandboxHasNoHostGlobals(t *testing.T) {
+	var saved []any
+	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "ada",
+		`return [typeof fetch, typeof require, typeof process, typeof __admin, typeof setTimeout];`)
+	if toJSON(got.body["result"]) != `["undefined","undefined","undefined","undefined","undefined"]` {
+		t.Fatalf("got %s", toJSON(got.body))
+	}
+}
+
+func TestTheCallLimitStopsEvenAScriptThatCatches(t *testing.T) {
+	var saved []any
+	got := run(t, codemodeClient(t, &mcp.Codemode{MaxCalls: 3}, &saved), "ada",
+		`let n = 0; while (true) { try { admin.siteDescribe(); n++; } catch (e) {} } return n;`)
+	if !got.isError || got.body["message"] != "The script stopped after 3 calls: The script made more than 3 calls." {
+		t.Fatalf("got %s", toJSON(got.body))
+	}
+}
+
+func TestTheTimeLimitInterruptsABusyLoop(t *testing.T) {
+	var saved []any
+	got := run(t, codemodeClient(t, &mcp.Codemode{Timeout: 200 * time.Millisecond}, &saved), "ada", `while (true) {}`)
+	if !got.isError || got.body["message"] != "The script stopped after 0 calls: The script ran out of time." {
+		t.Fatalf("got %s", toJSON(got.body))
+	}
+}
+
+func TestAnEmptyScriptIsRefused(t *testing.T) {
+	var saved []any
+	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "ada", "  ")
+	if !got.isError || got.body["message"] != "Pass the script as `code`." {
+		t.Fatalf("got %s", toJSON(got.body))
+	}
+}
+
+func TestAHostToolNamedRunDoesNotStart(t *testing.T) {
+	err := start(mcp.New(panel("posts"), mcp.Config{
+		Authenticate: func(*web.Request) any { return "ada" },
+		Tools:        []mcp.Tool{{Name: "run", Call: func(*web.Request, map[string]any) (any, error) { return nil, nil }}},
+	}))
+	if err == nil || !strings.Contains(err.Error(), `"run" is declared twice`) {
+		t.Fatalf("got %v", err)
+	}
+}

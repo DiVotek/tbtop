@@ -9,6 +9,7 @@ export default defineConfig({
 		memory: "src/adapters/memory.ts",
 		"local-disk": "src/adapters/localDisk.ts",
 		sharp: "src/adapters/sharp.ts",
+		quickjs: "src/adapters/quickjs.ts",
 		testing: "src/testing/index.ts",
 	},
 	format: ["esm"],
@@ -20,7 +21,7 @@ export default defineConfig({
 	clean: true,
 	treeshake: true,
 	// Runtime deps and peers stay external.
-	external: ["markdown-it", "kysely", /^node:/],
+	external: ["markdown-it", "kysely", "quickjs-emscripten", /^node:/],
 	// Keep `node:` specifiers: Workers (nodejs_compat) and Deno resolve only those.
 	removeNodeProtocol: false,
 });
