@@ -391,7 +391,7 @@ func entries(tools []any) []map[string]any {
 func (s *Server) runScript(r *web.Request, args map[string]any) map[string]any {
 	code, _ := args["code"].(string)
 	if strings.TrimSpace(code) == "" {
-		return codeAnswer(map[string]any{"message": "Pass the script as `code`."}, true)
+		return codeAnswer(runFailure{Message: "Pass the script as `code`."}, true)
 	}
 
 	return s.config.Codemode.run(r, code, entries(s.direct(r)), func(r *web.Request, name string, args map[string]any) map[string]any {

@@ -98,6 +98,7 @@ export function quickjsEngine(options: QuickJSEngineOptions = {}): CodeEngine {
 				const memoryBytes = options.memoryBytes ?? 64 * 1024 * 1024;
 				ctx.runtime.setMemoryLimit(memoryBytes);
 				ctx.runtime.setMaxStackSize(1024 * 1024);
+				limits.start();
 				ctx.runtime.setInterruptHandler(() => Date.now() > limits.deadline);
 				const logs: string[] = [];
 				try {
@@ -156,7 +157,12 @@ function install(ctx: QuickJSAsyncContext, api: Record<string, HostFunction>, lo
 	admin.dispose();
 	const sink = ctx.newFunction("log", (line: QuickJSHandle) => {
 		if (logs.length < MAX_LOG_LINES) {
-			logs.push((ctx.getString(line) ?? "").slice(0, MAX_LOG_LINE));
+			// Code points, not UTF-16 units: no lone surrogate, the same cut as Go.
+			logs.push(
+				Array.from(ctx.getString(line) ?? "")
+					.slice(0, MAX_LOG_LINE)
+					.join(""),
+			);
 		}
 	});
 	ctx.setProp(ctx.global, "__log", sink);

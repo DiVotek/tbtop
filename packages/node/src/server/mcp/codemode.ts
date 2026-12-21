@@ -13,15 +13,23 @@ export interface CodeEngine {
 	/**
 	 * Runs `code`, a function body, with `api` as the global `admin` and a
 	 * `console.log` that fills `logs`. The returned value comes back as plain
-	 * JSON. Throws a CodeError for a script that throws or runs past
-	 * `limits.deadline` (epoch ms). The deadline is read live: a host call
-	 * the limits refuse sets it to 0, and the script must stop uncatchably.
+	 * JSON. Call `limits.start()` as the script begins (after any wait for
+	 * a sandbox): it sets `limits.deadline` (epoch ms). Throws a CodeError for
+	 * a script that throws or runs past the deadline. The deadline is read
+	 * live: a host call the limits refuse sets it to 0, and the script must
+	 * stop uncatchably.
 	 */
 	run(
 		code: string,
 		api: Record<string, HostFunction>,
-		limits: { deadline: number },
+		limits: ScriptLimits,
 	): Promise<{ value: unknown; logs: string[] }>;
+}
+
+/** One script's clock: start() begins it; the deadline is epoch ms. */
+export interface ScriptLimits {
+	deadline: number;
+	start(): void;
 }
 
 /** A script that failed; `logs` is what it printed before. */
@@ -113,7 +121,7 @@ export function declaration(tools: McpTool[]): string {
 }
 
 function describe(tools: McpTool[], timeoutMs: number, maxCalls: number): string {
-	return `Experimental. Run JavaScript (ES2023, synchronous) against this admin panel, for work that takes many calls: loops, bulk edits, reading many rows. The tools are functions on \`admin\` taking the tool's arguments and returning its answer; a refusal throws an Error whose message is the tool's JSON answer ({message, errors?}). \`return\` a value to get it back; console.log lines come back too. Fresh sandbox each run, no network or files, and no transaction: each call takes effect as it returns, so when the script stops on an error the earlier calls stay done (the error names how many ran; read the data before retrying). ${timeoutMs / 1000}s and ${maxCalls} calls at most.\n\n${declaration(tools)}\n`;
+	return `Experimental. Run JavaScript (ES2020 syntax, synchronous) against this admin panel, for work that takes many calls: loops, bulk edits, reading many rows. The tools are functions on \`admin\` taking the tool's arguments and returning its answer; a refusal throws an Error whose message is the tool's JSON answer ({message, errors?}). \`return\` a value to get it back; console.log lines come back too. Fresh sandbox each run, no network or files, and no transaction: each call takes effect as it returns, so when the script stops on an error the earlier calls stay done (the error names how many ran; read the data before retrying). ${timeoutMs / 1000}s and ${maxCalls} calls at most.\n\n${declaration(tools)}\n`;
 }
 
 const fromText = (result: ToolResult): unknown => {
@@ -137,13 +145,21 @@ const answerText = (body: Record<string, unknown>, isError = false): ToolResult 
 class Budget {
 	calls = 0;
 	stopped: string | null = null;
-	readonly limits: { deadline: number };
+	readonly limits: ScriptLimits;
 
 	constructor(
 		readonly timeoutMs: number,
 		readonly maxCalls: number,
 	) {
-		this.limits = { deadline: Date.now() + timeoutMs };
+		const limits: ScriptLimits = {
+			deadline: Number.POSITIVE_INFINITY,
+			start: () => {
+				if (limits.deadline === Number.POSITIVE_INFINITY) {
+					limits.deadline = Date.now() + timeoutMs;
+				}
+			},
+		};
+		this.limits = limits;
 	}
 
 	/** Counts one call, or throws (and stops the script) past a limit. */

@@ -16,6 +16,7 @@ import (
 type runAnswer struct {
 	body    map[string]any
 	isError bool
+	text    string
 }
 
 // codemodeClient serves a panel with two host tools and codemode on; "reader" may only read.
@@ -74,7 +75,7 @@ func run(t *testing.T, client *laraveltest.Client, user, code string) runAnswer 
 		t.Fatalf("not JSON: %s", out.Result.Content[0].Text)
 	}
 
-	return runAnswer{body, out.Result.IsError}
+	return runAnswer{body, out.Result.IsError, out.Result.Content[0].Text}
 }
 
 func toJSON(v any) string { raw, _ := json.Marshal(v); return string(raw) }
@@ -120,11 +121,20 @@ func TestRunCallsTheToolsAndReturnsValueLogsAndCalls(t *testing.T) {
 		console.log("saved", site.pages.length, { kind: site.kind });
 		return { pages: site.pages, index: admin.search().pages.length > 0 };
 	`)
-	if got.isError || toJSON(got.body) != `{"calls":4,"logs":["saved 2 {\"kind\":\"page\"}"],"result":{"index":true,"pages":["home","about"]}}` {
+	if got.isError || got.text != `{"result":{"pages":["home","about"],"index":true},"logs":["saved 2 {\"kind\":\"page\"}"],"calls":4}` {
 		t.Fatalf("got %v %s", got.isError, toJSON(got.body))
 	}
 	if toJSON(saved) != "[1,2]" {
 		t.Errorf("saved %v", saved)
+	}
+}
+
+// The answer's text is what JSON.stringify writes in Node: no HTML escaping.
+func TestTheAnswerIsNotHTMLEscaped(t *testing.T) {
+	var saved []any
+	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "ada", `console.log("<b>&"); return "<i>";`)
+	if got.text != `{"result":"<i>","logs":["<b>&"],"calls":0}` {
+		t.Fatalf("got %s", got.text)
 	}
 }
 
@@ -150,7 +160,7 @@ func TestAnUncaughtErrorNamesTheCallsThatRan(t *testing.T) {
 	var saved []any
 	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "ada",
 		`admin.siteDescribe(); console.log("before"); throw new TypeError("nope");`)
-	if !got.isError || toJSON(got.body) != `{"calls":1,"logs":["before"],"message":"The script stopped after 1 call: TypeError: nope"}` {
+	if !got.isError || got.text != `{"message":"The script stopped after 1 call: TypeError: nope","logs":["before"],"calls":1}` {
 		t.Fatalf("got %v %s", got.isError, toJSON(got.body))
 	}
 }

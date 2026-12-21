@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,7 +32,9 @@ type Codemode struct {
 	MaxCalls int
 	// MemoryBytes is how far the process heap may grow while a script runs
 	// before it is interrupted; default 64 MiB. goja has no heap of its own,
-	// so this is a guard sampled every 20ms, not a hard cap.
+	// so this is a heuristic guard sampled every 20ms, not a hard cap: it
+	// reads the whole process heap, so heavy concurrent load counts too.
+	// Raise it for a busy server rather than turning it off.
 	MemoryBytes uint64
 }
 
@@ -212,7 +215,7 @@ func propertyOrder(schema map[string]any) []string {
 }
 
 func (c *Codemode) describe(tools []map[string]any) string {
-	return fmt.Sprintf("Experimental. Run JavaScript (ES2023, synchronous) against this admin panel, for work that takes many calls: loops, bulk edits, reading many rows. "+
+	return fmt.Sprintf("Experimental. Run JavaScript (ES2020 syntax, synchronous) against this admin panel, for work that takes many calls: loops, bulk edits, reading many rows. "+
 		"The tools are functions on `admin` taking the tool's arguments and returning its answer; a refusal throws an Error whose message is the tool's JSON answer ({message, errors?}). "+
 		"`return` a value to get it back; console.log lines come back too. Fresh sandbox each run, no network or files, and no transaction: each call takes effect as it returns, "+
 		"so when the script stops on an error the earlier calls stay done (the error names how many ran; read the data before retrying). %gs and %d calls at most.\n\n%s\n",
@@ -292,13 +295,15 @@ func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call
 			plural = ""
 		}
 
-		return codeAnswer(map[string]any{
-			"message": fmt.Sprintf("The script stopped after %d call%s: %s", b.calls, plural, reason),
-			"logs":    logs, "calls": b.calls,
+		calls := b.calls
+
+		return codeAnswer(runFailure{
+			Message: fmt.Sprintf("The script stopped after %d call%s: %s", calls, plural, reason),
+			Logs:    logs, Calls: &calls,
 		}, true)
 	}
 
-	return codeAnswer(map[string]any{"result": value, "logs": logs, "calls": b.calls}, false)
+	return codeAnswer(runResult{Result: value, Logs: logs, Calls: b.calls}, false)
 }
 
 func (c *Codemode) script(vm *goja.Runtime, r *web.Request, code string, tools []map[string]any, call toolAnswer, b *budget, logs *[]string) (any, error) {
@@ -334,12 +339,12 @@ func (c *Codemode) script(vm *goja.Runtime, r *web.Request, code string, tools [
 	if err != nil {
 		return nil, err
 	}
-	var value any
-	if goja.IsUndefined(result) || json.Unmarshal([]byte(result.String()), &value) != nil {
+	// The script's own JSON, kept as written: its key order survives.
+	if goja.IsUndefined(result) || !json.Valid([]byte(result.String())) {
 		return nil, nil
 	}
 
-	return value, nil
+	return json.RawMessage(result.String()), nil
 }
 
 // codemodeSetup wraps the raw host functions: arguments go in as JSON, the
@@ -370,9 +375,26 @@ func answerText(answer map[string]any) string {
 	return text
 }
 
-func codeAnswer(body map[string]any, isError bool) map[string]any {
-	raw, _ := json.Marshal(body)
-	out := map[string]any{"content": []any{map[string]any{"type": "text", "text": string(raw)}}}
+// runResult and runFailure keep Node's key order: the answer reads the same in every stack.
+type runResult struct {
+	Result any      `json:"result"`
+	Logs   []string `json:"logs"`
+	Calls  int      `json:"calls"`
+}
+
+type runFailure struct {
+	Message string   `json:"message"`
+	Logs    []string `json:"logs,omitempty"`
+	Calls   *int     `json:"calls,omitempty"`
+}
+
+// codeAnswer is a tool answer whose text is body as JSON.stringify writes it: no HTML escaping.
+func codeAnswer(body any, isError bool) map[string]any {
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(body)
+	out := map[string]any{"content": []any{map[string]any{"type": "text", "text": strings.TrimSuffix(buf.String(), "\n")}}}
 	if isError {
 		out["isError"] = true
 	}

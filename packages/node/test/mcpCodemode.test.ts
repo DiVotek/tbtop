@@ -199,6 +199,12 @@ describe("MCP codemode (run)", () => {
 		expect(answers.map(({ data }) => data.result)).toEqual([1, 2, 3]);
 	});
 
+	test("a long log line is cut at 2000 code points, never inside a surrogate pair", async () => {
+		const { data } = await run(`console.log("😀".repeat(2001));`);
+		expect(Array.from(data.logs[0] as string)).toHaveLength(2000);
+		expect(data.logs[0]).toBe("😀".repeat(2000));
+	});
+
 	test("an empty script is refused without running", async () => {
 		expect((await run("  ")).data).toEqual({ message: "Pass the script as `code`." });
 	});
