@@ -59,13 +59,32 @@ fn mcp() -> McpConfig {
     .codemode(Codemode::new())
 }
 
-/// Compares a sent secret with the expected one in time that does not depend on where they
-/// differ (only on the length).
+/// Compares a sent secret with the expected one. It walks the whole expected token whatever
+/// arrives, with no early return, so the time says nothing about where they differ or how
+/// long a guess has to be.
 fn same_secret(sent: &str, expected: &str) -> bool {
-    sent.len() == expected.len()
-        && sent
-            .bytes()
-            .zip(expected.bytes())
-            .fold(0u8, |diff, (a, b)| diff | (a ^ b))
-            == 0
+    let sent = sent.as_bytes();
+    let diff = expected
+        .bytes()
+        .enumerate()
+        .fold(sent.len() ^ expected.len(), |diff, (i, b)| {
+            diff | usize::from(b ^ sent.get(i).copied().unwrap_or(0))
+        });
+    diff == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_secret;
+
+    #[test]
+    fn same_secret_accepts_only_the_exact_token() {
+        assert!(same_secret("s3cret-token", "s3cret-token"));
+        assert!(!same_secret("s3cret-tokeN", "s3cret-token"));
+        assert!(!same_secret("s3cret", "s3cret-token"));
+        assert!(!same_secret("s3cret-token-and-more", "s3cret-token"));
+        assert!(!same_secret("", "s3cret-token"));
+        // A sent token padded with NULs past the expected length still differs.
+        assert!(!same_secret("s3cret-token\0", "s3cret-token"));
+    }
 }
