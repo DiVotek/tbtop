@@ -192,6 +192,13 @@ describe("MCP codemode (run)", () => {
 		);
 	});
 
+	test("scripts running at once each get a module: a module holds one suspended call", async () => {
+		const answers = await Promise.all(
+			[1, 2, 3].map((n) => run(`admin.search(); admin.search(); return ${n};`)),
+		);
+		expect(answers.map(({ data }) => data.result)).toEqual([1, 2, 3]);
+	});
+
 	test("an empty script is refused without running", async () => {
 		expect((await run("  ")).data).toEqual({ message: "Pass the script as `code`." });
 	});

@@ -13,14 +13,71 @@ import {
 
 export interface QuickJSEngineOptions {
 	/**
-	 * The asyncify QuickJS module. Default: `newQuickJSAsyncWASMModule()` of
-	 * `quickjs-emscripten`, loaded on the first run. On Cloudflare Workers,
-	 * which compile no wasm at runtime, pass one built from an imported
-	 * `.wasm` variant (see quickjs-emscripten's Workers notes).
+	 * The asyncify QuickJS module, or a function that makes one. A module
+	 * runs one script at a time: a function lets concurrent scripts each
+	 * get one (made on demand, then reused); a module makes them take turns.
+	 * Default: `newQuickJSAsyncWASMModule()` of `quickjs-emscripten`, pooled
+	 * per process. On Cloudflare Workers, which compile no wasm at runtime,
+	 * pass a function that builds one from an imported `.wasm` variant.
 	 */
 	module?: QuickJSAsyncWASMModule | (() => Promise<QuickJSAsyncWASMModule>);
 	/** Heap limit of one sandbox, default 64 MiB. */
 	memoryBytes?: number;
+}
+
+type Factory = () => Promise<QuickJSAsyncWASMModule>;
+
+/**
+ * Asyncify modules, reused: a module holds one suspended host call at a
+ * time, so each running script takes a module of its own and gives it back.
+ * The pool grows to the number of scripts running at once.
+ */
+class ModulePool {
+	private readonly idle: QuickJSAsyncWASMModule[] = [];
+
+	constructor(private readonly create: Factory) {}
+
+	async use<T>(work: (module: QuickJSAsyncWASMModule) => Promise<T>): Promise<T> {
+		const module = this.idle.pop() ?? (await this.create());
+		try {
+			return await work(module);
+		} finally {
+			this.idle.push(module);
+		}
+	}
+}
+
+/** A given module serves one script at a time; the next waits its turn. */
+class SingleModule {
+	private queue: Promise<unknown> = Promise.resolve();
+
+	constructor(private readonly module: QuickJSAsyncWASMModule) {}
+
+	use<T>(work: (module: QuickJSAsyncWASMModule) => Promise<T>): Promise<T> {
+		const turn = this.queue.then(() => work(this.module));
+		this.queue = turn.then(
+			() => null,
+			() => null,
+		);
+		return turn;
+	}
+}
+
+let shared: ModulePool | undefined;
+
+/** One pool per process for every engine without a module of its own: a module costs megabytes. */
+function defaultPool(): ModulePool {
+	shared ??= new ModulePool(async () =>
+		(await import("quickjs-emscripten")).newQuickJSAsyncWASMModule(),
+	);
+	return shared;
+}
+
+function poolOf(given: QuickJSEngineOptions["module"]): ModulePool | SingleModule {
+	if (given === undefined) {
+		return defaultPool();
+	}
+	return typeof given === "function" ? new ModulePool(given) : new SingleModule(given);
 }
 
 /** What console.log prints for one argument: a string as is, anything else as JSON. */
@@ -33,42 +90,32 @@ const PRINT = `(v) => typeof v === "string" ? v : (() => { try { return JSON.str
  * asyncified: the script sees them as synchronous.
  */
 export function quickjsEngine(options: QuickJSEngineOptions = {}): CodeEngine {
-	let loading: Promise<QuickJSAsyncWASMModule> | undefined;
-	const load = () => {
-		loading ??= (async () => {
-			const given = options.module;
-			if (given !== undefined) {
-				return typeof given === "function" ? given() : given;
-			}
-			const { newQuickJSAsyncWASMModule } = await import("quickjs-emscripten");
-			return newQuickJSAsyncWASMModule();
-		})();
-		return loading;
-	};
+	const pool = poolOf(options.module);
 	return {
-		async run(code, api, limits) {
-			const ctx = (await load()).newContext();
-			const memoryBytes = options.memoryBytes ?? 64 * 1024 * 1024;
-			ctx.runtime.setMemoryLimit(memoryBytes);
-			ctx.runtime.setMaxStackSize(1024 * 1024);
-			ctx.runtime.setInterruptHandler(() => Date.now() > limits.deadline);
-			const logs: string[] = [];
-			try {
-				install(ctx, api, logs);
-				const source = `JSON.stringify((function () {\n${code}\n})() ?? null)`;
-				const result = await ctx.evalCodeAsync(source, "run.js");
-				if (result.error !== undefined) {
-					const error = ctx.dump(result.error) as { message?: unknown } | unknown;
-					result.error.dispose();
-					throw new CodeError(messageOf(error, limits.deadline, memoryBytes), logs);
+		run: (code, api, limits) =>
+			pool.use(async (module) => {
+				const ctx = module.newContext();
+				const memoryBytes = options.memoryBytes ?? 64 * 1024 * 1024;
+				ctx.runtime.setMemoryLimit(memoryBytes);
+				ctx.runtime.setMaxStackSize(1024 * 1024);
+				ctx.runtime.setInterruptHandler(() => Date.now() > limits.deadline);
+				const logs: string[] = [];
+				try {
+					install(ctx, api, logs);
+					const source = `JSON.stringify((function () {\n${code}\n})() ?? null)`;
+					const result = await ctx.evalCodeAsync(source, "run.js");
+					if (result.error !== undefined) {
+						const error = ctx.dump(result.error) as { message?: unknown } | unknown;
+						result.error.dispose();
+						throw new CodeError(messageOf(error, limits.deadline, memoryBytes), logs);
+					}
+					const text = ctx.getString(result.value);
+					result.value.dispose();
+					return { value: text === undefined ? null : JSON.parse(text), logs };
+				} finally {
+					ctx.dispose();
 				}
-				const text = ctx.getString(result.value);
-				result.value.dispose();
-				return { value: text === undefined ? null : JSON.parse(text), logs };
-			} finally {
-				ctx.dispose();
-			}
-		},
+			}),
 	};
 }
 
