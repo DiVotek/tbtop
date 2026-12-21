@@ -282,7 +282,7 @@ func TestAToolCallThatNeverAnswersStopsAtTheDeadline(t *testing.T) {
 		}),
 	}})
 	got := run(t, client, "ada", `admin.hang({}); return 1;`)
-	if !got.isError || got.body["message"] != "The script stopped after 1 call: The script ran past 0.1s." {
+	if !got.isError || got.body["message"] != "The script stopped after 1 call: The script ran past 0.1s while its last call was still running; that call may still complete." {
 		t.Fatalf("got %s", toJSON(got.body))
 	}
 	select {

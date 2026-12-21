@@ -344,7 +344,7 @@ func (b *budget) wait(call func() map[string]any) map[string]any {
 	case answer := <-answered:
 		return answer
 	case <-late.C:
-		b.stop(fmt.Sprintf("The script ran past %gs.", b.timeout.Seconds()))
+		b.stop(fmt.Sprintf("The script ran past %gs while its last call was still running; that call may still complete.", b.timeout.Seconds()))
 		panic(b.vm.ToValue(b.stopped))
 	}
 }

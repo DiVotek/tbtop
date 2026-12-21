@@ -59,7 +59,9 @@ export class Budget {
 		const late = new Promise<never>((_, reject) => {
 			timer = setTimeout(
 				() => {
-					this.stop(`The script ran past ${this.timeoutMs / 1000}s.`);
+					this.stop(
+						`The script ran past ${this.timeoutMs / 1000}s while its last call was still running; that call may still complete.`,
+					);
 					reject(new CodeError(this.stopped ?? ""));
 				},
 				Math.max(0, this.limits.deadline - Date.now()),

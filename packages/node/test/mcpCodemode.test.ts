@@ -235,7 +235,7 @@ describe("MCP codemode (run)", () => {
 		const tool = runTool([hung], { engine: quickjsEngine(), timeoutMs: 100 });
 		const first = await tool.call({ code: "admin.hang({}); return 1;" });
 		expect(JSON.parse(first.content[0]?.text ?? "null").message).toEndWith(
-			"The script ran past 0.1s.",
+			"The script ran past 0.1s while its last call was still running; that call may still complete.",
 		);
 		const again = runTool([], { engine: quickjsEngine(), timeoutMs: 1000 });
 		expect(
