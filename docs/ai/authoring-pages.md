@@ -988,8 +988,9 @@ Instantiate via `$s->action(string $name)`. Every action needs exactly one spec 
 name alone (the client posts `/actions/{name}`), so two included entries of one kind under
 one name throw a `LogicException` when the page is built. Two tables that each carry
 `DeleteAction::make($s, …)` both get the default name `delete`: pass `name:` to one of
-them. A `url()` or `submit()` action may repeat (the client runs it without an endpoint),
-and a `when(false)` entry neither clashes nor hides an included one.
+them. An action no endpoint answers (no `handle()`, no `query()`: a `url()`, a `submit()`, a
+`custom()` client handler such as `ExportAction`) may repeat, and a `when(false)` entry
+neither clashes nor hides an included one.
 
 > **Full method list: [api/actions.md](./api/actions.md)** — generated from source. The
 > table below covers the spec methods and the ones with real gotchas; styling helpers

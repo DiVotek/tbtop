@@ -13,9 +13,10 @@ use LogicException;
  * row ids. assertUnique() turns that into an error while the page is built.
  *
  * A when(false) registration neither clashes nor shadows: of same-named
- * entries the included one is resolved, whatever the order. Actions the
- * client runs without an endpoint (url(), submit()) may repeat, so one
- * SaveCancel footer can sit in two forms.
+ * entries the included one is resolved, whatever the order. Actions no
+ * endpoint answers (no handle(), no query(): url(), submit(), a custom()
+ * client handler) may repeat, so one SaveCancel footer can sit in two forms
+ * and a header and a bulk ExportAction can both be "export".
  */
 final class PageNames
 {

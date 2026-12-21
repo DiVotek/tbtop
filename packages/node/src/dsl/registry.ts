@@ -84,7 +84,8 @@ export class Registry {
 	 * Endpoints resolve every kind by name alone (the client posts /actions/{name}),
 	 * so two included same-named entries would let one run the other's handler: two
 	 * tables with deleteAction() would both delete through one, with the other's ids.
-	 * A url() or submit() action may repeat; a when(false) entry never clashes.
+	 * An action no endpoint answers (no handle(), no query()) may repeat; a
+	 * when(false) entry never clashes.
 	 */
 	assertUniqueNames(): void {
 		for (const kind of Object.keys(this.collected) as Kind[]) {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DeleteAction, S } from "../src/dsl";
+import { DeleteAction, ExportAction, S } from "../src/dsl";
 
 const noop = () => undefined;
 
@@ -41,6 +41,8 @@ describe("duplicate names on one page (#489)", () => {
 		s.action("cancel").url("/admin/posts");
 		s.action("save").submit();
 		s.action("save").submit();
+		ExportAction.make(s);
+		ExportAction.make(s, { filename: "selected" });
 		s.assertUniqueNames();
 		expect(s.reachableAction("save")).not.toBeNull();
 	});

@@ -2,6 +2,7 @@
 
 use Tbtop\Admin\Actions\ActionCtx;
 use Tbtop\Admin\Dsl\Actions\DeleteAction;
+use Tbtop\Admin\Dsl\Actions\ExportAction;
 use Tbtop\Admin\Dsl\S;
 
 function twoTablesWithDelete(S $s, string $second = 'delete'): void
@@ -47,6 +48,9 @@ it('lets client-only actions repeat', function () {
     $s->action('cancel')->url('/admin/posts');
     $s->action('save')->submit();
     $s->action('save')->submit();
+
+    ExportAction::make($s);
+    ExportAction::make($s, filename: 'selected');
 
     $s->assertUniqueNames();
     expect($s->reachableAction('save'))->not->toBeNull();

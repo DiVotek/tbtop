@@ -29,8 +29,10 @@ Duplicate action name "delete" on one page: endpoints resolve actions by name, â
 
 Give each a distinct name, for example `DeleteAction::make($s, $using, name: 'delete-page')`
 (`DeleteAction.make(s, using, { name: "delete-page" })` in Node). Two exceptions keep working:
-a `url()` or `submit()` action may repeat (one Save/Cancel footer in two forms), and a
-`when(false)` entry neither clashes with an included one nor hides it.
+an action no endpoint answers (no `handle()`, no `query()`: a `url()`, a `submit()`, an
+`ExportAction`) may repeat, so one Save/Cancel footer can sit in two forms and a header and a
+bulk `ExportAction` can both keep the name `export`; and a `when(false)` entry neither clashes
+with an included one nor hides it.
 
 ### Deprecated link and pagination aliases are removed
 

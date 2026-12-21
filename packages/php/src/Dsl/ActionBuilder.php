@@ -364,11 +364,14 @@ final class ActionBuilder implements JsonSerializable
         return $this->handler;
     }
 
-    /** A url() link or a submit(): the client runs it without an endpoint, so its name may repeat on a page. */
+    /**
+     * No handle() and no query(): nothing on the server answers its name (a url()
+     * link, a submit(), a custom() client handler such as ExportAction), so the
+     * name may repeat on a page.
+     */
     public function isClientOnly(): bool
     {
-        return $this->handler === null && $this->queryClosure === null
-            && in_array($this->spec['type'] ?? null, ['visit', 'submit'], true);
+        return $this->handler === null && $this->queryClosure === null;
     }
 
     /**
