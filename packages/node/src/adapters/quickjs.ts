@@ -154,16 +154,17 @@ function messageOf(error: unknown, deadline: number, memoryBytes: number): strin
 	if (Date.now() > deadline) {
 		return "The script ran out of time.";
 	}
-	if (/out of memory/i.test(JSON.stringify(error) ?? "")) {
+	if (error === null || typeof error !== "object" || !("message" in error)) {
+		return String(error);
+	}
+	const { name, message } = error as { name?: unknown; message?: unknown };
+	// What QuickJS's allocator raises, matched exactly: a script's own message is not enough.
+	if (name === "InternalError" && message === "out of memory") {
 		return `The script used more than ${Math.floor(memoryBytes / 1048576)} MiB.`;
 	}
-	if (error !== null && typeof error === "object" && "message" in error) {
-		const { name, message } = error as { name?: unknown; message?: unknown };
-		return typeof name === "string" && name !== "Error"
-			? `${name}: ${String(message)}`
-			: String(message);
-	}
-	return String(error);
+	return typeof name === "string" && name !== "Error"
+		? `${name}: ${String(message)}`
+		: String(message);
 }
 
 /** `admin.<name>` per host function, and console.log into `logs`. */

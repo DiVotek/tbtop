@@ -138,6 +138,16 @@ func TestTheAnswerIsNotHTMLEscaped(t *testing.T) {
 	}
 }
 
+func TestARefusalIsAnErrorEvenWhenTheScriptReplacedError(t *testing.T) {
+	var saved []any
+	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "ada",
+		`const Real = Error; Error = function () { return { fake: true }; };
+		try { admin.siteSave({}); } catch (error) { return [error instanceof Real, JSON.parse(error.message).message]; }`)
+	if toJSON(got.body["result"]) != `[true,"Validation failed; nothing was run."]` {
+		t.Fatalf("got %s", got.text)
+	}
+}
+
 func TestARefusalThrowsTheToolsJSONAnswer(t *testing.T) {
 	var saved []any
 	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "ada",

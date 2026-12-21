@@ -333,6 +333,8 @@ func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call
 }
 
 func (c *Codemode) script(vm *goja.Runtime, r *web.Request, code string, tools []map[string]any, call toolAnswer, b *budget, logs *[]string) (any, error) {
+	// The intrinsic Error, taken before the script can replace the global.
+	errorCtor := vm.Get("Error")
 	raw := vm.NewObject()
 	for _, tool := range tools {
 		name, _ := tool["name"].(string)
@@ -345,7 +347,7 @@ func (c *Codemode) script(vm *goja.Runtime, r *web.Request, code string, tools [
 			answer := call(r, name, args)
 			text := answerText(answer)
 			if answer["isError"] == true {
-				refused, _ := vm.New(vm.Get("Error"), vm.ToValue(text))
+				refused, _ := vm.New(errorCtor, vm.ToValue(text))
 				panic(refused)
 			}
 
