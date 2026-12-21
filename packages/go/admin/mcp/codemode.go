@@ -33,8 +33,10 @@ type Codemode struct {
 	// MemoryBytes is how far the process heap may grow while a script runs
 	// before it is interrupted; default 64 MiB. goja has no heap of its own,
 	// so this is a heuristic guard sampled every 20ms, not a hard cap: it
-	// reads the whole process heap, so heavy concurrent load counts too.
-	// Raise it for a busy server rather than turning it off.
+	// reads the whole process heap, so heavy concurrent load counts too, and
+	// a script can overshoot it between two samples. Raise it for a busy
+	// server rather than turning it off; for a hard heap cap use the Node or
+	// Rust runtime, whose QuickJS heap is bounded.
 	MemoryBytes uint64
 }
 
@@ -127,11 +129,10 @@ func tsType(schema map[string]any) string {
 	if schema == nil {
 		return "any"
 	}
-	if values, ok := schema["enum"].([]any); ok {
+	if values := enumValues(schema["enum"]); values != nil {
 		parts := make([]string, len(values))
 		for i, v := range values {
-			raw, _ := json.Marshal(v)
-			parts[i] = string(raw)
+			parts[i] = jsonText(v)
 		}
 
 		return strings.Join(parts, " | ")
@@ -150,6 +151,33 @@ func tsType(schema map[string]any) string {
 	}
 
 	return "any"
+}
+
+// enumValues reads an enum written as []any or, idiomatically in Go, []string.
+func enumValues(enum any) []any {
+	switch values := enum.(type) {
+	case []any:
+		return values
+	case []string:
+		out := make([]any, len(values))
+		for i, v := range values {
+			out[i] = v
+		}
+
+		return out
+	}
+
+	return nil
+}
+
+// jsonText is v as JSON.stringify writes it: no HTML escaping.
+func jsonText(v any) string {
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(v)
+
+	return strings.TrimSuffix(buf.String(), "\n")
 }
 
 // signature is `args: { page: string; table?: string }` from an input schema,
@@ -295,11 +323,9 @@ func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call
 			plural = ""
 		}
 
-		calls := b.calls
-
 		return codeAnswer(runFailure{
-			Message: fmt.Sprintf("The script stopped after %d call%s: %s", calls, plural, reason),
-			Logs:    logs, Calls: &calls,
+			Message: fmt.Sprintf("The script stopped after %d call%s: %s", b.calls, plural, reason),
+			Logs:    logs, Calls: b.calls,
 		}, true)
 	}
 
@@ -384,17 +410,18 @@ type runResult struct {
 
 type runFailure struct {
 	Message string   `json:"message"`
-	Logs    []string `json:"logs,omitempty"`
-	Calls   *int     `json:"calls,omitempty"`
+	Logs    []string `json:"logs"`
+	Calls   int      `json:"calls"`
+}
+
+// runRefusal is a run call refused before any script ran.
+type runRefusal struct {
+	Message string `json:"message"`
 }
 
 // codeAnswer is a tool answer whose text is body as JSON.stringify writes it: no HTML escaping.
 func codeAnswer(body any, isError bool) map[string]any {
-	var buf bytes.Buffer
-	encoder := json.NewEncoder(&buf)
-	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(body)
-	out := map[string]any{"content": []any{map[string]any{"type": "text", "text": strings.TrimSuffix(buf.String(), "\n")}}}
+	out := map[string]any{"content": []any{map[string]any{"type": "text", "text": jsonText(body)}}}
 	if isError {
 		out["isError"] = true
 	}

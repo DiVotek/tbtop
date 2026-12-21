@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { db, driver, hostRules, pages } from "../example/posts";
 import { createAdmin, definePage } from "../src";
 import { quickjsEngine } from "../src/adapters/quickjs";
-import { declaration } from "../src/server/mcp/codemode";
+import { type CodeEngine, declaration } from "../src/server/mcp/codemode";
 
 const seed = structuredClone(db.posts);
 beforeEach(() => {
@@ -203,6 +203,25 @@ describe("MCP codemode (run)", () => {
 		const { data } = await run(`console.log("😀".repeat(2001));`);
 		expect(Array.from(data.logs[0] as string)).toHaveLength(2000);
 		expect(data.logs[0]).toBe("😀".repeat(2000));
+	});
+
+	test("an engine that never starts the clock still runs on the server's clock", async () => {
+		const engine: CodeEngine = {
+			async run(_code, api) {
+				for (;;) {
+					await api.search?.({});
+				}
+			},
+		};
+		const app = createAdmin({
+			allowGuests: true,
+			prefix: "/admin",
+			pages,
+			driver,
+			mcp: { authenticate: () => ({}), codemode: { engine, timeoutMs: 100, maxCalls: 1e9 } },
+		});
+		const { data } = await run("return 1;", app as never);
+		expect(data.message).toEndWith("The script ran past 0.1s.");
 	});
 
 	test("an empty script is refused without running", async () => {

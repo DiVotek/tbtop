@@ -152,9 +152,11 @@ class Budget {
 		readonly maxCalls: number,
 	) {
 		const limits: ScriptLimits = {
-			deadline: Number.POSITIVE_INFINITY,
+			deadline: Date.now() + timeoutMs,
+			// Restarts the clock once a sandbox is free; an engine that never calls it keeps
+			// the clock started here. A stopped script (deadline 0) stays stopped.
 			start: () => {
-				if (limits.deadline === Number.POSITIVE_INFINITY) {
+				if (limits.deadline !== 0) {
 					limits.deadline = Date.now() + timeoutMs;
 				}
 			},

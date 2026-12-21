@@ -15,9 +15,9 @@ export interface QuickJSEngineOptions {
 	/**
 	 * The asyncify QuickJS module, or a function that makes one. A module
 	 * runs one script at a time: a function lets concurrent scripts each
-	 * get one (made on demand, then reused); a module makes them take turns.
-	 * Default: `newQuickJSAsyncWASMModule()` of `quickjs-emscripten`, pooled
-	 * per process. On Cloudflare Workers, which compile no wasm at runtime,
+	 * get one (made on demand, then reused, at most 8 at once; more scripts
+	 * wait their turn); a module makes them take turns. Default:
+	 * `newQuickJSAsyncWASMModule()` of `quickjs-emscripten`, pooled per process. On Cloudflare Workers, which compile no wasm at runtime,
 	 * pass a function that builds one from an imported `.wasm` variant.
 	 */
 	module?: QuickJSAsyncWASMModule | (() => Promise<QuickJSAsyncWASMModule>);
@@ -34,15 +34,45 @@ type Factory = () => Promise<QuickJSAsyncWASMModule>;
  */
 class ModulePool {
 	private readonly idle: QuickJSAsyncWASMModule[] = [];
+	private readonly waiting: ((module: QuickJSAsyncWASMModule) => void)[] = [];
+	private made = 0;
 
-	constructor(private readonly create: Factory) {}
+	constructor(
+		private readonly create: Factory,
+		private readonly max = 8,
+	) {}
 
 	async use<T>(work: (module: QuickJSAsyncWASMModule) => Promise<T>): Promise<T> {
-		const module = this.idle.pop() ?? (await this.create());
+		const module = await this.take();
 		try {
 			return await work(module);
 		} finally {
+			this.give(module);
+		}
+	}
+
+	/** An idle module, a new one under the cap, or the next one given back. */
+	private take(): Promise<QuickJSAsyncWASMModule> {
+		const idle = this.idle.pop();
+		if (idle !== undefined) {
+			return Promise.resolve(idle);
+		}
+		if (this.made < this.max) {
+			this.made++;
+			return this.create().catch((error: unknown) => {
+				this.made--;
+				throw error;
+			});
+		}
+		return new Promise((resolve) => this.waiting.push(resolve));
+	}
+
+	private give(module: QuickJSAsyncWASMModule): void {
+		const next = this.waiting.shift();
+		if (next === undefined) {
 			this.idle.push(module);
+		} else {
+			next(module);
 		}
 	}
 }

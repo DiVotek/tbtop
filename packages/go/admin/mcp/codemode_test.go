@@ -26,7 +26,7 @@ func codemodeClient(t *testing.T, codemode *mcp.Codemode, saved *[]any) *laravel
 	tools := []mcp.Tool{
 		{Name: "site_describe", Description: "What the site holds. Long text.", ReadOnly: true,
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{
-				"kind":  map[string]any{"type": "string", "enum": []any{"page", "block"}},
+				"kind":  map[string]any{"type": "string", "enum": []string{"page", "block"}},
 				"limit": map[string]any{"type": "integer"},
 			}},
 			Call: func(_ *web.Request, args map[string]any) (any, error) {
@@ -188,6 +188,15 @@ func TestTheTimeLimitInterruptsABusyLoop(t *testing.T) {
 	got := run(t, codemodeClient(t, &mcp.Codemode{Timeout: 200 * time.Millisecond}, &saved), "ada", `while (true) {}`)
 	if !got.isError || got.body["message"] != "The script stopped after 0 calls: The script ran out of time." {
 		t.Fatalf("got %s", toJSON(got.body))
+	}
+}
+
+// A failure always carries logs and calls, empty or not, as in Node.
+func TestAFailureWithoutLogsKeepsTheKey(t *testing.T) {
+	var saved []any
+	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "ada", `throw new Error("x");`)
+	if got.text != `{"message":"The script stopped after 0 calls: x","logs":[],"calls":0}` {
+		t.Fatalf("got %s", got.text)
 	}
 }
 
