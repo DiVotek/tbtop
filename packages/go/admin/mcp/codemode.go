@@ -38,9 +38,12 @@ type Codemode struct {
 	// before it is interrupted; default 64 MiB. goja has no heap of its own,
 	// so this is a heuristic guard sampled every 20ms, not a hard cap: it
 	// reads the whole process heap, so heavy concurrent load counts too, and
-	// a script can overshoot it between two samples. Raise it for a busy
-	// server rather than turning it off; for a hard heap cap use the Node or
-	// Rust runtime, whose QuickJS heap is bounded.
+	// a script can overshoot it between two samples. One builtin call (a huge
+	// "x".repeat(n), new Array(n), a big JSON.parse) allocates in a single step
+	// the guard cannot interrupt, so it stops runaway loops of a trusted agent
+	// (one acting with its user's rights), not a hostile script. Raise it for a
+	// busy server rather than turning it off; for a hard heap cap use the Node
+	// or Rust runtime, whose QuickJS heap is bounded.
 	MemoryBytes uint64
 }
 
