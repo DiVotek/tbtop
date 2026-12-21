@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use laravel::inertia;
-use laravel::routing::Router;
+use laravel::routing::{RouteGroup, Router};
 
 use super::admin::TabletopAdmin;
 use super::context::{BindPage, GuardResolver, RequirePanelUser, SetCurrentPanel};
@@ -18,15 +18,28 @@ use super::inertia::PanelInertia;
 use super::panel::Page;
 use super::{actions, fields, forms, media, notifications, pages, session, tables, uploads};
 
-/// Registers `admin`'s routes on `route` (the `web` group).
+/// Opts a route group out of one middleware type
+/// ([`TabletopServiceProvider::without_middleware`](crate::TabletopServiceProvider::without_middleware)).
+pub(crate) type Exclude = for<'a> fn(RouteGroup<'a>) -> RouteGroup<'a>;
+
+pub(crate) fn exclude<M: 'static>(group: RouteGroup<'_>) -> RouteGroup<'_> {
+    group.without_middleware::<M>()
+}
+
+/// Registers `admin`'s routes on `route` (the `web` group), without the `excluded` middleware.
 pub(crate) fn register(
     route: &mut Router,
     admin: &Arc<TabletopAdmin>,
     guard: Option<GuardResolver>,
+    excluded: &[Exclude],
 ) {
     let config = Arc::new(admin.config.clone());
-    route
-        .prefix(&admin.config.prefix)
+    let group = excluded
+        .iter()
+        .fold(route.prefix(&admin.config.prefix), |group, exclude| {
+            exclude(group)
+        });
+    group
         .middleware(SetCurrentPanel::new(Arc::clone(admin), guard))
         .middleware(inertia::middleware(PanelInertia::new(config)))
         .group(|route| {

@@ -10,6 +10,8 @@ mod commands;
 pub mod dsl;
 pub mod error;
 pub mod provider;
+#[cfg(feature = "database")]
+pub mod scaffold;
 pub mod server;
 pub mod validation;
 pub mod wire;

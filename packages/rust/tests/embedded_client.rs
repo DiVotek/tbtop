@@ -69,7 +69,7 @@ async fn the_root_view_loads_the_embedded_client_and_the_app_serves_it() {
     );
 
     for path in urls {
-        let asset = app.get(&format!("/vendor/tbtop-admin/{path}")).await;
+        let asset = app.get(format!("/vendor/tbtop-admin/{path}")).await;
         asset.assert_status(200);
         assert!(!asset.text().is_empty(), "{path} is empty");
     }

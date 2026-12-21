@@ -88,3 +88,57 @@ fn page_version(html: &str) -> Option<String> {
     let len = html[start..].find('"')?;
     Some(html[start..start + len].to_owned())
 }
+
+/// How many requests the host middleware below has seen.
+static HOST_RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A host Inertia middleware that counts the requests it wraps.
+struct CountsRequests;
+
+impl inertia::Middleware for CountsRequests {
+    async fn share(&self, _request: &laravel::http::Request) -> laravel::Result<inertia::Props> {
+        HOST_RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(inertia::Props::default())
+    }
+}
+
+fn app_with(exclude: bool) -> laravel::Application {
+    let admin = TabletopAdmin::in_memory(PanelConfig::new("admin", "/admin")).page(Dashboard);
+    let provider = TabletopServiceProvider::new(admin);
+    let provider = if exclude {
+        provider.without_middleware::<CountsRequests>()
+    } else {
+        provider
+    };
+    laravel::Application::configure()
+        .for_testing(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/host-app"
+        ))
+        .with_middleware(|middleware, _| {
+            middleware.web(|web| {
+                web.append(inertia::middleware(CountsRequests));
+            });
+        })
+        .with_providers(move |providers| {
+            providers.add(provider);
+        })
+        .create()
+}
+
+#[tokio::test]
+async fn without_middleware_keeps_the_host_inertia_middleware_off_the_panel() {
+    use std::sync::atomic::Ordering;
+    // Wrapped by the host's middleware, a panel request runs a second Inertia layer, which
+    // takes flashed validation errors before the panel's.
+    app_with(false).get("/admin/dash").await.assert_status(200);
+    let wrapped = HOST_RUNS.load(Ordering::SeqCst);
+    assert!(wrapped > 0);
+
+    app_with(true).get("/admin/dash").await.assert_status(200);
+    assert_eq!(
+        HOST_RUNS.load(Ordering::SeqCst),
+        wrapped,
+        "the panel runs only its own"
+    );
+}

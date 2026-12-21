@@ -65,11 +65,7 @@ impl SqlDriver {
     ) -> Result<u64, DriverError> {
         let source = source.into();
         let (connection, schema) = self.resolve(&source).await?;
-        let kind = schema.column(&schema.key)?;
-        let mut keys = Vec::with_capacity(ids.len());
-        for id in ids {
-            keys.push(coerce_write(kind, schema.driver, &schema.key, id)?);
-        }
+        let keys = Self::keys(&schema, ids)?;
         if keys.is_empty() {
             return Ok(0);
         }
@@ -77,6 +73,35 @@ impl SqlDriver {
             .scoped(&connection)
             .filter(col(&schema.key).is_in(keys))
             .delete()
+            .await
+            .map_err(super::backend)
+    }
+
+    /// Moves the rows whose keys are `ids` to the trash, as Eloquent's `SoftDeletes` does:
+    /// sets `deleted_at` (and `updated_at` when the table has it) on those still live, and
+    /// returns how many moved. The table needs a `deleted_at` column.
+    pub async fn trash(
+        &self,
+        source: impl Into<TableSource>,
+        ids: &[Value],
+    ) -> Result<u64, DriverError> {
+        let source = source.into();
+        let (connection, schema) = self.resolve(&source).await?;
+        let keys = Self::keys(&schema, ids)?;
+        if keys.is_empty() {
+            return Ok(0);
+        }
+        let row = timestamps(
+            &schema,
+            Values::new(),
+            &Map::new(),
+            &["deleted_at", "updated_at"],
+        )?;
+        schema.column("deleted_at")?;
+        schema
+            .scoped(&connection)
+            .filter(col(&schema.key).is_in(keys) & col("deleted_at").is_null())
+            .update(row)
             .await
             .map_err(super::backend)
     }
@@ -95,6 +120,17 @@ impl SqlDriver {
             .await
             .map_err(super::backend)?;
         Ok(row.map(|super::row::JsonRow(row)| row))
+    }
+
+    /// `ids` bound as the key column's type.
+    fn keys(
+        schema: &TableSchema,
+        ids: &[Value],
+    ) -> Result<Vec<laravel::db::Value<'static>>, DriverError> {
+        let kind = schema.column(&schema.key)?;
+        ids.iter()
+            .map(|id| coerce_write(kind, schema.driver, &schema.key, id))
+            .collect()
     }
 }
 

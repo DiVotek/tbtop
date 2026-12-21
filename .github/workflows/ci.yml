@@ -276,8 +276,8 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
-          cargo clippy --all-targets --features database-sqlite -- -D warnings
-          cargo test --features database-sqlite
+          cargo clippy --all-targets --features database-sqlite,cli -- -D warnings
+          cargo test --features database-sqlite,cli
 
       # What crates.io would build: only the files `include` ships.
       - name: Crate packages

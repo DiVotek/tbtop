@@ -80,6 +80,7 @@ impl PanelRegistry {
 pub struct TabletopServiceProvider {
     panels: Vec<TabletopAdmin>,
     guard: Option<GuardResolver>,
+    excluded: Vec<crate::server::routes::Exclude>,
 }
 
 impl TabletopServiceProvider {
@@ -88,6 +89,7 @@ impl TabletopServiceProvider {
         Self {
             panels: vec![admin],
             guard: None,
+            excluded: Vec::new(),
         }
     }
 
@@ -96,6 +98,7 @@ impl TabletopServiceProvider {
         Self {
             panels: panels.into_iter().collect(),
             guard: None,
+            excluded: Vec::new(),
         }
     }
 
@@ -109,6 +112,21 @@ impl TabletopServiceProvider {
     /// Reads the signed-in user from the application's session guard for `U`
     /// (`laravel::auth::Auth<U>`, registered with `with_auth(|auth, _| auth.session::<P>())`),
     /// and signs users in and out through it (`LoginPage`, `POST {prefix}/logout`).
+    /// Keeps the host's middleware `M` off the panels' routes, wherever the host added it (the
+    /// `web` group included). For the host's own Inertia middleware, which the skeleton runs in
+    /// the `web` group: the panel runs its own, and a second one on the same request takes the
+    /// flashed validation errors and shared props first, so forms show no errors.
+    ///
+    /// ```ignore
+    /// TabletopServiceProvider::new(admin::panel())
+    ///     .without_middleware::<crate::http::middleware::HandleInertiaRequests>()
+    /// ```
+    #[must_use]
+    pub fn without_middleware<M: 'static>(mut self) -> Self {
+        self.excluded.push(crate::server::routes::exclude::<M>);
+        self
+    }
+
     /// `map` turns the host's user into the panel's [`AuthUser`].
     #[must_use]
     pub fn auth<U: Authenticatable>(
@@ -149,6 +167,10 @@ impl ServiceProvider for TabletopServiceProvider {
             app.commands().add::<crate::RegenerateMedia>();
         }
 
+        // `make:tbtop-resource`: pages over a database table, written into the app.
+        #[cfg(feature = "database")]
+        app.commands().add::<crate::scaffold::MakeResource>();
+
         // The media library's tables, only for a panel on `SqlMediaLibrary` (skipped where
         // PHP made them).
         #[cfg(feature = "database")]
@@ -174,9 +196,10 @@ impl ServiceProvider for TabletopServiceProvider {
 
         let panels: Vec<Arc<TabletopAdmin>> = self.panels.iter().cloned().map(Arc::new).collect();
         let guard = self.guard.clone();
+        let excluded = self.excluded.clone();
         app.routing().web(move |route| {
             for admin in &panels {
-                crate::server::routes::register(route, admin, guard.clone());
+                crate::server::routes::register(route, admin, guard.clone(), &excluded);
             }
         });
     }

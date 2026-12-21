@@ -540,3 +540,76 @@ async fn only_the_selected_columns_leave_the_database() {
         .rows;
     assert_eq!(all[0]["password"], json!("$2y$hash"));
 }
+
+/// What generated resource pages do: insert, find, update, trash and delete through the driver.
+#[tokio::test]
+async fn form_writes_round_trip() {
+    let connection = database().await;
+    connection
+        .query(
+            "create table notes (id integer primary key, title varchar(255) not null, \
+             views integer not null, published_on date, created_at datetime, \
+             updated_at datetime, deleted_at datetime)",
+        )
+        .statement()
+        .await
+        .expect("create notes");
+    let driver = SqlDriver::on(connection);
+    let form = |value: Value| value.as_object().cloned().expect("object");
+
+    let id = driver
+        .insert(
+            "notes",
+            &form(json!({ "title": "One", "views": "3", "published_on": "" })),
+        )
+        .await
+        .expect("insert");
+    let row = driver
+        .find("notes", &json!(id))
+        .await
+        .unwrap()
+        .expect("row");
+    assert_eq!(row["title"], json!("One"));
+    assert_eq!(row["views"], json!(3));
+    assert_eq!(row["published_on"], Value::Null, "an empty date is NULL");
+    assert!(row["created_at"].is_string() && row["updated_at"].is_string());
+
+    driver
+        .update(
+            "notes",
+            &json!(id.to_string()),
+            &form(json!({ "title": "Two", "views": 4 })),
+        )
+        .await
+        .expect("update");
+    let row = driver
+        .find("notes", &json!(id))
+        .await
+        .unwrap()
+        .expect("row");
+    assert_eq!(
+        (row["title"].clone(), row["views"].clone()),
+        (json!("Two"), json!(4))
+    );
+
+    let live = TableSource::named("notes").scope(laravel::db::col("deleted_at").is_null());
+    assert_eq!(driver.trash(live.clone(), &[json!(id)]).await.unwrap(), 1);
+    assert_eq!(
+        driver.trash(live.clone(), &[json!(id)]).await.unwrap(),
+        0,
+        "already trashed"
+    );
+    assert!(driver.find(live, &json!(id)).await.unwrap().is_none());
+    assert_eq!(driver.delete("notes", &[json!(id)]).await.unwrap(), 1);
+    assert!(driver.find("notes", &json!(id)).await.unwrap().is_none());
+    assert!(
+        driver
+            .insert(
+                "notes",
+                &form(json!({ "title": "x", "views": 1, "nope": 1 }))
+            )
+            .await
+            .is_err(),
+        "a column the table lacks is an error"
+    );
+}

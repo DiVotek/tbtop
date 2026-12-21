@@ -20,6 +20,47 @@ Contract-first Rust DSL and Laravel for Rust (`laravel-rust`) server runtime for
 - **Explicit Laravel for Rust registration** via `TabletopServiceProvider` and `.with_providers(...)`, keeping auth guards owned by the host application.
 - **Dynamic `QueryDriver` abstraction** for tables (filtering, search, per-column search, tabs, summaries, sorting, pagination, inline edits, drag-reorder, and CSV export), with `SqlDriver` (Laravel for Rust database layer, `database-*` features) and `InMemoryDriver` built in.
 
+## Install into a Laravel for Rust app
+
+`tbtop-admin install` sets up a fresh `laravel new --rust` app: the dependency (with the
+database backend `laravel-rust` uses), `src/admin` (the panel, a dashboard, `LoginPage` and a
+profile page), an `admin:user` command and the service provider in `src/app.rs`. It runs
+before the app has a panel, so it is a standalone binary:
+
+```bash
+cargo install tbtop-admin --features cli          # or: --path packages/rust from a checkout
+tbtop-admin install [--prefix /admin] [--media] [--path DIR] [--force]
+cargo run -- migrate
+cargo run -- admin:user                           # prompts for name, email and password
+cargo run -- serve                                # then open /admin
+```
+
+Files that exist are kept unless `--force`; patches it already made are skipped, so a second run
+changes nothing. The panel serves the prebuilt client embedded in the crate
+(`PanelClient::Embedded`, at `/vendor/tbtop-admin/`), so the app needs no Vite build for it;
+`PanelConfig::host_client()` switches a panel to the host's own build of `@tbtop/inertia-admin`
+(`head_html` then carries its Vite tags). The skeleton runs its `HandleInertiaRequests` on the
+`web` group: install adds `.without_middleware::<HandleInertiaRequests>()` to the provider, because
+a second Inertia layer on a panel request takes the flashed validation errors before the panel's.
+
+### Resource pages from a table
+
+```bash
+cargo run -- make:tbtop-resource Article [--table articles] [--group Content] [--no-nav] [--force]
+```
+
+Writes `src/admin/articles.rs` with a list (search, sort, row and bulk delete), a create and an
+edit page over the table, and adds them to `pages()` in `src/admin/mod.rs`. Fields follow the
+columns the database reports (run the migration first): strings, text, numbers, decimals,
+booleans, dates, date-times and times get their fields; `NOT NULL` is `required`, a unique index
+is a `unique:` rule that ignores the edited row, a foreign key is a searchable relation picker over
+the referenced table (labelled by its `name`, `title`, `label` or `email`) with an `exists:` rule,
+and `slug` fills from `title`/`name`. Timestamps, `password`, `remember_token` and JSON columns
+get no field. A table with `deleted_at` hides trashed rows and deleting moves rows to the trash.
+Without the table, the fields come from the model's struct in `src/models`. The pages write
+through `SqlDriver::insert`, `update`, `trash`, `delete` and `find`, which bind each value as its
+column's type on SQLite, PostgreSQL and MySQL; the generated file is the app's to change.
+
 ## Usage
 
 ```rust
