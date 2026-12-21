@@ -13,6 +13,7 @@ use crate::error::AdminError;
 use crate::server::admin::TabletopAdmin;
 use crate::server::signing::UrlSigner;
 
+use super::codemode;
 use super::tools::{self, Call};
 use super::{McpConfig, McpRequest, McpToolCall, ToolError};
 
@@ -79,6 +80,15 @@ fn check(admin: &TabletopAdmin, config: &McpConfig) {
             "tbtop-admin: MCP tool \"{}\" is declared twice",
             tool.name
         );
+        if config.codemode.is_some() {
+            let name = codemode::camel(&tool.name);
+            if let Some(other) = seen.iter().find(|s| codemode::camel(s) == name) {
+                panic!(
+                    "tbtop-admin: MCP tools \"{other}\" and \"{}\" are both admin.{name} in the run tool",
+                    tool.name
+                );
+            }
+        }
         seen.push(&tool.name);
     }
 }
@@ -279,7 +289,13 @@ impl Server {
                         Err(refusal) => refusal,
                         Ok(mut script) => {
                             while let Some(host) = script.next().await {
-                                let outcome = self.call(call, &host.name, host.args()).await;
+                                let until = tokio::time::Instant::from_std(host.deadline());
+                                let running = self.call(call, &host.name, host.args());
+                                // Past the deadline the script has stopped waiting: drop the call.
+                                let Ok(outcome) = tokio::time::timeout_at(until, running).await
+                                else {
+                                    continue;
+                                };
                                 let name = host.name.clone();
                                 host.reply(&self.answer(outcome.unwrap_or_else(|| {
                                     Err(ToolError::Agent(format!("Unknown tool \"{name}\".")))

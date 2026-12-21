@@ -759,6 +759,20 @@ fn a_page_at_the_mcp_path_does_not_start() {
     let _ = support::app([admin]);
 }
 
+#[test]
+#[should_panic(
+    expected = "MCP tools \"site_save\" and \"site-save\" are both admin.siteSave in the run tool"
+)]
+fn tool_names_that_camel_case_alike_do_not_start_with_codemode() {
+    let tool = |name: &str| McpTool::new(name, "Saves", |_| async { Ok(json!({})) });
+    let config = McpConfig::new(|_| async { Ok(None) })
+        .tool(tool("site_save"))
+        .tool(tool("site-save"))
+        .codemode(Codemode::new());
+    let admin = TabletopAdmin::in_memory(PanelConfig::new("admin", "/admin")).mcp(config);
+    let _ = support::app([admin]);
+}
+
 #[tokio::test]
 async fn a_modal_form_action_is_listed_with_its_form_and_validated_when_run() {
     let h = harness(|c| c);
@@ -965,4 +979,21 @@ async fn the_limits_stop_a_script_even_one_that_catches() {
     let (text, _) = run(&h, TOKEN, r#"console.log("😀".repeat(2001)); return 1;"#).await;
     let answer: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(answer["logs"][0].as_str().unwrap().chars().count(), 2000);
+}
+
+#[tokio::test]
+async fn a_tool_call_that_never_answers_stops_at_the_deadline() {
+    let h = harness(|c| {
+        c.tool(McpTool::new("hang", "Never answers", |_| async {
+            std::future::pending::<()>().await;
+            Ok(json!({}))
+        }))
+        .codemode(Codemode::new().timeout(std::time::Duration::from_millis(100)))
+    });
+    let (text, failed) = run(&h, TOKEN, "admin.hang({}); return 1;").await;
+    assert!(failed, "{text}");
+    assert_eq!(
+        text,
+        r#"{"message":"The script stopped after 1 call: The script ran past 0.1s.","logs":[],"calls":1}"#
+    );
 }

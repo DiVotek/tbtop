@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use regex::Regex;
@@ -161,9 +162,15 @@ pub(crate) struct HostCall {
     pub(crate) name: String,
     args: String,
     reply: std::sync::mpsc::SyncSender<(bool, String)>,
+    deadline: Instant,
 }
 
 impl HostCall {
+    /// When the script stops waiting for this call: past it, the answer is not wanted.
+    pub(crate) fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
     /// The arguments the script passed (an object; anything else is an empty one).
     pub(crate) fn args(&self) -> Map<String, Value> {
         match serde_json::from_str(&self.args) {
@@ -248,6 +255,13 @@ impl Budget {
         }
         self.calls += 1;
         Ok(())
+    }
+
+    /// Stops the script for running out of time, and says so.
+    fn overdue(&mut self) -> String {
+        let reason = format!("The script ran past {}s.", seconds(self.timeout));
+        self.stop(reason.clone());
+        reason
     }
 
     fn stop(&mut self, reason: String) {
@@ -479,6 +493,7 @@ fn install<'js>(
                     return Err(Exception::throw_message(&ctx, &reason));
                 }
                 let (reply, answer) = std::sync::mpsc::sync_channel(1);
+                let deadline = budget.borrow().deadline;
                 let sent = requests.send(HostCall {
                     name: tool.clone(),
                     args: args
@@ -486,13 +501,26 @@ fn install<'js>(
                         .and_then(|v| v.as_string().and_then(|s| s.to_string().ok()))
                         .unwrap_or_else(|| "{}".into()),
                     reply,
+                    deadline,
                 });
-                let Ok((is_error, text)) = sent.ok().and_then(|()| answer.recv().ok()).ok_or(())
-                else {
-                    return Err(Exception::throw_message(
-                        &ctx,
-                        "The server stopped the script.",
-                    ));
+                // A tool that never answers must not hold the sandbox past the deadline.
+                let answered = sent
+                    .map_err(|_| RecvTimeoutError::Disconnected)
+                    .and_then(|()| {
+                        answer.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    });
+                let (is_error, text) = match answered {
+                    Ok(answer) => answer,
+                    Err(_) if Instant::now() >= deadline => {
+                        let reason = budget.borrow_mut().overdue();
+                        return Err(Exception::throw_message(&ctx, &reason));
+                    }
+                    Err(_) => {
+                        return Err(Exception::throw_message(
+                            &ctx,
+                            "The server stopped the script.",
+                        ));
+                    }
                 };
                 if is_error {
                     return Err(Exception::throw_message(&ctx, &text));
@@ -515,7 +543,7 @@ fn install<'js>(
 }
 
 /// `site_describe` → `siteDescribe`, as Node's and Go's `[_-]([a-z])` replace does.
-fn camel(name: &str) -> String {
+pub(super) fn camel(name: &str) -> String {
     let part = Regex::new("[_-]([a-z])").expect("valid regex");
     part.replace_all(name, |c: &regex::Captures<'_>| c[1].to_ascii_uppercase())
         .into_owned()
