@@ -305,8 +305,19 @@ func (c *Codemode) entry(tools []map[string]any) map[string]any {
 			},
 			"required": []string{"code"},
 		},
-		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true},
+		"annotations": runAnnotations(tools),
 	}
+}
+
+// runAnnotations: a script that may call only read tools reads too; otherwise run may change anything.
+func runAnnotations(tools []map[string]any) map[string]any {
+	for _, tool := range tools {
+		if bag(tool["annotations"])["readOnlyHint"] != true {
+			return map[string]any{"readOnlyHint": false, "destructiveHint": true}
+		}
+	}
+
+	return map[string]any{"readOnlyHint": true}
 }
 
 // budget is one script's limits; running out interrupts the VM, which a

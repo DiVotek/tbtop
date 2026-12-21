@@ -175,6 +175,37 @@ func TestAReadOnlyCallersScriptReachesOnlyReadTools(t *testing.T) {
 	}
 }
 
+// For a read-only caller run reaches only read tools, so it is listed as read-only too.
+func TestRunIsReadOnlyForAReadOnlyCaller(t *testing.T) {
+	var saved []any
+	client := codemodeClient(t, &mcp.Codemode{}, &saved)
+	hints := func(user string) string {
+		body := client.WithHeader("X-User", user).PostJSON("/api/admin/mcp", rpc("tools/list", nil)).AssertOK().Body
+		var out struct {
+			Result struct {
+				Tools []struct {
+					Name        string         `json:"name"`
+					Annotations map[string]any `json:"annotations"`
+				} `json:"tools"`
+			} `json:"result"`
+		}
+		_ = json.Unmarshal([]byte(body), &out)
+		for _, tool := range out.Result.Tools {
+			if tool.Name == "run" {
+				return toJSON(tool.Annotations)
+			}
+		}
+
+		return ""
+	}
+	if got := hints("reader"); got != `{"readOnlyHint":true}` {
+		t.Fatalf("reader: %s", got)
+	}
+	if got := hints("ada"); got != `{"destructiveHint":true,"readOnlyHint":false}` {
+		t.Fatalf("ada: %s", got)
+	}
+}
+
 func TestAnUncaughtErrorNamesTheCallsThatRan(t *testing.T) {
 	var saved []any
 	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "ada",
