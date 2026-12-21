@@ -208,6 +208,18 @@ jobs:
           name: release-notes
           path: ${{ runner.temp }}
 
+      # crates.io cannot take a version back, and npm publish comes first: package
+      # and verify the crate before anything is published, so a broken crate stops
+      # the run while nothing is out yet.
+      - name: Setup Rust
+        if: vars.CRATES_IO_PUBLISH == 'true'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Verify tbtop-admin (Rust) packages
+        if: vars.CRATES_IO_PUBLISH == 'true'
+        working-directory: packages/rust
+        run: cargo publish --dry-run
+
       # npm first: if this fails, no tag is pushed, so a re-run stays clean.
       # OIDC is auto-detected; provenance is generated automatically.
       # Skips a version already on npm, so a re-run after a later step failed
@@ -245,10 +257,6 @@ jobs:
       # tbtop-admin (Rust) ships lockstep too (version checked above), still before
       # the tag. Off until CRATES_IO_PUBLISH is "true": the crate's first release is
       # published by hand, and release.yml registered as its trusted publisher.
-      - name: Setup Rust
-        if: vars.CRATES_IO_PUBLISH == 'true'
-        uses: dtolnay/rust-toolchain@stable
-
       - name: Authenticate to crates.io (OIDC)
         if: vars.CRATES_IO_PUBLISH == 'true'
         id: crates-auth
