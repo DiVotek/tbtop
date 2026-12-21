@@ -42,7 +42,9 @@ if [ -n "$breaking" ] && [ "$(line "$previous")" = "$(line "$tag")" ]; then
 	exit 1
 fi
 # A breaking release needs host steps: at least one ### entry under its UPGRADE.md heading.
+# A pre-release (1.0.0-rc.1) belongs to the minor it previews (1.0).
 minor="${tag#v}"
+minor="${minor%%-*}"
 minor="${minor%.*}"
 if [ -n "$breaking" ] && ! awk -v want="→ $minor" '
 	/^## / { inside = index($0, want) > 0 && substr($0, length($0) - length(want) + 1) == want; next }
