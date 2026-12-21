@@ -104,6 +104,13 @@ describe("auth: email verification", () => {
 		expect((await browser("/admin/posts", { inertia: true })).status).toBe(200);
 	});
 
+	test("a malformed verification link answers 400, not a crash", async () => {
+		const { visit } = await authPanel({ emailVerification: true }, { email_verified_at: null });
+		const browser = visit();
+		await signIn(browser);
+		expect((await browser("/admin/verify-email/%E0%A4%A/x")).status).toBe(400);
+	});
+
 	test("JSON endpoints answer 403 while unverified", async () => {
 		const { visit } = await authPanel({ emailVerification: true }, { email_verified_at: null });
 		const browser = visit();

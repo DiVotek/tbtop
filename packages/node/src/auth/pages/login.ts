@@ -11,6 +11,19 @@ export interface LoginCore {
 	authenticate(ctx: ActionCtx): Promise<string>;
 }
 
+const dummies = new WeakMap<AuthRuntime, Promise<string>>();
+
+/** A hash to verify against for an unknown email, so both answers take as long. */
+function dummyHash(auth: AuthRuntime): Promise<string> {
+	const known = dummies.get(auth);
+	if (known !== undefined) {
+		return known;
+	}
+	const hash = Promise.resolve(auth.settings.config.passwords.hash("tbtop-no-such-user"));
+	dummies.set(auth, hash);
+	return hash;
+}
+
 /**
  * The security core. Every attempt is counted before the password check is
  * answered, and a success gives the slot back.
@@ -25,9 +38,9 @@ async function authenticate(auth: AuthRuntime, ctx: ActionCtx): Promise<string> 
 	const { maxAttempts, afterAuthenticated } = auth.settings.login;
 	await throttle(auth, { key, max: maxAttempts, field: "email" }, t("auth.login.throttle"));
 	const row = await auth.users.findByEmail(email);
-	const passes =
-		row !== null &&
-		(await auth.settings.config.passwords.verify(String(form.password), row.password));
+	const hash = row?.password ?? (await dummyHash(auth));
+	const verified = await auth.settings.config.passwords.verify(String(form.password), hash);
+	const passes = row !== null && verified;
 	if (row === null || !passes) {
 		await auth.limiter.hit(key, 60);
 		throw fail("email", t("auth.login.failed"));

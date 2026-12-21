@@ -54,7 +54,10 @@ export interface PasswordHasher {
 	verify(plain: string, hash: string): boolean | Promise<boolean>;
 }
 
-/** Sends the auth mails; the URL is the whole link to put in the message. */
+/**
+ * Sends the auth mails; the URL is the whole link to put in the message.
+ * Queue the send rather than await SMTP: a known email then answers as fast as an unknown one.
+ */
 export interface AuthMail<U extends AuthUserRow = AuthUserRow> {
 	resetPassword?(user: U, url: string): void | Promise<void>;
 	verifyEmail?(user: U, url: string): void | Promise<void>;

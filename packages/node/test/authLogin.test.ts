@@ -41,6 +41,20 @@ describe("auth: login and logout", () => {
 		expect(tbtop.user).toEqual({ id: 1, name: "Max", email: "max@x.dev" });
 	});
 
+	test("an unknown email still runs one password check", async () => {
+		const checks: string[] = [];
+		const passwords = {
+			hash: (plain: string) => `plain:${plain}`,
+			verify: (plain: string, hash: string) => {
+				checks.push(hash);
+				return hash === `plain:${plain}`;
+			},
+		};
+		const { visit } = await authPanel({ passwords });
+		await submit(visit(), "/admin/login/forms/login", { email: "nobody@x.dev", password: "x" });
+		expect(checks).toEqual(["plain:tbtop-no-such-user"]);
+	});
+
 	test("five failures lock the email out for the minute", async () => {
 		const { visit } = await authPanel();
 		const browser = visit();
