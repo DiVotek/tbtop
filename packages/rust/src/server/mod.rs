@@ -37,8 +37,8 @@ pub use driver::{
 };
 pub use forms::EFFECTS_FLASH_KEY;
 pub use mcp::{
-    FetchRemote, McpConfig, McpRequest, McpTool, McpToolCall, PublicOnlyFetch, RemoteError,
-    RemoteFile,
+    Codemode, FetchRemote, McpConfig, McpRequest, McpTool, McpToolCall, PublicOnlyFetch,
+    RemoteError, RemoteFile,
 };
 #[cfg(any(feature = "database", test))]
 pub use media::SqlMediaLibrary;

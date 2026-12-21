@@ -19,6 +19,7 @@
 //! stateless streamable HTTP: one JSON-RPC 2.0 message or a batch per request, answered as
 //! JSON.
 
+mod codemode;
 mod files;
 mod richtext;
 mod rpc;
@@ -40,6 +41,7 @@ use url::Url;
 use crate::dsl::AuthUser;
 use crate::error::AdminError;
 
+pub use codemode::Codemode;
 pub(crate) use rpc::register;
 
 type Authenticate = Arc<
@@ -81,6 +83,7 @@ pub struct McpConfig {
     pub(crate) read_only: Option<ReadOnly>,
     pub(crate) no_panel_tools: bool,
     pub(crate) instructions: Option<String>,
+    pub(crate) codemode: Option<Codemode>,
 }
 
 impl McpConfig {
@@ -103,6 +106,7 @@ impl McpConfig {
             read_only: None,
             no_panel_tools: false,
             instructions: None,
+            codemode: None,
         }
     }
 
@@ -170,6 +174,17 @@ impl McpConfig {
     #[must_use]
     pub fn instructions(mut self, text: impl Into<String>) -> Self {
         self.instructions = Some(text.into());
+        self
+    }
+
+    /// Experimental: adds the `run` tool. The agent sends the body of a JavaScript function
+    /// that calls the other tools as `admin.search(args)`, `admin.query(args)`,
+    /// `admin.execute(args)` and each host tool by its camelCase name, in a fresh QuickJS
+    /// sandbox (no network, files or timers), with the same auth and refusals as a direct
+    /// call. A read-only caller's script reaches only the read tools.
+    #[must_use]
+    pub fn codemode(mut self, codemode: Codemode) -> Self {
+        self.codemode = Some(codemode);
         self
     }
 

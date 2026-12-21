@@ -791,3 +791,178 @@ async fn a_modal_form_action_is_listed_with_its_form_and_validated_when_run() {
         json!({ "title": "Hi" })
     );
 }
+
+// ---- codemode: the experimental `run` tool ----
+
+/// The raw text of a `run` answer, and whether it is an error.
+async fn run(h: &Harness, auth: &str, code: &str) -> (String, bool) {
+    let res = h
+        .rpc(auth, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "run", "arguments": { "code": code } } }))
+        .await;
+    res.assert_status(200);
+    let result = &res.json()["result"];
+    (
+        result["content"][0]["text"]
+            .as_str()
+            .expect("text")
+            .to_string(),
+        result["isError"] == json!(true),
+    )
+}
+
+#[tokio::test]
+async fn run_is_listed_only_with_codemode_and_typed_from_the_tool_schemas() {
+    let names = |h: Harness| async move {
+        let list = h
+            .rpc(
+                TOKEN,
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+            )
+            .await
+            .json();
+        list["result"]["tools"].as_array().unwrap().clone()
+    };
+    assert_eq!(names(harness(|c| c)).await.len(), 3);
+    let tools = names(harness(|c| c.codemode(Codemode::new()))).await;
+    assert_eq!(tools[3]["name"], "run");
+    let description = tools[3]["description"].as_str().unwrap();
+    for want in [
+        "Experimental. Run JavaScript (ES2020 syntax, synchronous)",
+        "20s and 500 calls at most.",
+        "  /** Read rows of a table found by search(). */\n  query(args: { columnSearch?: Record<string, any>; deps?: Record<string, any>; dir?: \"asc\" | \"desc\";",
+        "tab?: string; table?: string }): any;",
+        "selection?: string[] }): any;",
+        "declare const console: { log(...v: any[]): void };",
+    ] {
+        assert!(description.contains(want), "lacks {want:?}:\n{description}");
+    }
+}
+
+#[tokio::test]
+async fn run_calls_the_tools_and_answers_like_node_and_go() {
+    let h = harness(|c| c.codemode(Codemode::new()));
+    let (text, failed) = run(
+        &h,
+        TOKEN,
+        r#"const rows = admin.query({ page: "posts", table: "posts" }).data;
+        admin.execute({ id: "posts:archive", selection: rows.map((r) => String(r._key)) });
+        console.log("rows", rows.length, { first: rows[0].title }, "<b>&");
+        return { zeta: rows.length, alpha: true };"#,
+    )
+    .await;
+    assert!(!failed, "{text}");
+    assert_eq!(
+        text,
+        r#"{"result":{"zeta":3,"alpha":true},"logs":["rows 3 {\"first\":\"Alpha\"} <b>&"],"calls":2}"#
+    );
+    assert_eq!(h.seen.lock().unwrap()[0]["selection"], json!([1, 2, 3]));
+}
+
+#[tokio::test]
+async fn a_refusal_throws_the_tools_json_answer() {
+    let h = harness(|c| c.codemode(Codemode::new()));
+    let (text, _) = run(
+        &h,
+        TOKEN,
+        r#"try { admin.execute({ id: "posts:publish" }); } catch (error) { return JSON.parse(error.message).message; }"#,
+    )
+    .await;
+    assert!(text.contains("needs row"), "{text}");
+}
+
+#[tokio::test]
+async fn a_read_only_callers_script_reaches_only_the_read_tools() {
+    let h = harness(|c| c.codemode(Codemode::new()));
+    let (text, _) = run(
+        &h,
+        READER,
+        "return [typeof admin.execute, typeof admin.query];",
+    )
+    .await;
+    assert_eq!(
+        text,
+        r#"{"result":["undefined","function"],"logs":[],"calls":0}"#
+    );
+}
+
+#[tokio::test]
+async fn a_failed_script_names_the_calls_that_ran() {
+    let h = harness(|c| c.codemode(Codemode::new()));
+    let (text, failed) = run(
+        &h,
+        TOKEN,
+        r#"admin.search(); console.log("before"); throw new TypeError("nope");"#,
+    )
+    .await;
+    assert!(failed);
+    assert_eq!(
+        text,
+        r#"{"message":"The script stopped after 1 call: TypeError: nope","logs":["before"],"calls":1}"#
+    );
+    let (text, _) = run(&h, TOKEN, "admin.query([1]);").await;
+    assert!(
+        text.contains("TypeError: admin.query() takes an object of arguments."),
+        "{text}"
+    );
+    let (text, failed) = run(&h, TOKEN, "  ").await;
+    assert!(failed);
+    assert_eq!(text, r#"{"message":"Pass the script as `code`."}"#);
+}
+
+#[tokio::test]
+async fn the_sandbox_has_no_host_globals() {
+    let h = harness(|c| c.codemode(Codemode::new()));
+    let (text, _) = run(
+        &h,
+        TOKEN,
+        "return [typeof fetch, typeof require, typeof process, typeof __admin, typeof setTimeout];",
+    )
+    .await;
+    assert_eq!(
+        text,
+        r#"{"result":["undefined","undefined","undefined","undefined","undefined"],"logs":[],"calls":0}"#
+    );
+}
+
+#[tokio::test]
+async fn the_limits_stop_a_script_even_one_that_catches() {
+    let h = harness(|c| {
+        c.codemode(
+            Codemode::new()
+                .max_calls(3)
+                .timeout(std::time::Duration::from_millis(300))
+                .memory_bytes(2 << 20),
+        )
+    });
+    let (text, failed) = run(
+        &h,
+        TOKEN,
+        "while (true) { try { admin.search(); } catch (e) {} }",
+    )
+    .await;
+    assert!(failed);
+    assert!(
+        text.contains(
+            "\"message\":\"The script stopped after 3 calls: The script made more than 3 calls.\""
+        ),
+        "{text}"
+    );
+    let (text, _) = run(&h, TOKEN, "while (true) {}").await;
+    assert!(
+        text.contains("The script stopped after 0 calls: The script ran out of time."),
+        "{text}"
+    );
+    let (text, _) = run(
+        &h,
+        TOKEN,
+        r#"const a = []; while (true) a.push({ n: a.length, s: "v" + a.length });"#,
+    )
+    .await;
+    assert!(
+        text.contains("The script stopped after 0 calls: The script used more than 2 MiB."),
+        "{text}"
+    );
+    let (text, _) = run(&h, TOKEN, r#"console.log("😀".repeat(2001)); return 1;"#).await;
+    let answer: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(answer["logs"][0].as_str().unwrap().chars().count(), 2000);
+}

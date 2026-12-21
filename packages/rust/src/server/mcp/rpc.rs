@@ -66,6 +66,9 @@ fn check(admin: &TabletopAdmin, config: &McpConfig) {
         );
     }
     let mut seen: Vec<&str> = vec!["search", "query", "execute"];
+    if config.codemode.is_some() {
+        seen.push("run");
+    }
     for tool in &config.tools {
         assert!(
             !tool.name.is_empty(),
@@ -268,6 +271,25 @@ impl Server {
                     .and_then(Value::as_str)
                     .unwrap_or_default();
                 let args = object(params.get("arguments"));
+                if name == "run"
+                    && let Some(codemode) = &self.config.codemode
+                {
+                    let code = args.get("code").and_then(Value::as_str).unwrap_or_default();
+                    let answered = match codemode.start(code, &self.direct(call)) {
+                        Err(refusal) => refusal,
+                        Ok(mut script) => {
+                            while let Some(host) = script.next().await {
+                                let outcome = self.call(call, &host.name, host.args()).await;
+                                let name = host.name.clone();
+                                host.reply(&self.answer(outcome.unwrap_or_else(|| {
+                                    Err(ToolError::Agent(format!("Unknown tool \"{name}\".")))
+                                })));
+                            }
+                            script.finish().await
+                        }
+                    };
+                    return Some(result(answered));
+                }
                 match self.call(call, name, args).await {
                     None => {
                         rpc_error_body(id.clone(), -32602, &format!("Unknown tool \"{name}\"."))
@@ -291,9 +313,19 @@ impl Server {
         }
     }
 
-    /// The tools a caller sees: the panel's, then the host's; a read-only caller sees only
-    /// those that change nothing.
+    /// The tools a caller sees: the panel's, then the host's, then `run` (whose script reaches
+    /// the others); a read-only caller sees only those that change nothing.
     fn list(&self, call: &Call<'_>) -> Vec<Value> {
+        let mut tools = self.direct(call);
+        if let Some(codemode) = &self.config.codemode {
+            let run = codemode.entry(&tools);
+            tools.push(run);
+        }
+        tools
+    }
+
+    /// The tools a caller may call one by one: everything but `run`.
+    fn direct(&self, call: &Call<'_>) -> Vec<Value> {
         let mut out = Vec::new();
         if !self.config.no_panel_tools {
             out.extend(

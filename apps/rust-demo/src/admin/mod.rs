@@ -38,7 +38,7 @@ pub fn panel() -> TabletopAdmin {
 /// The panel's MCP server at `POST /api/admin/mcp`: an agent sending
 /// `Authorization: Bearer $MCP_TOKEN` acts as `admin@admin.com`, with exactly that user's
 /// permissions. Without `MCP_TOKEN` nobody gets in. Upload fields take `{url}`, fetched
-/// from public addresses only.
+/// from public addresses only. `run` (experimental codemode) takes a script of many calls.
 fn mcp() -> McpConfig {
     McpConfig::new(|request: McpRequest| async move {
         let expected = std::env::var("MCP_TOKEN").unwrap_or_default();
@@ -52,4 +52,5 @@ fn mcp() -> McpConfig {
         Ok(admin.map(|u| AuthUser::new(u.id.to_string(), &u.name, &u.email)))
     })
     .fetch_remote(PublicOnlyFetch::new())
+    .codemode(Codemode::new())
 }
