@@ -113,22 +113,33 @@ pub(crate) async fn index(
     page: ResolvedPage,
 ) -> Result<Response, AdminError> {
     let table = find_table(&page, &route.table)?;
-    let mut tq = params.to_query(&table)?;
-    let driver = driver(&page, &table)?;
-    let source = source(&table);
+    let payload = rows_page(&page, &table, &params).await?;
+    Ok(Json(json!({ "data": payload })).into_response())
+}
+
+/// One page of `table`'s rows under `params`: `{data, total, page, perPage, tabCounts?,
+/// summaries?}`. Shared by the endpoint and the MCP `query` tool.
+pub(crate) async fn rows_page(
+    page: &ResolvedPage,
+    table: &TableBuilder,
+    params: &TableParams,
+) -> Result<Map<String, Value>, AdminError> {
+    let mut tq = params.to_query(table)?;
+    let driver = driver(page, table)?;
+    let source = source(table);
     let key = driver.key_for(source);
     tq.select = Some(table.selected_fields(key));
     let res = driver.query(source, &tq).await?;
 
-    let summaries = summaries(driver, &table, &tq, &res.rows).await;
-    let locale = content_locale(&page);
+    let summaries = summaries(driver, table, &tq, &res.rows).await;
+    let locale = content_locale(page);
     let rows = Projection {
-        table: &table,
+        table,
         key,
         locale: &locale,
     }
     .rows(&res.rows);
-    let tab_counts = tab_counts(driver, &table).await?;
+    let tab_counts = tab_counts(driver, table).await?;
 
     let mut payload = Map::new();
     payload.insert("data".into(), json!(rows));
@@ -141,7 +152,7 @@ pub(crate) async fn index(
     if !summaries.is_empty() {
         payload.insert("summaries".into(), Value::Object(summaries));
     }
-    Ok(Json(json!({ "data": payload })).into_response())
+    Ok(payload)
 }
 
 /// Each summarized column's values: a custom closure over the page's rows, else the driver's

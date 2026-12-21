@@ -495,6 +495,27 @@ impl ActionBuilder {
         self.handler.is_none() && self.modal_query.is_none()
     }
 
+    /// What the server handler reads: the form, a row, a selection.
+    #[must_use]
+    pub fn needs(&self) -> &[Need] {
+        match &self.spec {
+            Some(SpecKind::Server { needs }) => needs,
+            _ => &[],
+        }
+    }
+
+    /// A client handler (`custom()`): it runs in the browser.
+    #[must_use]
+    pub fn is_custom(&self) -> bool {
+        matches!(self.spec, Some(SpecKind::Custom { .. }))
+    }
+
+    /// The action's button label.
+    #[must_use]
+    pub fn label_text(&self) -> Option<&str> {
+        self.opts.get("label").and_then(Value::as_str)
+    }
+
     fn is_denied(&self) -> bool {
         match (&self.ability, &self.ctx) {
             (Some((ability, args)), Some(ctx)) => !ctx.allows(ability, args),

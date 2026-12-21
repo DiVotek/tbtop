@@ -20,7 +20,10 @@ pub use error::AdminError;
 pub use error::{DriverError, StorageError};
 pub use laravel;
 pub use provider::{PanelRegistry, TabletopServiceProvider, serve_vite_asset};
-pub use server::{Page, PanelConfig, PanelGate, TabletopAdmin};
+pub use server::{
+    FetchRemote, McpConfig, McpRequest, McpTool, McpToolCall, Page, PanelConfig, PanelGate,
+    PublicOnlyFetch, TabletopAdmin,
+};
 pub use validation::{
     HostRule, HostRuleInput, HostRules, RuleOutcome, ValidationEngineError, ValidationErrors,
     ValidationFailure, Validator, host_rule_fn, validate, validate_with_driver,
@@ -55,12 +58,12 @@ pub mod prelude {
     pub use crate::error::{AdminError, DriverError, StorageError};
     pub use crate::provider::{PanelRegistry, TabletopServiceProvider, serve_vite_asset};
     pub use crate::server::{
-        Appearance, Brand, Chrome, Clause, DefaultChrome, Disk, EnvironmentIndicator, InMemoryDisk,
-        InMemoryDriver, InMemoryMediaLibrary, InMemoryNotificationStore, MediaFolder, MediaItem,
-        MediaLibrary, MediaListQuery, MediaListResult, NavBadge, NavItem, Notification,
-        NotificationStore, Page, PageUrlError, PanelConfig, PanelGate, QueryDriver, QueryResult,
-        RelationLink, StorageDisk, StoredFile, TableQuery, TableSource, TabletopAdmin,
-        UserMenuItem, json_map,
+        Appearance, Brand, Chrome, Clause, DefaultChrome, Disk, EnvironmentIndicator, FetchRemote,
+        InMemoryDisk, InMemoryDriver, InMemoryMediaLibrary, InMemoryNotificationStore, McpConfig,
+        McpRequest, McpTool, McpToolCall, MediaFolder, MediaItem, MediaLibrary, MediaListQuery,
+        MediaListResult, NavBadge, NavItem, Notification, NotificationStore, Page, PageUrlError,
+        PanelConfig, PanelGate, PublicOnlyFetch, QueryDriver, QueryResult, RelationLink,
+        StorageDisk, StoredFile, TableQuery, TableSource, TabletopAdmin, UserMenuItem, json_map,
     };
     pub use crate::validation::{
         HostRule, HostRuleInput, HostRules, RuleOutcome, ValidationEngineError, ValidationErrors,

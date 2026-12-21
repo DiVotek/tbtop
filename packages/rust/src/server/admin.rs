@@ -7,6 +7,7 @@ use crate::error::AdminError;
 use crate::validation::{HostRule, HostRules, Validator};
 
 use super::driver::{InMemoryDriver, QueryDriver};
+use super::mcp::McpConfig;
 use super::media::{DefaultSvgSanitizer, InMemoryMediaLibrary, MediaLibrary, SvgSanitizer};
 use super::page_url::{PageUrlError, PageUrls};
 use super::panel::{
@@ -47,6 +48,7 @@ pub struct TabletopAdmin {
     host_rules: HostRules,
     pub(crate) routes: Vec<PanelRoutes>,
     pub(crate) gate: Option<Arc<dyn PanelGate>>,
+    pub(crate) mcp: Option<Arc<McpConfig>>,
 }
 
 impl TabletopAdmin {
@@ -66,6 +68,7 @@ impl TabletopAdmin {
             host_rules: HostRules::default(),
             routes: Vec::new(),
             gate: None,
+            mcp: None,
         }
     }
 
@@ -119,6 +122,15 @@ impl TabletopAdmin {
     #[must_use]
     pub fn gate(mut self, gate: impl PanelGate + 'static) -> Self {
         self.gate = Some(Arc::new(gate));
+        self
+    }
+
+    /// Serves the panel to AI agents over MCP at `POST /api/{prefix}/{path}`: `search`,
+    /// `query` and `execute` over its pages, as the user `config` authenticates. See
+    /// [`McpConfig`].
+    #[must_use]
+    pub fn mcp(mut self, config: McpConfig) -> Self {
+        self.mcp = Some(Arc::new(config));
         self
     }
 

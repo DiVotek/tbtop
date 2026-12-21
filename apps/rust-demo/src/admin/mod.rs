@@ -9,6 +9,8 @@ use std::sync::Arc;
 use tbtop_admin::prelude::*;
 use tbtop_admin::server::SqlDriver;
 
+use crate::models::User;
+
 /// The `/admin` panel. Tables read the database through `SqlDriver`; uploads go to the
 /// `public` storage disk.
 pub fn panel() -> TabletopAdmin {
@@ -30,4 +32,24 @@ pub fn panel() -> TabletopAdmin {
         .disk(Arc::new(StorageDisk::public()))
         .notifications(notifications.clone())
         .pages(pages::all(notifications))
+        .mcp(mcp())
+}
+
+/// The panel's MCP server at `POST /api/admin/mcp`: an agent sending
+/// `Authorization: Bearer $MCP_TOKEN` acts as `admin@admin.com`, with exactly that user's
+/// permissions. Without `MCP_TOKEN` nobody gets in. Upload fields take `{url}`, fetched
+/// from public addresses only.
+fn mcp() -> McpConfig {
+    McpConfig::new(|request: McpRequest| async move {
+        let expected = std::env::var("MCP_TOKEN").unwrap_or_default();
+        if expected.is_empty() || request.bearer_token() != Some(expected.as_str()) {
+            return Ok(None);
+        }
+        let admin = User::query()
+            .filter(User::email.eq("admin@admin.com"))
+            .first()
+            .await?;
+        Ok(admin.map(|u| AuthUser::new(u.id.to_string(), &u.name, &u.email)))
+    })
+    .fetch_remote(PublicOnlyFetch::new())
 }

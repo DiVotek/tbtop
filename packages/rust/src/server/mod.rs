@@ -1,22 +1,23 @@
 //! The panel's HTTP surface on Laravel for Rust: [`TabletopAdmin`], its routes and
 //! endpoints, and the backends they read (drivers, disks, media, notifications).
 
-mod actions;
+pub(crate) mod actions;
 pub mod admin;
 mod chrome;
 pub(crate) mod context;
 pub mod driver;
 pub mod export;
 mod fields;
-mod forms;
+pub(crate) mod forms;
 mod inertia;
+pub mod mcp;
 pub mod media;
 mod notifications;
-mod options;
+pub(crate) mod options;
 pub mod page_url;
 mod pages;
 pub mod panel;
-mod query;
+pub(crate) mod query;
 pub mod relation;
 mod respond;
 pub(crate) mod routes;
@@ -26,8 +27,8 @@ pub mod source;
 // Unit tests build it too: the dev-dependency enables laravel-rust's SQLite backend.
 #[cfg(any(feature = "database", test))]
 pub mod sql_driver;
-mod tables;
-mod uploads;
+pub(crate) mod tables;
+pub(crate) mod uploads;
 
 pub use admin::{LOCALE_SESSION_KEY, PanelGate, TabletopAdmin};
 pub use driver::{
@@ -35,6 +36,10 @@ pub use driver::{
     aggregate_in_memory, compute_aggregate,
 };
 pub use forms::EFFECTS_FLASH_KEY;
+pub use mcp::{
+    FetchRemote, McpConfig, McpRequest, McpTool, McpToolCall, PublicOnlyFetch, RemoteError,
+    RemoteFile,
+};
 #[cfg(any(feature = "database", test))]
 pub use media::SqlMediaLibrary;
 #[cfg(any(feature = "database", test))]

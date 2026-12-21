@@ -162,11 +162,22 @@ impl ServiceProvider for TabletopServiceProvider {
 
         let panels: Vec<Arc<TabletopAdmin>> = self.panels.iter().cloned().map(Arc::new).collect();
         let guard = self.guard.clone();
+        let agents: Vec<Arc<TabletopAdmin>> =
+            panels.iter().filter(|p| p.mcp.is_some()).cloned().collect();
         app.routing().web(move |route| {
             for admin in &panels {
                 crate::server::routes::register(route, admin, guard.clone());
             }
         });
+        // MCP endpoints live in the `api` group: no session, no CSRF; the agent's token is
+        // its auth.
+        if !agents.is_empty() {
+            app.routing().api(move |route| {
+                for admin in &agents {
+                    crate::server::mcp::register(route, admin);
+                }
+            });
+        }
     }
 }
 
