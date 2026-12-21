@@ -20,7 +20,8 @@ func TestKindOf(t *testing.T) {
 		"numeric": {KindDecimal, 0}, "decimal(8,2)": {KindDecimal, 0}, "double precision": {KindDecimal, 0},
 		"date": {KindDate, 0}, "datetime": {KindDatetime, 0}, "timestamp without time zone": {KindDatetime, 0},
 		"timestamptz": {KindDatetime, 0}, "time": {KindTime, 0}, "jsonb": {KindJSON, 0}, "blob": {KindOther, 0},
-		"uuid": {KindOther, 0},
+		"uuid": {KindOther, 0}, "tinytext": {KindText, 0}, "mediumint": {KindInteger, 0},
+		"point": {KindOther, 0}, "interval": {KindOther, 0}, "serial": {KindInteger, 0},
 	}
 	for sqlType, want := range cases {
 		if kind, length := KindOf(sqlType); kind != want.kind || length != want.length {

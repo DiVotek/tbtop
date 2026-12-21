@@ -26,7 +26,11 @@ func Admin() *admin.Panel {
 		Prefix: "{{.Prefix}}",
 		Brand:  "Admin",
 		User: func(r *web.Request) any {
-			return models.CurrentUser(r.Context())
+			// A nil *User in an interface is not nil: a guest is an untyped nil.
+			if user := models.CurrentUser(r.Context()); user != nil {
+				return user
+			}
+			return nil
 		},
 {{- if .Auth}}
 		// Sign-in, password reset, profile and email verification at

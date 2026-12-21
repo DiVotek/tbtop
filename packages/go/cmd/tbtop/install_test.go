@@ -143,6 +143,11 @@ func TestInstallRefusals(t *testing.T) {
 	if _, err := parseInstall([]string{"--prefix", "/"}); err == nil {
 		t.Error("root prefix accepted")
 	}
+	for _, prefix := range []string{`/ad"min`, `/a\\b`, "/a b", "/a//b"} {
+		if _, err := parseInstall([]string{"--prefix", prefix}); err == nil {
+			t.Errorf("prefix %q accepted", prefix)
+		}
+	}
 	if _, err := install(t.TempDir(), installOptions{Auth: true, Prefix: "/admin"}); err == nil {
 		t.Error("install outside an app: no error")
 	}

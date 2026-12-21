@@ -57,6 +57,13 @@ type Foreign struct {
 
 var lengthPattern = regexp.MustCompile(`\((\d+)\)`)
 
+// integerTypes are the integer type names of SQLite, PostgreSQL and MySQL.
+var integerTypes = map[string]bool{
+	"int": true, "integer": true, "bigint": true, "smallint": true, "tinyint": true,
+	"mediumint": true, "int2": true, "int4": true, "int8": true, "serial": true,
+	"bigserial": true, "smallserial": true, "serial4": true, "serial8": true, "year": true,
+}
+
 // KindOf reads a column type as the database reports it (varchar(255),
 // tinyint(1), timestamp without time zone, …).
 func KindOf(sqlType string) (Kind, int) {
@@ -72,16 +79,16 @@ func KindOf(sqlType string) (Kind, int) {
 	switch {
 	case t == "tinyint(1)" || base == "bool" || base == "boolean" || base == "bit" && length <= 1:
 		return KindBoolean, 0
-	case strings.Contains(base, "int") || base == "serial" || base == "bigserial" || base == "smallserial":
-		return KindInteger, 0
 	case base == "real" || base == "float" || base == "double" || base == "decimal" || base == "numeric" ||
 		base == "money" || strings.HasPrefix(base, "float"):
 		return KindDecimal, 0
 	case base == "char" || base == "varchar" || base == "character" || base == "nvarchar" || base == "nchar" ||
 		base == "citext" || base == "enum" || base == "set" || base == "string":
 		return KindString, length
-	case strings.Contains(base, "text") || base == "clob":
+	case strings.HasSuffix(base, "text") || base == "clob":
 		return KindText, 0
+	case integerTypes[base]:
+		return KindInteger, 0
 	case base == "date":
 		return KindDate, 0
 	case strings.HasPrefix(base, "datetime") || strings.HasPrefix(base, "timestamp"):

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"text/template"
@@ -28,6 +29,9 @@ type installOptions struct {
 	Auth, TwoFactor, Media, Force bool
 	Prefix                        string
 }
+
+// prefixPattern is a panel prefix: URL path segments of letters, digits, '-' and '_'.
+var prefixPattern = regexp.MustCompile(`^(/[A-Za-z0-9_-]+)+$`)
 
 func parseInstall(args []string) (installOptions, error) {
 	flags := flag.NewFlagSet("install", flag.ContinueOnError)
@@ -51,6 +55,9 @@ func parseInstall(args []string) (installOptions, error) {
 	opts.Prefix = "/" + strings.Trim(opts.Prefix, "/")
 	if opts.Prefix == "/" {
 		return opts, errors.New("--prefix can't be the site root: the panel needs a path of its own, such as /admin")
+	}
+	if !prefixPattern.MatchString(opts.Prefix) {
+		return opts, fmt.Errorf("--prefix %q is not a URL path of letters, digits, '-' and '_', such as /admin", opts.Prefix)
 	}
 
 	return opts, nil
@@ -121,7 +128,7 @@ func install(dir string, opts installOptions) (*report, error) {
 	data := installData{installOptions: opts, Module: module, UserModel: hasUserModel(filepath.Join(dir, "models"))}
 	rep := &report{}
 	if !data.UserModel {
-		rep.warns = append(rep.warns, "No models.User with CurrentUser in models/: fill in Panel.User in panel/panel.go, and the admin:user command, with your own user type.")
+		rep.warns = append(rep.warns, "No models.User with CurrentUser in models/: panel/panel.go (Panel.User and the sign-in package) and commands/admin_user.go use models.User, so the app won't build until they use your own user type.")
 	}
 
 	files := map[string]*template.Template{

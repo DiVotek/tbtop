@@ -88,6 +88,13 @@ func (c *makeResourceCommand) Run(ctx context.Context, out *console.Console) err
 	pkg := filepath.Base(dir)
 	names := res.Names()
 	pagesPath := filepath.Join(dir, names.File)
+	modelPath := filepath.Join(root, "models", names.ModelFile)
+	// Checked before anything is written, so a failed run leaves no half resource.
+	if existing == nil {
+		if _, err := os.Stat(modelPath); err == nil {
+			return fmt.Errorf("models/%s exists but declares no %s; declare the model there or pass --table", names.ModelFile, name)
+		}
+	}
 	written, err := scaffold.Write(pagesPath, res.PagesFile(pkg), c.force)
 	if err != nil {
 		return err
@@ -98,7 +105,6 @@ func (c *makeResourceCommand) Run(ctx context.Context, out *console.Console) err
 	}
 	out.Stepf("Written %s", rel)
 	if existing == nil {
-		modelPath := filepath.Join(root, "models", names.ModelFile)
 		outcome, err := scaffold.Write(modelPath, res.ModelFile(), false)
 		if err != nil {
 			return err

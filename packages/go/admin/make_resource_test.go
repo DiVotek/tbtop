@@ -124,5 +124,14 @@ func TestMakeResourceFallsBackToTheModel(t *testing.T) {
 	}
 
 	client.CommandArgs([]string{"make:tbtop-resource", "Ghost"}).AssertFailed().AssertErrorOutputContains("no table ghosts")
+
+	// A model file without the model: refused before any file is written.
+	if err := os.WriteFile(filepath.Join(root, "models", "article.go"), []byte("package models\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	client.CommandArgs([]string{"make:tbtop-resource", "Article"}).AssertFailed().AssertErrorOutputContains("declares no Article")
+	if _, err := os.Stat(filepath.Join(root, "panel", "articles.go")); err == nil {
+		t.Error("the pages were written before the refusal")
+	}
 	client.CommandArgs([]string{"make:tbtop-resource", "func"}).AssertFailed()
 }
