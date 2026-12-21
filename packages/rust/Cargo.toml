@@ -1,12 +1,19 @@
 [package]
 name = "tbtop-admin"
-version = "0.9.1"
+version = "0.9.3"
 edition = "2024"
 # The floor is set by laravel-rust 0.4.x (rust-version 1.99); this crate alone needs 1.88 (let chains).
 rust-version = "1.99"
 license = "MIT"
 description = "Tabletop admin panel for Laravel for Rust: contract-first Rust DSL rendered by @tbtop/inertia-admin over Inertia."
 repository = "https://github.com/DiVotek/tbtop"
+homepage = "https://tbtop.dev"
+documentation = "https://docs.rs/tbtop-admin"
+readme = "README.md"
+keywords = ["admin", "laravel", "inertia", "dashboard", "crud"]
+categories = ["web-programming", "web-programming::http-server"]
+# The tests read the contract in packages/contracts, outside the crate: ship only the library.
+include = ["src/**/*.rs", "database/**/*.rs", "Cargo.toml", "README.md"]
 
 [lib]
 name = "tbtop_admin"

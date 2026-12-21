@@ -11,6 +11,13 @@
 #      which the Go proxy serves; same version, pushed atomically with vX.Y.Z)
 #   5. creates a GitHub Release with notes rendered by git-cliff (cliff.toml)
 #
+# With the repository variable CRATES_IO_PUBLISH set to "true", it also publishes
+# packages/rust (tbtop-admin) to crates.io with the same version, after npm and
+# before the tag, through crates.io Trusted Publishing (OIDC, no token). The
+# crate's first release must be published by hand (crates.io creates a crate
+# only from a token), then release.yml is registered as its trusted publisher:
+# RELEASING.md, "crates.io".
+#
 # Before anything is published it also refuses a version without a
 # CHANGELOG.md entry, or a patch bump over a breaking commit (VERSIONING.md).
 #
@@ -144,6 +151,18 @@ jobs:
             exit 1
           fi
 
+      # Same check for the Rust crate, which ships under the same tag.
+      - name: Require the same version in packages/rust
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          [ -f ../rust/Cargo.toml ] || exit 0  # no Rust crate on this branch
+          v="v$(grep -m1 '^version = ' ../rust/Cargo.toml | cut -d'"' -f2)"
+          if [ "$v" != "$TAG" ]; then
+            echo "::error::packages/rust is $v, the client is $TAG — bump both"
+            exit 1
+          fi
+
       # git ls-remote --exit-code returns 0 (ref matched), 2 (remote contacted,
       # no match), or other nonzero codes for real failures (network, auth).
       # Only 2 means "tag is free" — anything else must not be treated as such.
@@ -221,6 +240,35 @@ jobs:
             # refuses to move "latest" to a lower version unless --tag is
             # explicit. Our release is always the new latest.
             npm publish --tag latest
+          fi
+
+      # tbtop-admin (Rust) ships lockstep too (version checked above), still before
+      # the tag. Off until CRATES_IO_PUBLISH is "true": the crate's first release is
+      # published by hand, and release.yml registered as its trusted publisher.
+      - name: Setup Rust
+        if: vars.CRATES_IO_PUBLISH == 'true'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Authenticate to crates.io (OIDC)
+        if: vars.CRATES_IO_PUBLISH == 'true'
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Publish tbtop-admin (Rust) to crates.io
+        if: vars.CRATES_IO_PUBLISH == 'true'
+        working-directory: packages/rust
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+        run: |
+          v="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          code="$(curl -s -o /dev/null -w '%{http_code}' -A 'tbtop-release (github.com/DiVotek/tbtop)' "https://crates.io/api/v1/crates/tbtop-admin/$v")"
+          if [ "$code" = "200" ]; then
+            echo "tbtop-admin@$v is already on crates.io, skipping"
+          elif [ "$code" = "404" ]; then
+            cargo publish
+          else
+            echo "::error::could not check crates.io for tbtop-admin@$v (HTTP $code)"
+            exit 1
           fi
 
       # Re-check right before tagging: the earlier check ran before npm publish,

@@ -13,6 +13,7 @@ jobs:
     outputs:
       node: ${{ steps.filter.outputs.node }}
       go: ${{ steps.filter.outputs.go }}
+      rust: ${{ steps.filter.outputs.rust }}
     steps:
       - uses: actions/checkout@v4
 
@@ -35,6 +36,12 @@ jobs:
               - "packages/go/**"
               - "apps/go-demo/**"
               - "packages/contracts/**"
+              - ".github/workflows/ci.yml"
+            rust:
+              - "packages/rust/**"
+              - "apps/rust-demo/**"
+              - "packages/contracts/**"
+              - "packages/client/package.json"
               - ".github/workflows/ci.yml"
 
   php:
@@ -230,6 +237,59 @@ jobs:
           go mod tidy -diff
           go vet ./...
           go test ./...
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    name: Rust (fmt + clippy + test)
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4
+
+      # laravel-rust 0.4 needs rustc >= 1.99 (the crates' rust-version).
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            packages/rust
+            apps/rust-demo
+
+      # Lockstep: the crate ships under the same tag as the npm and Packagist packages.
+      - name: Crate version matches the client
+        run: |
+          client="$(node -p "require('./packages/client/package.json').version")"
+          crate="$(grep -m1 '^version = ' packages/rust/Cargo.toml | cut -d'"' -f2)"
+          if [ "$crate" != "$client" ]; then
+            echo "::error::packages/rust is $crate, the client is $client — bump both"
+            exit 1
+          fi
+
+      - name: Crate (fmt + clippy + tests)
+        working-directory: packages/rust
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --all-targets --features database-sqlite -- -D warnings
+          cargo test --features database-sqlite
+
+      # What crates.io would build: only the files `include` ships.
+      - name: Crate packages
+        working-directory: packages/rust
+        run: cargo package
+
+      - name: Demo (fmt + clippy + tests)
+        working-directory: apps/rust-demo
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
 
   lint:
     name: Lint + format (oxlint + biome + pint)
