@@ -257,15 +257,15 @@ func TestToolNamesThatCamelCaseAlikeClashWithCodemode(t *testing.T) {
 
 // A host tool that never answers stops the script at the deadline instead of holding the request.
 func TestAToolCallThatNeverAnswersStopsAtTheDeadline(t *testing.T) {
-	release := make(chan struct{})
-	defer close(release)
+	cancelled := make(chan error, 1)
 	p := panel("posts")
 	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
 		admin.New(p),
 		mcp.New(p, mcp.Config{
 			Authenticate: func(*web.Request) any { return "ada" },
-			Tools: []mcp.Tool{{Name: "hang", Description: "Never answers.", Call: func(*web.Request, map[string]any) (any, error) {
-				<-release
+			Tools: []mcp.Tool{{Name: "hang", Description: "Never answers.", Call: func(r *web.Request, _ map[string]any) (any, error) {
+				<-r.Context().Done()
+				cancelled <- r.Context().Err()
 
 				return nil, nil
 			}}},
@@ -275,6 +275,14 @@ func TestAToolCallThatNeverAnswersStopsAtTheDeadline(t *testing.T) {
 	got := run(t, client, "ada", `admin.hang({}); return 1;`)
 	if !got.isError || got.body["message"] != "The script stopped after 1 call: The script ran past 0.1s." {
 		t.Fatalf("got %s", toJSON(got.body))
+	}
+	select {
+	case err := <-cancelled:
+		if err == nil {
+			t.Fatal("the left-behind call's context was not cancelled")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the left-behind call never saw its context cancelled")
 	}
 }
 

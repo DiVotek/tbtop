@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,7 +27,9 @@ import (
 //
 // Experimental: the tool's name, arguments and answer may change in a minor.
 type Codemode struct {
-	// Timeout is a script's wall time; default 20s.
+	// Timeout is a script's wall time; default 20s. A tool call still running at the
+	// deadline is left behind: the script stops, and the request context the tool
+	// was given is cancelled, so a tool that writes must honor r.Context().
 	Timeout time.Duration
 	// MaxCalls is how many tool calls one script may make; default 500.
 	MaxCalls int
@@ -318,6 +321,11 @@ func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call
 	vm := goja.New()
 	vm.SetMaxCallStackSize(1024)
 	b := &budget{max: c.maxCalls(), timeout: c.timeout(), deadline: time.Now().Add(c.timeout()), vm: vm}
+	// Tools see the script's deadline: one still running past it is cancelled through
+	// r.Context() rather than writing on after the answer.
+	ctx, cancel := context.WithDeadline(r.Context(), b.deadline)
+	defer cancel()
+	r = r.WithContext(ctx)
 	timer := time.AfterFunc(c.timeout(), func() { vm.Interrupt("timeout") })
 	defer timer.Stop()
 	var tripped atomic.Bool
