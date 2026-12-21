@@ -1,5 +1,8 @@
 import type { ToolResult } from "./answer";
+import { Budget, CodeError } from "./budget";
 import type { McpTool } from "./rpc";
+
+export { CodeError };
 
 /**
  * One host function a script calls as `admin.<name>(args)`. It answers the
@@ -30,16 +33,6 @@ export interface CodeEngine {
 export interface ScriptLimits {
 	deadline: number;
 	start(): void;
-}
-
-/** A script that failed; `logs` is what it printed before. */
-export class CodeError extends Error {
-	constructor(
-		message: string,
-		readonly logs: string[] = [],
-	) {
-		super(message);
-	}
 }
 
 /** A tool's refusal inside a script: its message is the tool's JSON answer. */
@@ -138,52 +131,6 @@ const answerText = (body: Record<string, unknown>, isError = false): ToolResult 
 	...(isError ? { isError: true as const } : {}),
 });
 
-/**
- * One script's limits. Running out sets the deadline to 0, which the engine
- * reads live, so a script that catches the refusal still stops.
- */
-class Budget {
-	calls = 0;
-	stopped: string | null = null;
-	readonly limits: ScriptLimits;
-
-	constructor(
-		readonly timeoutMs: number,
-		readonly maxCalls: number,
-	) {
-		const limits: ScriptLimits = {
-			deadline: Date.now() + timeoutMs,
-			// Restarts the clock once a sandbox is free; an engine that never calls it keeps
-			// the clock started here. A stopped script (deadline 0) stays stopped.
-			start: () => {
-				if (limits.deadline !== 0) {
-					limits.deadline = Date.now() + timeoutMs;
-				}
-			},
-		};
-		this.limits = limits;
-	}
-
-	/** Counts one call, or throws (and stops the script) past a limit. */
-	spend(): void {
-		if (this.stopped === null && this.calls >= this.maxCalls) {
-			this.stop(`The script made more than ${this.maxCalls} calls.`);
-		}
-		if (this.stopped === null && Date.now() > this.limits.deadline) {
-			this.stop(`The script ran past ${this.timeoutMs / 1000}s.`);
-		}
-		if (this.stopped !== null) {
-			throw new CodeError(this.stopped);
-		}
-		this.calls++;
-	}
-
-	private stop(reason: string): void {
-		this.stopped = reason;
-		this.limits.deadline = 0;
-	}
-}
-
 const bag = (input: unknown): Record<string, unknown> =>
 	input !== null && typeof input === "object" && !Array.isArray(input)
 		? (input as Record<string, unknown>)
@@ -195,7 +142,7 @@ function hostApi(tools: McpTool[], budget: Budget): Record<string, HostFunction>
 	for (const tool of tools) {
 		api[camel(tool.name)] = async (input) => {
 			budget.spend();
-			const result = await tool.call(bag(input));
+			const result = await budget.race(tool.call(bag(input)));
 			if (result.isError) {
 				throw new ToolRefusal(result.content[0]?.text ?? "{}");
 			}

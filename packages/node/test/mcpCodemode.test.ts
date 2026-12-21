@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { db, driver, hostRules, pages } from "../example/posts";
 import { createAdmin, definePage } from "../src";
 import { quickjsEngine } from "../src/adapters/quickjs";
-import { type CodeEngine, declaration } from "../src/server/mcp/codemode";
+import { type CodeEngine, declaration, runTool } from "../src/server/mcp/codemode";
 
 const seed = structuredClone(db.posts);
 beforeEach(() => {
@@ -222,6 +222,25 @@ describe("MCP codemode (run)", () => {
 		});
 		const { data } = await run("return 1;", app as never);
 		expect(data.message).toEndWith("The script ran past 0.1s.");
+	});
+
+	test("a tool call that never answers stops at the deadline and frees the sandbox", async () => {
+		const hung = {
+			name: "hang",
+			description: "Never answers.",
+			inputSchema: { type: "object", properties: {} },
+			annotations: { readOnlyHint: true },
+			call: () => new Promise<never>(() => {}),
+		};
+		const tool = runTool([hung], { engine: quickjsEngine(), timeoutMs: 100 });
+		const first = await tool.call({ code: "admin.hang({}); return 1;" });
+		expect(JSON.parse(first.content[0]?.text ?? "null").message).toEndWith(
+			"The script ran past 0.1s.",
+		);
+		const again = runTool([], { engine: quickjsEngine(), timeoutMs: 1000 });
+		expect(
+			JSON.parse((await again.call({ code: "return 2;" })).content[0]?.text ?? "null"),
+		).toEqual({ result: 2, logs: [], calls: 0 });
 	});
 
 	test("an empty script is refused without running", async () => {

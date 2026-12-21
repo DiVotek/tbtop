@@ -42,8 +42,12 @@ class ModulePool {
 		private readonly max = 8,
 	) {}
 
-	async use<T>(work: (module: QuickJSAsyncWASMModule) => Promise<T>): Promise<T> {
-		const module = await this.take();
+	/** Runs `work` on a module; waiting for one ends at `waitUntil` (epoch ms). */
+	async use<T>(
+		work: (module: QuickJSAsyncWASMModule) => Promise<T>,
+		waitUntil: number,
+	): Promise<T> {
+		const module = await this.take(waitUntil);
 		try {
 			return await work(module);
 		} finally {
@@ -52,7 +56,7 @@ class ModulePool {
 	}
 
 	/** An idle module, a new one under the cap, or the next one given back. */
-	private take(): Promise<QuickJSAsyncWASMModule> {
+	private take(waitUntil: number): Promise<QuickJSAsyncWASMModule> {
 		const idle = this.idle.pop();
 		if (idle !== undefined) {
 			return Promise.resolve(idle);
@@ -64,7 +68,20 @@ class ModulePool {
 				throw error;
 			});
 		}
-		return new Promise((resolve) => this.waiting.push(resolve));
+		return new Promise((resolve, reject) => {
+			const waiter = (module: QuickJSAsyncWASMModule) => {
+				clearTimeout(timer);
+				resolve(module);
+			};
+			const timer = setTimeout(
+				() => {
+					this.waiting.splice(this.waiting.indexOf(waiter), 1);
+					reject(new CodeError("The server is busy: no sandbox came free in time."));
+				},
+				Math.max(0, waitUntil - Date.now()),
+			);
+			this.waiting.push(waiter);
+		});
 	}
 
 	private give(module: QuickJSAsyncWASMModule): void {
@@ -83,7 +100,7 @@ class SingleModule {
 
 	constructor(private readonly module: QuickJSAsyncWASMModule) {}
 
-	use<T>(work: (module: QuickJSAsyncWASMModule) => Promise<T>): Promise<T> {
+	use<T>(work: (module: QuickJSAsyncWASMModule) => Promise<T>, _waitUntil: number): Promise<T> {
 		const turn = this.queue.then(() => work(this.module));
 		this.queue = turn.then(
 			() => null,
@@ -146,7 +163,7 @@ export function quickjsEngine(options: QuickJSEngineOptions = {}): CodeEngine {
 				} finally {
 					ctx.dispose();
 				}
-			}),
+			}, limits.deadline),
 	};
 }
 

@@ -140,14 +140,21 @@ func (s *Server) Register(app *laravel.Registrar) error {
 		builtIn = append(builtIn, "run")
 	}
 	seen := map[string]bool{}
+	scripted := map[string]string{}
+	for _, name := range builtIn {
+		scripted[camel(name)] = name
+	}
 	for _, tool := range s.config.Tools {
 		switch {
 		case tool.Name == "" || tool.Call == nil:
 			return errors.New("mcp: a Config.Tools entry needs a Name and a Call")
 		case slices.Contains(builtIn, tool.Name) || seen[tool.Name]:
 			return fmt.Errorf("mcp: tool %q is declared twice", tool.Name)
+		case s.config.Codemode != nil && scripted[camel(tool.Name)] != "":
+			return fmt.Errorf("mcp: tools %q and %q are both admin.%s in the run tool", scripted[camel(tool.Name)], tool.Name, camel(tool.Name))
 		}
 		seen[tool.Name] = true
+		scripted[camel(tool.Name)] = tool.Name
 	}
 	prefix, pages := s.tools().Paths()
 	for _, page := range pages {

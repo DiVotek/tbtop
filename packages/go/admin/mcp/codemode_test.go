@@ -236,6 +236,48 @@ func TestAHostToolNamedRunClashesOnlyWithCodemode(t *testing.T) {
 	}
 }
 
+// Two tool names that camel-case alike would be one admin.* function: refused at start, with Codemode on.
+func TestToolNamesThatCamelCaseAlikeClashWithCodemode(t *testing.T) {
+	call := func(*web.Request, map[string]any) (any, error) { return nil, nil }
+	config := func(codemode *mcp.Codemode) mcp.Config {
+		return mcp.Config{
+			Authenticate: func(*web.Request) any { return "ada" },
+			Tools:        []mcp.Tool{{Name: "site_save", Call: call}, {Name: "site-save", Call: call}},
+			Codemode:     codemode,
+		}
+	}
+	if err := start(mcp.New(panel("posts"), config(nil))); err != nil {
+		t.Fatalf("without Codemode: %v", err)
+	}
+	err := start(mcp.New(panel("posts"), config(&mcp.Codemode{})))
+	if err == nil || !strings.Contains(err.Error(), `mcp: tools "site_save" and "site-save" are both admin.siteSave in the run tool`) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// A host tool that never answers stops the script at the deadline instead of holding the request.
+func TestAToolCallThatNeverAnswersStopsAtTheDeadline(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	p := panel("posts")
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
+		admin.New(p),
+		mcp.New(p, mcp.Config{
+			Authenticate: func(*web.Request) any { return "ada" },
+			Tools: []mcp.Tool{{Name: "hang", Description: "Never answers.", Call: func(*web.Request, map[string]any) (any, error) {
+				<-release
+
+				return nil, nil
+			}}},
+			Codemode: &mcp.Codemode{Timeout: 100 * time.Millisecond},
+		}),
+	}})
+	got := run(t, client, "ada", `admin.hang({}); return 1;`)
+	if !got.isError || got.body["message"] != "The script stopped after 1 call: The script ran past 0.1s." {
+		t.Fatalf("got %s", toJSON(got.body))
+	}
+}
+
 func TestArgumentsThatAreNotAnObjectAreRefused(t *testing.T) {
 	var saved []any
 	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "ada", `admin.siteSave([1]);`)

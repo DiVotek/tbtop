@@ -288,6 +288,23 @@ func (b *budget) spend() {
 	b.calls++
 }
 
+// wait runs one tool call, or stops the script once the clock runs out first: a tool
+// that never answers must not hold the request past the deadline (the call itself
+// runs on, unseen).
+func (b *budget) wait(call func() map[string]any) map[string]any {
+	answered := make(chan map[string]any, 1)
+	go func() { answered <- call() }()
+	late := time.NewTimer(time.Until(b.deadline))
+	defer late.Stop()
+	select {
+	case answer := <-answered:
+		return answer
+	case <-late.C:
+		b.stop(fmt.Sprintf("The script ran past %gs.", b.timeout.Seconds()))
+		panic(b.vm.ToValue(b.stopped))
+	}
+}
+
 func (b *budget) stop(reason string) {
 	b.stopped = reason
 	b.vm.Interrupt(reason)
@@ -344,7 +361,7 @@ func (c *Codemode) script(vm *goja.Runtime, r *web.Request, code string, tools [
 			if text := fc.Argument(0); !goja.IsUndefined(text) {
 				_ = json.Unmarshal([]byte(text.String()), &args)
 			}
-			answer := call(r, name, args)
+			answer := b.wait(func() map[string]any { return call(r, name, args) })
 			text := answerText(answer)
 			if answer["isError"] == true {
 				refused, _ := vm.New(errorCtor, vm.ToValue(text))
