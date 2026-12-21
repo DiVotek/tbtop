@@ -12,10 +12,10 @@ import { fieldsByKey } from "../../dsl/ruleWalker";
 import { RICHTEXT_NODE_TYPES } from "./richtext";
 
 /** Keys a remote reference may carry; any other key makes the value an ordinary one. */
-const KEYS = ["url", "name"];
+const KEYS = ["url", "name", "alt"];
 
-/** RemoteFiles::isRemote(): a `{url: "https://…"}` reference. */
-export function isRemote(value: unknown): value is { url: string; name?: string } {
+/** RemoteFiles::isRemote(): a `{url: "https://…"}` reference (media: plus `alt`, `name`). */
+export function isRemote(value: unknown): value is { url: string; name?: string; alt?: string } {
 	if (value === null || typeof value !== "object" || Array.isArray(value)) {
 		return false;
 	}
@@ -26,12 +26,18 @@ export function isRemote(value: unknown): value is { url: string; name?: string 
 	);
 }
 
-/** Kinds whose value is a stored file: sent as `{url}` when the host fetches them (mcp.fetchRemote). */
+/** Kinds whose value is a stored file, sent as `{url}` when the panel can fetch it. */
 export const FILE_KINDS = ["upload", "media"];
 
-/** Whether a field of `kind` is excluded: a file field, unless `files` (the host fetches URLs) and it is an upload. */
-export const excludesKind = (kind: string, files: boolean) =>
-	FILE_KINDS.includes(kind) && !(files && kind === "upload");
+/**
+ * The file kinds that take `{url}` in this call: upload with mcp.fetchRemote,
+ * media with a media library the user passes the gate of.
+ */
+export type FileKinds = readonly string[];
+
+/** Whether a field of `kind` is excluded: a file field whose kind takes no `{url}` here. */
+export const excludesKind = (kind: string, files: FileKinds) =>
+	FILE_KINDS.includes(kind) && !files.includes(kind);
 
 type Described = Record<string, unknown>;
 type Named = { name: string; kind: string };
@@ -73,7 +79,11 @@ export function optionsOf(field: Field, options: Record<string, unknown>): unkno
  * container's children follow it as `name.*.child`; an excluded field counts
  * as required only when its row must exist.
  */
-export async function describeFields(fields: Record<string, Field>, rules: Rules, files: boolean) {
+export async function describeFields(
+	fields: Record<string, Field>,
+	rules: Rules,
+	files: FileKinds,
+) {
 	const out: FieldList = { fields: [], excluded: [], required: [] };
 	const rowMandatory = new Map<string, boolean>();
 	for (const [name, field] of Object.entries(fields)) {
@@ -97,10 +107,11 @@ export async function describeFields(fields: Record<string, Field>, rules: Rules
 
 /** Lists an excluded field, and among the required ones when its absence blocks validation. */
 function exclude(out: FieldList, field: Named, blocking: boolean): void {
-	const reason =
-		field.kind === "upload"
-			? "upload fields need the host's mcp.fetchRemote to be filled over MCP"
-			: `${field.kind} fields cannot be filled over MCP`;
+	const reasons: Record<string, string> = {
+		upload: "upload fields need the host's mcp.fetchRemote to be filled over MCP",
+		media: "the media library is closed to this user (media gate, or no media library), so this field cannot be filled over MCP",
+	};
+	const reason = reasons[field.kind] ?? `${field.kind} fields cannot be filled over MCP`;
 	out.excluded.push({ ...field, reason });
 	out.required.push(...(blocking ? [field] : []));
 }
@@ -169,7 +180,7 @@ async function richtext(field: Richtext): Promise<Described> {
 			const described = await describeFields(
 				fieldsByKey(children),
 				collectRules(children),
-				false,
+				[],
 			);
 			return present({
 				kind: embed.kind,

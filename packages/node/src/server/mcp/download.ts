@@ -6,7 +6,7 @@ import { allowsMime, sniffMime } from "../uploads/mime";
 /** The body and its sniffed type, or the error key; typed here so saveUsing() gets an accepted type too. */
 export async function content(
 	response: Response,
-	config: FieldConfig,
+	config: Pick<FieldConfig, "maxSize" | "accept">,
 ): Promise<{ bytes: Uint8Array<ArrayBuffer>; type: string } | string> {
 	const bytes = await body(response, config.maxSize);
 	if (typeof bytes === "string") {

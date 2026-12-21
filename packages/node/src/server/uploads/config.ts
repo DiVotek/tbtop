@@ -14,7 +14,7 @@ export interface UploadOptions {
 	secret?: string;
 	/** Runs when a field sets `convertTo()`; without it the original is kept. */
 	images?: ImageConverter;
-	/** SVG is active content: refused unless the host gives a sanitizer (DOMPurify, svg-sanitize). */
+	/** Replaces the built-in SVG sanitizer (uploads and the media library); throw to refuse the file. */
 	sanitizeSvg?: (svg: string) => string | Promise<string>;
 }
 
@@ -43,7 +43,7 @@ export function fieldConfig(field: Upload): FieldConfig {
 	};
 }
 
-function acceptList(accept: unknown): string[] {
+export function acceptList(accept: unknown): string[] {
 	if (typeof accept === "string") {
 		return accept.split(",").flatMap((part) => (part.trim() === "" ? [] : [part.trim()]));
 	}

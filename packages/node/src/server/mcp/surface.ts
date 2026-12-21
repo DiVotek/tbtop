@@ -4,6 +4,7 @@ import { enclosingForm } from "../enclosingForm";
 import type { Resolved } from "../resolve";
 import { AgentError } from "./answer";
 import { describeForm, type SurfaceOptions, unfillableReason } from "./formArgs";
+import type { FileKinds } from "./formFields";
 import { describeTable } from "./tableArgs";
 
 type Entry = Record<string, unknown>;
@@ -96,7 +97,7 @@ async function listForms(resolved: Resolved, listing: Listing, at: SurfaceOption
  * PageSurface::brief(): describeSurface() cut to an index for the bare
  * search(): executables as id, kind and label, tables by name, no forms.
  */
-export async function briefSurface(resolved: Resolved, files = false) {
+export async function briefSurface(resolved: Resolved, files: FileKinds = []) {
 	const surface = await describeSurface(resolved, { files });
 	return {
 		executables: surface.executables.map((entry) =>
@@ -115,7 +116,7 @@ export async function briefSurface(resolved: Resolved, files = false) {
  * The executable `name` as execute() runs it: its action (null for an onSubmit
  * form) and the form it submits. Throws for what search() does not list.
  */
-export async function executable(resolved: Resolved, name: string, files: boolean) {
+export async function executable(resolved: Resolved, name: string, files: FileKinds) {
 	const id = `${resolved.page.path}:${name}`;
 	const refused = new AgentError(`"${id}" is not executable here. Call search() for this page.`);
 	if (resolved.s.collectedActions().has(name)) {
