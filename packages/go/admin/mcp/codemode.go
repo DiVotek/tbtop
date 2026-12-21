@@ -180,7 +180,35 @@ func jsonText(v any) string {
 	encoder.SetEscapeHTML(false)
 	_ = encoder.Encode(v)
 
-	return strings.TrimSuffix(buf.String(), "\n")
+	return unescapeSeparators(strings.TrimSuffix(buf.String(), "\n"))
+}
+
+// unescapeSeparators writes U+2028 and U+2029 as themselves, as JSON.stringify and
+// serde_json do: encoding/json escapes them even with SetEscapeHTML(false). An
+// escape counts only after an even run of backslashes (`\\u2028` is text).
+func unescapeSeparators(text string) string {
+	if !strings.Contains(text, `\u202`) {
+		return text
+	}
+	var out strings.Builder
+	slashes := 0
+	for i := 0; i < len(text); i++ {
+		if slashes%2 == 0 && strings.HasPrefix(text[i:], `\u202`) && i+6 <= len(text) && (text[i+5] == '8' || text[i+5] == '9') {
+			out.WriteRune(rune(0x2020 + int(text[i+5]-'0')))
+			i += 5
+			slashes = 0
+
+			continue
+		}
+		if text[i] == '\\' {
+			slashes++
+		} else {
+			slashes = 0
+		}
+		out.WriteByte(text[i])
+	}
+
+	return out.String()
 }
 
 // signature is `args: { page: string; table?: string }` from an input schema,

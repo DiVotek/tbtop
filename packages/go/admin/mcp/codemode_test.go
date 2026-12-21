@@ -129,6 +129,15 @@ func TestRunCallsTheToolsAndReturnsValueLogsAndCalls(t *testing.T) {
 	}
 }
 
+// U+2028 and U+2029 stay themselves, as JSON.stringify writes them; a backslash before "u2028" in text stays text.
+func TestLineSeparatorsAreNotEscaped(t *testing.T) {
+	var saved []any
+	got := run(t, codemodeClient(t, &mcp.Codemode{}, &saved), "ada", `return ["a\u2028b\u2029c", "\\u2028"];`)
+	if got.text != "{\"result\":[\"a\u2028b\u2029c\",\"\\\\u2028\"],\"logs\":[],\"calls\":0}" {
+		t.Fatalf("got %q", got.text)
+	}
+}
+
 // The answer's text is what JSON.stringify writes in Node: no HTML escaping.
 func TestTheAnswerIsNotHTMLEscaped(t *testing.T) {
 	var saved []any
