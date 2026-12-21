@@ -94,96 +94,71 @@ void createInertiaApp({
 
 ## Sign in
 
-The host owns auth. A login page is a `public: true` page whose form puts the
-user into the session; the admin reads it back from `SESSION_USER`:
+`auth` gives the panel the PHP package's auth pages (`admin:install --auth --2fa`):
+sign-in with remember me, password reset, profile, email verification and
+TOTP two-factor sign-in with recovery codes. The pages, their form and field
+names and the session keys are PHP's, so the client is the same.
 
 ```ts
-const login = definePage({
-	path: "login",
-	title: "Sign in",
-	layout: "center",
-	public: true,
-	view: (s) =>
-		s.form("login", [
-			s.text("email").required().rules("email"),
-			s.password("password").required(),
-			s.actionsRow([s.action("signIn").label("Sign in").submit()]),
-		]).onSubmit(async (ctx) => {
-			const user = await users.verify(ctx.form.email, ctx.form.password); // your check
-			await (await admin.session(ctx.request)).set(SESSION_USER, user);
-			return "/admin/posts";
-		}),
-});
-```
+import { createAdmin } from "@tbtop/admin";
+import { kyselyUsers } from "@tbtop/admin/kysely";
 
-`POST {prefix}/logout` is built in. With `cookieSessions` it clears the
-browser's cookie only: a copy of the cookie taken earlier works until its
-`maxAge` runs out (see [Sessions](data.md#sessions)). To read the user from your own auth
-instead, pass `user: (request, session) => ...`.
-
-A panel without `loginPath` answers guests with 401; `allowGuests: true` opens
-it (local tools only).
-
-## Profile
-
-PHP's `ProfilePage` edits an Eloquent user on the panel guard; here the panel
-only knows what the login put in the session, so the profile page is the
-host's too. The same shape: one form per concern, the new password behind the
-current password, a link at the top of the user menu. An email change, if you
-offer one, belongs behind the current password too: resets go to that address.
-
-```ts
-const profile = definePage({
-	path: "profile",
-	title: "Profile",
-	mcp: false,
-	view: (s, { request }) => {
-		const me = currentContext().user as User;
-		return s.stack([
-			s.form("profile", [
-				s.text("name").label("Name").required().rules("max:255"),
-				s.actionsRow([s.action("save").label("Save").submit()]),
-			]).record({ name: me.name }).onSubmit(async (ctx) => {
-				const id = (ctx.user as User).id; // the user of this submit
-				await users.rename(id, String(ctx.form.name)); // your write
-				await (await admin.session(ctx.request)).set(SESSION_USER, await users.sessionUser(id)); // the menu shows the new name
-				return Effects.make().notify("Saved");
-			}),
-			s.form("password", [
-				s.password("current_password").label("Current password").required(),
-				s.password("password").label("New password").required().rules("min:8|confirmed"),
-				s.password("password_confirmation").label("Confirm").required(),
-				s.actionsRow([s.action("change").label("Change password").submit()]),
-			]).guardUnsaved(false).onSubmit(async (ctx) => {
-				// The current row of this submit's user, not the `me` the page rendered with: the email may have changed since.
-				const current = await users.find((ctx.user as User).id);
-				// Yours to add (see below): a throttle on wrong current passwords.
-				if (!(await users.verify(current.email, String(ctx.form.current_password)))) {
-					return Effects.make().notify("The current password is wrong.", "error");
-				}
-				await users.setPassword(current.id, String(ctx.form.password)); // your hash + write
-				// Yours to add (see below): other sessions stay signed in until you revoke them here.
-				// Like a sign-in, set(SESSION_USER) moves memorySessions to a new id (see Sessions).
-				await (await admin.session(ctx.request)).set(SESSION_USER, await users.sessionUser(current.id));
-				return Effects.make().notify("Password changed").resetForm("password");
-			}),
-		]);
+export const admin = createAdmin({
+	prefix: "/admin",
+	pages: [posts],
+	auth: {
+		users: kyselyUsers(db), // Laravel's users table, Fortify's 2FA columns
+		passwords: { hash: (p) => Bun.password.hash(p), verify: (p, h) => Bun.password.verify(p, h) },
+		secret: process.env.APP_KEY, // 32+ chars: signs links, encrypts 2FA secrets
+		mail: {
+			resetPassword: (user, url) => mailer.send(user.email, "Reset your password", url),
+			verifyEmail: (user, url) => mailer.send(user.email, "Verify your email", url),
+		},
+		clientIp: (request) => server.requestIP(request)?.address, // per-IP throttles
+		emailVerification: true, // off by default
+		twoFactor: true, // off by default
 	},
 });
-
-createAdmin({ /* … */ pages: [posts, login, profile],
-	userMenuItems: [{ label: "Profile", url: "/admin/profile", icon: "user" }] });
 ```
 
-`users.sessionUser(id)` stands for the fields the panel shows (id, name,
-email), never the password hash: `cookieSessions` keeps the session in the
-browser. What PHP gives through Laravel stays the host's here: throttle wrong
-current passwords (as the login should), and sign the user's other sessions
-out after a password change. `memorySessions` and `cookieSessions` cannot list
-a user's sessions, so that needs a session store the host owns, or an auth
-library that revokes sessions (Better Auth's `changePassword({
-revokeOtherSessions })`, which `@tbtop/cms/better-auth` uses for its own
-Profile page).
+| Option | Pages | Default |
+|---|---|---|
+| `login` | `login`; `POST {prefix}/logout` signs out and cycles the remember token | always |
+| `passwordReset` | `forgot-password`, `reset-password/$token` | on when `mail.resetPassword` is set |
+| `profile` | `profile`, first in the user menu | on |
+| `emailVerification` | `verify-email` + the signed link `verify-email/{id}/{hash}` | off |
+| `twoFactor` | `two-factor-challenge`, a section on the profile | off |
+
+`auth` replaces `loginPath` and `user`: the panel reads the signed-in row
+from `users` on each request, and the client sees it without `password`,
+`remember_token` and the 2FA secrets (`present` changes that).
+
+- **Users**: `AuthUserStore { find, findByEmail, update(id, patch, when?) }`.
+  `kyselyUsers(db)` serves Laravel's `users` table; `memoryUsers(rows)` is for
+  tests and demos. `update` with a guard is a conditional write, so one TOTP
+  step or one recovery code is accepted once even under parallel requests.
+- **Hashing** is the host's (`passwords`): bcrypt keeps a table shared with Laravel.
+- **Throttles** match PHP: five sign-ins a minute per email and IP, five
+  reset requests and failed resets per IP, five codes per user. The default
+  `memoryRateLimiter()` is one process; several servers pass a shared `limiter`.
+  Without `clientIp` the IP part is empty, so sign-ins are throttled per email only.
+- **Sessions**: a password change from the profile or a reset signs every other
+  session and remember cookie out (Laravel's AuthenticateSession).
+- **Links**: a reset token is signed, not stored (`expires.hmac(user, password hash)`),
+  so it expires in `expire` minutes (60) and works once; the verification link is a
+  signed URL checked against the signed-in user. Behind a proxy set `appUrl`.
+- **2FA**: SHA-1, six digits, 30 s, one step of drift, no replay; eight
+  recovery codes shown once; the secret and codes are AES-GCM under `secret`
+  (not Laravel's `encrypt()`, so 2FA is per stack even on a shared table).
+- **Your own view**: each page takes `view(s, core)`, where `core` is that page's
+  security core (`authenticate`, `sendLink`, `challenge`, the profile's forms…),
+  as PHP's protected methods; `login.afterAuthenticated(user, ctx)` runs once signed in.
+
+Without `auth` the host owns sign-in: a `public: true` page whose form puts the
+user into the session (`await (await admin.session(ctx.request)).set(SESSION_USER, user)`),
+with `loginPath` pointing at it, or `user: (request, session) => ...` to read your own auth.
+A panel without `loginPath` answers guests with 401; `allowGuests: true` opens
+it (local tools only).
 
 State-changing requests from another origin are refused (403): the request's
 own host and `X-Forwarded-Host` pass, and `trustedOrigins` adds more. This

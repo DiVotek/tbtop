@@ -1,3 +1,24 @@
+export type {
+	AuthConfig,
+	AuthMail,
+	AuthUserRow,
+	AuthUserStore,
+	AuthView,
+	EmailVerificationOptions,
+	LoginOptions,
+	PasswordHasher,
+	PasswordResetOptions,
+	ProfileOptions,
+	TwoFactorOptions,
+	UpdateGuard,
+} from "./auth/config";
+export { memoryRateLimiter, type RateLimiter } from "./auth/limiter";
+export { memoryUsers } from "./auth/memoryUsers";
+export type { LoginCore } from "./auth/pages/login";
+export type { PasswordResetCore } from "./auth/pages/passwordReset";
+export type { ProfileCore } from "./auth/pages/profile";
+export type { ChallengeCore } from "./auth/pages/twoFactorChallenge";
+export type { VerifyCore } from "./auth/pages/verifyEmail";
 export * from "./dsl";
 export {
 	Notification,

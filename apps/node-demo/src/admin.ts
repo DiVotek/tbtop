@@ -1,10 +1,8 @@
 import {
 	createAdmin,
-	definePage,
-	Effects,
 	memorySessions,
+	memoryUsers,
 	rootView,
-	SESSION_USER,
 	type ViteManifest,
 	viteTags,
 } from "@tbtop/admin";
@@ -30,41 +28,27 @@ async function assets(): Promise<string> {
 	return viteTags({ entry: ENTRY, manifest });
 }
 
-const DEMO_PASSWORD = "password";
-
 /**
- * DEMO ONLY: any email signs in with the shared demo password. Never deploy this page;
- * the server binds to loopback for that reason. A real app checks a password hash.
+ * DEMO ONLY: one in-memory user, admin@admin.com / password, and mails printed to the
+ * console. A real app passes kyselyUsers(db) and its mailer.
  */
-const login = definePage({
-	path: "login",
-	title: "Sign in",
-	layout: "center",
-	public: true,
-	view: (s) =>
-		s
-			.form("login", [
-				s.text("email").label("Email").required().rules("email"),
-				s.password("password").label("Password").required(),
-				s.actionsRow([s.action("signIn").label("Sign in").color("primary").submit()]),
-			])
-			.onSubmit(async (ctx) => {
-				if (ctx.form.password !== DEMO_PASSWORD) {
-					return Effects.make().notify("Wrong password (the demo's is \"password\").", "error");
-				}
-				const email = String(ctx.form.email);
-				await (await admin.session(ctx.request)).set(SESSION_USER, {
-					name: email.split("@")[0],
-					email,
-				});
-				return "/admin/posts";
-			}),
-});
+const users = memoryUsers([
+	{
+		id: 1,
+		name: "Admin",
+		email: "admin@admin.com",
+		password: await Bun.password.hash("password"),
+		email_verified_at: "2026-01-01 00:00:00",
+	},
+]);
+
+const printLink = (kind: string) => (user: { email: string }, url: string) =>
+	console.log(`[mail] ${kind} for ${user.email}: ${url}`);
 
 export const admin = createAdmin({
 	prefix: "/admin",
 	brand: "tbtop · node",
-	pages: [...pages, login],
+	pages,
 	navigationGroups: [{ key: "Content", icon: "file-text", description: "Posts and drafts" }],
 	navigationItems: [
 		{ label: "Docs", url: "https://github.com/DiVotek/tbtop", icon: "book-open", newTab: true },
@@ -76,7 +60,14 @@ export const admin = createAdmin({
 	driver,
 	hostRules,
 	session: memorySessions({ secure: production }),
-	loginPath: "/admin/login",
+	auth: {
+		users,
+		passwords: { hash: (plain) => Bun.password.hash(plain), verify: (plain, hash) => Bun.password.verify(plain, hash) },
+		secret: process.env.APP_KEY ?? "node-demo-only-secret-change-me-0123456789",
+		mail: { resetPassword: printLink("Reset password"), verifyEmail: printLink("Verify email") },
+		emailVerification: true,
+		twoFactor: true,
+	},
 	version: await buildVersion(),
 	rootView: rootView({ head: await assets() }),
 });

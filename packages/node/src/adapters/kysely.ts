@@ -152,3 +152,4 @@ function columnFor(column: string | undefined, key: string): string {
 }
 
 export { type KyselyNotificationsOptions, kyselyNotifications } from "./kyselyNotifications";
+export { type KyselyUsersOptions, kyselyUsers } from "./kyselyUsers";

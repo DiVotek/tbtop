@@ -45,6 +45,9 @@ real `@inertiajs/react`. Published to npm in lockstep with `@tbtop/inertia-admin
   content, SVG passes only through a host sanitizer, `sharpImages` (`/sharp`)
   converts, private files stream through signed expiring URLs, and a submit
   may only claim paths issued to its session. No media library.
+- **Auth pages** (`auth`): login with remember me, password reset, profile,
+  email verification and TOTP two-factor sign-in, as PHP's `admin:install --auth --2fa`,
+  over the host's users store (`kyselyUsers` on Laravel's table) and hasher.
 - **Notifications**: `Notification` / `NotificationAction` builders, the bell's
   API under `{prefix}/api/notifications`, `memoryNotifications()` and
   `kyselyNotifications()` on Laravel's `notifications` table.

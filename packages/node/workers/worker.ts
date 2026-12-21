@@ -1,5 +1,5 @@
 import { driver, hostRules, pages } from "../example/posts";
-import { cookieSessions, createAdmin, definePage, memoryDisk } from "../src";
+import { cookieSessions, createAdmin, definePage, memoryDisk, memoryUsers } from "../src";
 
 // Build-only fixture: proves the core runs on Cloudflare Workers
 // (`bun run check:workers`). Not a deployable app.
@@ -25,8 +25,27 @@ const admin = createAdmin({
 	},
 });
 
+// Auth pages on Web Crypto only: HMAC links, AES-GCM secrets, TOTP. Plain-text "hashes" are fixture-only.
+const auth = createAdmin({
+	id: "auth",
+	prefix: "/auth",
+	pages: [definePage({ path: "home", title: "Home", view: (s) => s.displayText("home") })],
+	session: cookieSessions({ secret: "workers-check-only-not-a-real-secret" }),
+	auth: {
+		users: memoryUsers([{ id: 1, name: "Check", email: "check@x.dev", password: "plain:pw" }]),
+		passwords: {
+			hash: (plain) => `plain:${plain}`,
+			verify: (plain, hash) => hash === `plain:${plain}`,
+		},
+		secret: "workers-check-only-auth-secret-0123456789",
+		mail: { resetPassword: () => {} },
+		twoFactor: true,
+	},
+});
+
 export default {
 	async fetch(request: Request): Promise<Response> {
-		return (await admin.handle(request)) ?? new Response("Not found", { status: 404 });
+		const response = (await admin.handle(request)) ?? (await auth.handle(request));
+		return response ?? new Response("Not found", { status: 404 });
 	},
 };
