@@ -5,8 +5,8 @@ use serde_json::{Map, Value, json};
 use tbtop_admin::prelude::*;
 
 use super::form::{PostInput, record, sections, slug_unique};
-use super::{PostDetailPage, PostsIndexPage, find_post};
-use crate::models::{Post, PostStatus};
+use super::{PostDetailPage, PostsIndexPage, find_post, live_post};
+use crate::models::PostStatus;
 
 pub struct PostEditPage;
 
@@ -34,7 +34,7 @@ impl Page for PostEditPage {
             .label("Unpublish")
             .without_validation()
             .on_form(move |_: ActionCtx<Map<String, Value>>| async move {
-                let mut post = Post::find_or_fail(id).await?;
+                let mut post = live_post(id).await?;
                 update!(post {
                     published: false,
                     status: PostStatus::Draft,
@@ -54,7 +54,7 @@ impl Page for PostEditPage {
             .on_click(move |_| {
                 let index = delete_index.clone();
                 async move {
-                    let mut post = Post::find_or_fail(id).await?;
+                    let mut post = live_post(id).await?;
                     update!(post {
                         deleted_at: laravel::now()
                     })
@@ -87,7 +87,7 @@ impl Page for PostEditPage {
 
         let form = s.form("post", children).record(record(&post)).on_submit(
             move |ctx: FormSubmitCtx<PostInput>| async move {
-                let mut post = Post::find_or_fail(id).await?;
+                let mut post = live_post(id).await?;
                 post.update().fill(ctx.data).await?;
                 Ok(Effects::new().notify("Saved"))
             },

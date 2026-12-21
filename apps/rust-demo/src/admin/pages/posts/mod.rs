@@ -22,6 +22,12 @@ async fn find_post(s: &S) -> Result<Post, AdminError> {
         .param("post")
         .and_then(|raw| raw.parse().ok())
         .ok_or_else(|| AdminError::not_found("Post not found."))?;
+    live_post(id).await
+}
+
+/// The post unless it is in the trash: what the edit page's handlers change, so a stale
+/// form cannot write to a post trashed meanwhile.
+async fn live_post(id: i64) -> Result<Post, AdminError> {
     Post::query()
         .filter(Post::id.eq(id) & Post::not_trashed())
         .first()
