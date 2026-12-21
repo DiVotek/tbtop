@@ -202,7 +202,10 @@ export function runTool(tools: McpTool[], config: CodemodeConfig): McpTool {
 			},
 			required: ["code"],
 		},
-		annotations: { readOnlyHint: false, destructiveHint: true },
+		// Read-only only when every tool the script may call is.
+		annotations: tools.every((tool) => tool.annotations.readOnlyHint === true)
+			? { readOnlyHint: true }
+			: { readOnlyHint: false, destructiveHint: true },
 		call(args) {
 			const code = typeof args.code === "string" ? args.code : "";
 			if (code.trim() === "") {
