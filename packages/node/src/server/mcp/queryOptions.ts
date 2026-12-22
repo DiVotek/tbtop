@@ -2,6 +2,7 @@ import type { ServerOptions } from "../endpoints";
 import type { Resolved } from "../resolve";
 import { AgentError } from "./answer";
 import { fieldOptions, filterOptions } from "./fieldOptions";
+import type { FileKinds } from "./formFields";
 
 type Args = Record<string, unknown>;
 
@@ -29,7 +30,7 @@ function assertShape(args: Args): void {
 export async function optionsLookup(
 	resolved: Resolved,
 	args: Args,
-	env: { options: ServerOptions; files: boolean },
+	env: { options: ServerOptions; files: FileKinds },
 ): Promise<unknown> {
 	assertShape(args);
 	if (!given(args.executable) && !given(args.filter)) {

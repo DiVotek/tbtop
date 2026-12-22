@@ -45,3 +45,5 @@ export function sharpImages(sharp: SharpLike): ImageConverter {
 				};
 	};
 }
+
+export { sharpMedia, variantBox } from "./sharpMedia";

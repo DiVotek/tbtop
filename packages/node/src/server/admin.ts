@@ -6,6 +6,7 @@ import { ENDPOINTS, routeEndpoints } from "./endpoints";
 import { isCrossSite } from "./guard";
 import { decodable, errorResponse, HttpError, json, stripPrefix } from "./http";
 import { assertNoCollision, type McpConfig, mcpPath, mcpRoute, serveMcp } from "./mcp";
+import { MediaLibrary } from "./media/library";
 import { panelRoute } from "./panelRoutes";
 
 export { HttpError };
@@ -29,6 +30,7 @@ export type { AdminPageProps } from "./pageProps";
 class AdminServer {
 	readonly prefix: string;
 	readonly panel: PanelView;
+	readonly media: MediaLibrary | null;
 	readonly sessions: (request: Request) => Promise<SessionStore>;
 	private readonly readUser: NonNullable<AdminConfig["user"]>;
 
@@ -53,6 +55,7 @@ class AdminServer {
 		const own = { cookie: `tbtop_${this.panel.id}_session`, path: this.prefix || "/" };
 		this.sessions = sessionCache(config.session ?? memorySessions(own));
 		this.readUser = config.user ?? ((_, session) => session.get(SESSION_USER));
+		this.media = MediaLibrary.for(config);
 	}
 
 	/** Runs in the request's context; an HttpError becomes its JSON response. */
@@ -221,6 +224,8 @@ export function createAdmin(config: AdminConfig) {
 		session: (request: Request) => server.sessions(request),
 		id: server.panel.id,
 		prefix: server.prefix,
+		/** The media library (`config.media`), for the host's own imports and regenerate runs; null without one. */
+		media: server.media,
 		endpoints: ENDPOINTS,
 	});
 }
