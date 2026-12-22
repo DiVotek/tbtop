@@ -45,7 +45,8 @@ var postFields = mcp.Fields{
 	{Name: "id", Type: "id", Column: "posts.id"},
 	{Name: "title", Column: "posts.title"},
 	{Name: "views", Type: "number", Column: "posts.views"},
-	{Name: "tags.name", Related: &mcp.Related{Table: "post_tags", Key: "post_id", Outer: "posts.id"}},
+	{Name: "tags.name", Related: &mcp.Related{Table: "post_tags", Key: "post_id", Outer: "posts.id",
+		Scope: func(q *db.Query) *db.Query { return q.WhereNe("post_tags.name", "hidden") }}},
 }
 
 // blogOps is a small blog's registry: posts to list (filtered by the agent)
@@ -107,7 +108,7 @@ func blogClient(t *testing.T, published *[]int) *laraveltest.Client {
 		"create table posts (id integer primary key, title text, views integer)",
 		"create table post_tags (post_id integer, name text)",
 		"insert into posts values (1, 'Wool socks', 10), (2, 'Linen shirts', 50), (3, 'Wool hats', 90), (4, '100% cotton', 5)",
-		"insert into post_tags values (1, 'wool'), (2, 'summer'), (3, 'wool'), (3, 'winter')",
+		"insert into post_tags values (1, 'wool'), (2, 'summer'), (3, 'wool'), (3, 'winter'), (4, 'hidden')",
 	} {
 		if _, err := db.Exec(client.Context(), sql); err != nil {
 			t.Fatal(err)
@@ -125,6 +126,7 @@ func TestOpsAreCalledByPathAndFilteredByWhere(t *testing.T) {
 		{"any of contains and range", `{where: {any: [{field: "title", op: "contains", value: "linen"}, {field: "views", op: "between", value: [80, 100]}]}}`, `[2,3]`},
 		{"not all", `{where: {not: {all: [{field: "title", op: "starts_with", value: "Wool"}, {field: "views", op: "gt", value: 50}]}}}`, `[1,2,4]`},
 		{"related", `{where: {field: "tags.name", op: "in", value: ["wool", "winter"]}}`, `[1,3]`},
+		{"related scope", `{where: {field: "tags.name", op: "eq", value: "hidden"}}`, `[]`},
 		{"not related", `{where: {not: {field: "tags.name", op: "eq", value: "wool"}}}`, `[2,4]`},
 		{"a percent is text", `{where: {field: "title", op: "contains", value: "100%"}}`, `[4]`},
 		{"sort", `{sort: ["-views"]}`, `[3,2,1,4]`},

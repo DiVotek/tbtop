@@ -102,6 +102,8 @@ type Field struct {
 // equals the outer query's Outer column (a pivot table works the same way).
 type Related struct {
 	Table, Key, Outer string
+	// Scope narrows the related rows (soft-deleted ones out); nil is all.
+	Scope func(q *db.Query) *db.Query
 }
 
 // Fields is a list operation's filterable and sortable fields.
@@ -242,6 +244,9 @@ func (fs Fields) condition(q *db.Query, node Where, negate bool) (*db.Query, err
 	if f.Related != nil {
 		rel := f.Related
 		sub := db.Table(rel.Table).SelectRaw("1").WhereColumn(rel.Table+"."+rel.Key, "=", rel.Outer)
+		if rel.Scope != nil {
+			sub = rel.Scope(sub)
+		}
 		if sub, err = compare(sub, rel.Table+"."+or(f.Column, lastSegment(f.Name)), node, false); err != nil {
 			return nil, err
 		}
