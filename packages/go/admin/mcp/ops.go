@@ -36,6 +36,10 @@ type Op struct {
 	// Fields are what a list operation's Where and Sort may name; describe
 	// prints them.
 	Fields Fields
+	// Input is the arguments' JSON schema, for an operation built without
+	// NewOp (from a tool's schema): describe prints it. NewOp's input type
+	// takes its place.
+	Input map[string]any
 	// Call runs the operation as the authenticated user. Errors answer as
 	// a Tool's do.
 	Call func(r *web.Request, args map[string]any) (any, error)

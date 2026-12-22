@@ -72,6 +72,13 @@ func (reg *registry) render(path string, ops []Op, levels []string) string {
 func opDeclaration(op Op, defs *tsDefs) string {
 	name := op.Path[strings.LastIndex(op.Path, ".")+1:]
 	args := "args?: Record<string, any>"
+	if op.in == nil && op.Input != nil {
+		optional := "?"
+		if len(schemaRequired(op.Input)) > 0 {
+			optional = ""
+		}
+		args = "args" + optional + ": " + schemaTS(op.Input, "  ")
+	}
 	if op.in != nil {
 		optional := "?"
 		if hasRequired(op.in) {

@@ -261,3 +261,23 @@ func TestARegistryThatCannotServeDoesNotStart(t *testing.T) {
 		}
 	}
 }
+
+func TestAnOpFromASchemaIsDescribedFromIt(t *testing.T) {
+	p := panel("posts")
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
+		admin.New(p),
+		mcp.New(p, mcp.Config{
+			Authenticate: func(*web.Request) any { return "u" },
+			Ops: []mcp.Op{{Path: "blog.tags.rename", Description: "Rename a tag.", Writes: true,
+				Input: map[string]any{"type": "object", "required": []string{"id"}, "properties": map[string]any{
+					"id":   map[string]any{"type": "integer", "description": "The tag."},
+					"name": map[string]any{"type": []string{"string", "null"}},
+				}},
+				Call: func(_ *web.Request, args map[string]any) (any, error) { return args, nil }}},
+		}),
+	}})
+	text := run(t, client, "u", `return describe("blog.tags")`).body["result"].(string)
+	if !strings.Contains(text, "function rename(args: {\n    /** The tag. */\n    id: number;\n    name?: string | null;\n  }): any;") {
+		t.Fatalf("got %s", text)
+	}
+}

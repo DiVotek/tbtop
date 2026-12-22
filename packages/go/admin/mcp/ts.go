@@ -229,3 +229,74 @@ func tsName(name string) string {
 
 	return name[:m[0]] + "Of" + strings.Join(parts, "And")
 }
+
+// schemaTS is a JSON schema as TypeScript, nested objects with their
+// properties (sorted) and descriptions as comments.
+func schemaTS(schema map[string]any, indent string) string {
+	if schema == nil {
+		return "any"
+	}
+	if values := enumValues(schema["enum"]); values != nil {
+		return tsType(schema)
+	}
+	if kinds, ok := schema["type"].([]string); ok {
+		parts := []string{}
+		for _, kind := range kinds {
+			parts = append(parts, schemaTS(map[string]any{"type": kind, "items": schema["items"], "properties": schema["properties"]}, indent))
+		}
+
+		return strings.Join(parts, " | ")
+	}
+	switch schema["type"] {
+	case "null":
+		return "null"
+	case "array":
+		elem := schemaTS(bag(schema["items"]), indent)
+		if strings.ContainsAny(elem, " |") && !strings.HasPrefix(elem, "{") {
+			elem = "(" + elem + ")"
+		}
+
+		return elem + "[]"
+	case "object":
+		properties := bag(schema["properties"])
+		if len(properties) == 0 {
+			return "Record<string, any>"
+		}
+		required := schemaRequired(schema)
+		lines := []string{}
+		for _, key := range propertyOrder(schema) {
+			property := bag(properties[key])
+			if text, _ := property["description"].(string); text != "" {
+				lines = append(lines, indent+"  /** "+strings.ReplaceAll(text, "*/", "* /")+" */")
+			}
+			optional := "?"
+			if slices.Contains(required, key) {
+				optional = ""
+			}
+			lines = append(lines, fmt.Sprintf("%s  %s%s: %s;", indent, key, optional, schemaTS(property, indent+"  ")))
+		}
+
+		return "{\n" + strings.Join(lines, "\n") + "\n" + indent + "}"
+	}
+	if schema["type"] == nil && schema["properties"] == nil {
+		return "any"
+	}
+
+	return tsType(schema)
+}
+
+func schemaRequired(schema map[string]any) []string {
+	var out []string
+	switch list := schema["required"].(type) {
+	case []string:
+		out = list
+	case []any:
+		for _, v := range list {
+			if s, ok := v.(string); ok {
+				out = append(out, s)
+			}
+		}
+	}
+
+	return out
+}
