@@ -275,6 +275,9 @@ func TestDescribePrintsOneLevelAtATime(t *testing.T) {
 	if got := run(t, client, "editor", `return describe(["blog.posts.list", "blog.posts"])`); !got.isError || !strings.Contains(got.text, "blog.posts is a namespace") {
 		t.Fatalf("a namespace in the list: %s", got.text)
 	}
+	if got := run(t, client, "editor", `return describe(["blog.posts.list", ""])`); !got.isError || !strings.Contains(got.text, "none of them empty") {
+		t.Fatalf("an empty name in the list: %s", got.text)
+	}
 	if strings.Count(posts, "  views: number | null;") != 1 || strings.Contains(posts, "views: string") {
 		t.Fatalf("the embedded views key is not post's own:\n%s", posts)
 	}
@@ -380,6 +383,11 @@ func TestEachOpIsAnHTTPRouteAtItsPath(t *testing.T) {
 	both := client.WithHeader("X-User", "editor").PostJSON("/api/describe", map[string]any{"path": []any{"blog.posts.list", "blog.posts.publish"}}).AssertOK()
 	if !strings.Contains(both.Body, "interface publishPost") || !strings.Contains(both.Body, "interface listPosts") {
 		t.Fatalf("describe of two over HTTP: %s", both.Body)
+	}
+	for _, path := range [][]any{{}, {1}, {"blog.posts.list,blog.posts.publish"}} {
+		if got := client.WithHeader("X-User", "editor").PostJSON("/api/describe", map[string]any{"path": path}); got.Status == 200 {
+			t.Fatalf("describe %v over HTTP answered %s", path, got.Body)
+		}
 	}
 }
 
@@ -504,13 +512,16 @@ func TestAnOpFromASchemaIsDescribedAndCheckedFromIt(t *testing.T) {
 					Call: func(_ *web.Request, args map[string]any) (any, error) { return args, nil }})
 				o.Prefix("blog.tags").AddRead(mcp.Op{Path: "get", Description: "One tag.",
 					Input: map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "integer"}}},
-					Call:  func(_ *web.Request, args map[string]any) (any, error) { return args, nil }}).Returns[struct {
+					Call:  func(_ *web.Request, args map[string]any) (any, error) { return args, nil }}).Returns[[]struct {
 					ID   int64  `json:"id"`
 					Name string `json:"name" desc:"Its label."`
 				}]()
 			},
 		}),
 	}})
+	if index := run(t, client, "u", `return describe("blog.tags")`).body["result"].(string); !strings.Contains(index, "function get(args?: {id?}): ({…})[];") {
+		t.Fatalf("the index hides that get answers a list:\n%s", index)
+	}
 	text := run(t, client, "u", `return describe(["blog.tags.rename", "blog.tags.get"])`).body["result"].(string)
 	if !strings.Contains(text, "function rename(args: {\n    /** The tag. */\n    id: number;\n    name?: string | null;\n  }): any;") || !strings.Contains(text, "/** Its label. */\n  name: string;") {
 		t.Fatalf("got %s", text)

@@ -40,11 +40,14 @@ func (reg *registry) describe(path string, readOnly bool) (string, error) {
 
 // describeOps declares the operations at paths, the types they name once.
 func (reg *registry) describeOps(paths []string, readOnly bool) (string, error) {
+	if len(paths) == 0 {
+		return "", argsRefusal{"A list names at least one operation: describe([\"blog.posts.get\"])."}
+	}
 	var ops []Op
 	for _, path := range paths {
 		path = strings.Trim(strings.TrimSpace(path), ".")
 		if path == "" {
-			continue
+			return "", argsRefusal{"A list names operations, none of them empty: describe([\"blog.posts.get\"])."}
 		}
 		op, ok := reg.ops[path]
 		if !ok || (readOnly && op.writes) {
@@ -122,13 +125,15 @@ func opLine(op Op) string {
 	return fmt.Sprintf("  function %s(%s): %s; // %s %s", name, args, out, summary(op.Description), kind)
 }
 
-// oneLine is a type in one line: an inline object type becomes {…}.
+// oneLine is a type in one line: an inline object type becomes {…}, what
+// wraps it ([], Record<…>, | null) stays.
 func oneLine(ts string) string {
-	if strings.Contains(ts, "\n") {
-		return "{…}"
+	open, end := strings.Index(ts, "{"), strings.LastIndex(ts, "}")
+	if !strings.Contains(ts, "\n") || open < 0 || end < open {
+		return ts
 	}
 
-	return ts
+	return ts[:open] + "{…}" + ts[end+1:]
 }
 
 // schemaKeys are a JSON schema's properties as {a, b?}: the names only.

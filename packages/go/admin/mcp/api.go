@@ -128,11 +128,18 @@ func (s *API) serveDescribe(r *web.Request) *web.Response {
 	if list, ok := args["path"].([]any); ok {
 		paths := make([]string, 0, len(list))
 		for _, p := range list {
-			if text, ok := p.(string); ok {
-				paths = append(paths, text)
+			text, ok := p.(string)
+			if !ok || text == "" || strings.Contains(text, ",") {
+				return s.httpAnswer(nil, argsRefusal{"path is an operation's name or a list of them: [\"blog.posts.get\"]."})
 			}
+			paths = append(paths, text)
 		}
-		path = strings.Join(paths, ",")
+		text, err := s.reg.describeOps(paths, readOnly(r))
+		if err != nil {
+			return s.httpAnswer(nil, err)
+		}
+
+		return web.Text(text)
 	}
 	text, err := s.reg.describe(path, readOnly(r))
 	if err != nil {
