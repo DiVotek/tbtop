@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/MoeForge/moejs"
 	"github.com/MoeForge/moejs/engine"
@@ -36,6 +37,11 @@ type Codemode struct {
 	// builtin call that would pass it ("x".repeat(n), new Array(n)) throws a
 	// RangeError the script can catch instead.
 	MemoryBytes uint64
+	// MaxResultBytes caps the JSON a script returns; default 64 KiB. A
+	// bigger result answers {truncated, bytes, head, hint}: head is its
+	// first MaxResultBytes, so an agent that listed too much learns to
+	// project, slice or sum in the script instead.
+	MaxResultBytes int
 }
 
 // Log lines kept per run, and characters per line: a runaway loop cannot flood the answer.
@@ -43,6 +49,32 @@ const (
 	maxLogLines = 200
 	maxLogLine  = 2000
 )
+
+func (c *Codemode) maxResult() int {
+	if c.MaxResultBytes > 0 {
+		return c.MaxResultBytes
+	}
+
+	return 64 << 10
+}
+
+// capped is a script's result within maxResult.
+func (c *Codemode) capped(value any) any {
+	raw, ok := value.(json.RawMessage)
+	limit := c.maxResult()
+	if !ok || len(raw) <= limit {
+		return value
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(raw[cut]) {
+		cut--
+	}
+
+	return map[string]any{
+		"truncated": true, "bytes": len(raw), "head": string(raw[:cut]),
+		"hint": fmt.Sprintf("The result is over %d KiB. Return less: pick fields, slice the list, or count and sum in the script.", limit>>10),
+	}
+}
 
 func (c *Codemode) timeout() time.Duration {
 	if c.Timeout > 0 {
@@ -237,12 +269,12 @@ func (c *Codemode) describe(tools []map[string]any, reg *registry, readOnly bool
 		"The tools are functions on `admin` taking the tool's arguments and returning its answer; a refusal throws an Error whose message is the tool's JSON answer ({message, errors?}). "+
 		"`return` a value to get it back; console.log lines come back too. Fresh sandbox each run, no network or files, and no transaction: each call takes effect as it returns, "+
 		"so when the script stops on an error the earlier calls stay done (the error names how many ran; read the data before retrying). %gs and %d calls at most.\n\n%s\n",
-		c.timeout().Seconds(), c.maxCalls(), declaration(tools)) + registryGuide(reg, readOnly)
+		c.timeout().Seconds(), c.maxCalls(), declaration(tools)) + registryGuide(reg, readOnly, c.maxResult())
 }
 
 // registryGuide is the run description's part on the Ops: only with Ops, so
 // a server without them describes run as every stack does.
-func registryGuide(reg *registry, readOnly bool) string {
+func registryGuide(reg *registry, readOnly bool, maxResult int) string {
 	if reg == nil || len(reg.visible(readOnly)) == 0 {
 		return ""
 	}
@@ -260,7 +292,8 @@ func registryGuide(reg *registry, readOnly bool) string {
 
 	return "\nBeside `admin`, the script has namespaces of operations, called by path: `blog.posts.list({ limit: 10 })` returns the answer, a refusal throws as above. " +
 		"`describe(path)` returns one level as TypeScript text: `describe()` the namespaces, `describe(\"<namespace>\")` the namespaces and operations under it with their argument and answer types, " +
-		"`describe(\"<operation path>\")` one operation. Read the level you need before calling into it; a wrong name throws with the names nearest it.\n\n" +
+		"`describe(\"<operation path>\")` one operation. Read the level you need before calling into it; a wrong name throws with the names nearest it. " +
+		fmt.Sprintf("A result over %d KiB comes back cut, as {truncated, bytes, head}: return only what you need.\n\n", maxResult>>10) +
 		strings.Join(roots, "\n") + "\n\ndeclare function describe(path?: string): string;\n"
 }
 
@@ -413,7 +446,7 @@ func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call
 		}, true)
 	}
 
-	return codeAnswer(runResult{Result: value, Logs: logs, Calls: b.calls}, false)
+	return codeAnswer(runResult{Result: c.capped(value), Logs: logs, Calls: b.calls}, false)
 }
 
 // hostCall is a native function that runs one call against the budget: its
