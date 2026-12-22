@@ -126,7 +126,8 @@ func opLine(op Op) string {
 }
 
 // oneLine is a type in one line: an inline object type becomes {…}, what
-// wraps it ([], Record<…>, | null) stays.
+// wraps it ([], Record<…>, | null) stays. A union of inline objects shows
+// as one {…}; the operation's own describe prints each.
 func oneLine(ts string) string {
 	open, end := strings.Index(ts, "{"), strings.LastIndex(ts, "}")
 	if !strings.Contains(ts, "\n") || open < 0 || end < open {

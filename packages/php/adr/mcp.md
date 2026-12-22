@@ -153,7 +153,7 @@ domain: mcp
   it at run time, a host test that compares real answers with describe holds the two together.
   A namespace's describe is its index, a line per operation with its type names; an
   operation's (or a list's: `describe(["blog.posts.get", "blog.posts.update"])`) declares it
-  whole, the types once. A namespace of a dozen operations printed whole was 12 KB the agent
+  whole, the types once. A namespace of 11 operations printed whole was 13 KB the agent
   read to call one of them.
 
 ## Why
