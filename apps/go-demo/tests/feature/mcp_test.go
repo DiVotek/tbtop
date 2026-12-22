@@ -69,7 +69,8 @@ func TestMCPInitializesAndListsItsTools(t *testing.T) {
 		AssertOK().
 		AssertJSONPath("result.tools.0.name", "search").
 		AssertJSONPath("result.tools.1.name", "query").
-		AssertJSONPath("result.tools.2.name", "execute")
+		AssertJSONPath("result.tools.2.name", "execute").
+		AssertJSONPath("result.tools.3.name", "run")
 }
 
 func TestMCPSearchListsThePanelPages(t *testing.T) {
@@ -149,5 +150,28 @@ func TestMCPCreatesAPostThroughItsForm(t *testing.T) {
 	count, err := db.Table("posts").WhereEq("slug", "from-an-agent").Count(client.Context())
 	if err != nil || count != 1 {
 		t.Fatalf("post not created (count %d, err %v): %v", count, err, out)
+	}
+}
+
+func TestMCPRunsAScriptOverQueryAndExecute(t *testing.T) {
+	client := agent(t)
+
+	out, isError := call(t, client, "run", map[string]any{"code": `
+		for (const n of [1, 2]) {
+			admin.execute({ id: "posts/new:post", form: { slug: "scripted-" + n, title: { en: "Scripted " + n }, views: n } });
+		}
+		const rows = admin.query({ page: "posts", table: "posts", sort: "views", dir: "desc" }).data;
+		console.log("rows", rows.length);
+		return rows.length;
+	`})
+	if isError {
+		t.Fatalf("run failed: %v", out)
+	}
+	if out["calls"] != float64(3) || len(out["logs"].([]any)) != 1 {
+		t.Fatalf("unexpected answer %v", out)
+	}
+	count, err := db.Table("posts").WhereIn("slug", []any{"scripted-1", "scripted-2"}).Count(client.Context())
+	if err != nil || count != 2 {
+		t.Fatalf("expected 2 scripted posts (count %d, err %v)", count, err)
 	}
 }

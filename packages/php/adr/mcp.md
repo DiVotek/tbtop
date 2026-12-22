@@ -123,6 +123,11 @@ domain: mcp
   re-load and authorize by key, and clients to confirm `execute`.
 - **Read and write ship together.** A read-only first phase exists to limit an untrusted
   agent; this one is trusted.
+- **No codemode `run` tool in PHP for 1.0.** Node and Go offer an experimental `run` (a JS
+  script calling the tools in a sandbox); Rust has it on its port branch. PHP has no JS sandbox that works out of
+  the box: FFI QuickJS needs `ffi.enable`, off outside preload and CLI, and V8Js is rare.
+  An opt-in FFI engine or a host-plugged engine was set aside until after 1.0 (Max,
+  2026-12-21); agents on PHP panels call the three tools directly.
 
 ## Why
 

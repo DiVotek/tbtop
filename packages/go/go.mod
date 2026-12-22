@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	github.com/HugoSmits86/nativewebp v1.3.0
+	github.com/MoeForge/moejs v0.1.1
 	github.com/dlclark/regexp2 v1.12.0
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
@@ -14,6 +15,7 @@ require (
 )
 
 require (
+	github.com/MoeForge/moego v0.1.0-alpha.3 // indirect
 	github.com/aymerick/douceur v0.2.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
