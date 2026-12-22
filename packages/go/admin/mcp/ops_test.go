@@ -82,7 +82,7 @@ func blogOps(published *[]int, calls *[]string) func(o *mcp.Ops) {
 	})
 	editorsOnly := mcp.MiddlewareFunc(func(c *mcp.Call, next mcp.Next) (any, error) {
 		if c.Request.Header.Get("X-User") == "intern" && c.Writes {
-			return nil, &admin.HTTPError{Status: 403, Message: "Editors only."}
+			return nil, &admin.HTTPError{Message: "Editors only."} // no Status: forbidden
 		}
 
 		return next(c)
@@ -294,8 +294,12 @@ func TestAReadOnlyCallerNeitherSeesNorCallsAWriteOp(t *testing.T) {
 	}
 	// A namespace of writes only is not there for a reader: not in describe,
 	// not as a nearest name, not as a level to describe.
-	for _, code := range []string{`return describe("blog")`, `return blog.tras`, `return describe("blog.trash")`} {
-		if text := run(t, client, "reader", code).text; strings.Contains(text, "trash") && !strings.Contains(text, "no blog.trash") && !strings.Contains(text, "blog.trash is not") {
+	for code, asked := range map[string]string{`return describe("blog")`: "", `return blog.tras`: "blog.tras", `return describe("blog.trash")`: "blog.trash"} {
+		text := run(t, client, "reader", code).text
+		if asked != "" {
+			text = strings.ReplaceAll(text, asked, "") // the path the reader wrote, echoed
+		}
+		if strings.Contains(text, "trash") {
 			t.Fatalf("%s: a reader sees trash: %s", code, text)
 		}
 	}
@@ -319,7 +323,7 @@ func TestAGroupsMiddlewareWrapsEachCallInAScriptAndOverHTTP(t *testing.T) {
 	got := run(t, client, "intern", `
 		const listed = blog.posts.list({ fields: ["id"], limit: 1 }).items.length;
 		try { blog.posts.publish({ id: 1 }); } catch (e) { return [listed, e.message]; }`)
-	if !strings.HasPrefix(toJSON(got.body["result"]), `[1,`) || !strings.Contains(toJSON(got.body["result"]), "Forbidden: Editors only.") || len(published) != 0 {
+	if !strings.HasPrefix(toJSON(got.body["result"]), `[1,`) || !strings.Contains(toJSON(got.body["result"]), "Editors only.") || len(published) != 0 {
 		t.Fatalf("got %s, published %v", toJSON(got.body["result"]), published)
 	}
 	client.WithHeader("X-User", "intern").PostJSON("/api/blog/posts/publish", map[string]any{"id": 1}).AssertStatus(403)

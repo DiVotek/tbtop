@@ -136,7 +136,8 @@ domain: mcp
   `describe(path)` (TypeScript printed from the Go types by reflection), and as
   `POST /api/blog/posts/list` by `NewAPI`, a package apart from the MCP server: each has its
   own sign-in, prefix and middleware over the one registry, so a host serves one API for
-  several panels' MCP servers, or a public MCP server beside a public API of fewer operations. No MCP tool per operation (tool-per-thing, see above) and one
+  several panels' MCP servers, or a public MCP server beside a public API of fewer operations; an API
+  belongs to no panel, so its Authenticate and middleware are its whole gate. No MCP tool per operation (tool-per-thing, see above) and one
   discovery way: the `run` description, `describe` and the wrong-name errors come from the
   same registry, so they cannot drift. Lists take one agent filter (`where`: all/any/not over
   `{field, op, value}` on fields the operation declares, related rows as EXISTS), `sort`,

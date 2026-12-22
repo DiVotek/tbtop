@@ -48,7 +48,9 @@ type APIConfig struct {
 	Ops func(o *Ops)
 }
 
-// API is an HTTP API of operations, a laravel.Package.
+// API is an HTTP API of operations, a laravel.Package. It belongs to no
+// panel: Authenticate, ReadOnly and the middleware (the API's and the
+// groups') are its whole gate, so repeat there what a panel's gates check.
 type API struct {
 	config APIConfig
 	reg    *registry
@@ -183,10 +185,14 @@ func (s *API) httpAnswer(value any, err error) *web.Response {
 
 		return plainRefusal(0, "Server error; see the application log.", http.StatusInternalServerError)
 	}
-	body := map[string]any{"message": or(httpErr.Message, http.StatusText(httpErr.Status))}
-	if httpErr.Status == 422 && httpErr.Body["errors"] != nil {
+	status := httpErr.Status
+	if status == 0 { // a refusal without a status, as a panel gate's: forbidden
+		status = http.StatusForbidden
+	}
+	body := map[string]any{"message": or(httpErr.Message, http.StatusText(status))}
+	if status == 422 && httpErr.Body["errors"] != nil {
 		body = map[string]any{"message": "Validation failed; nothing was run.", "errors": httpErr.Body["errors"]}
 	}
 
-	return web.JSON(body).WithStatus(httpErr.Status)
+	return web.JSON(body).WithStatus(status)
 }
