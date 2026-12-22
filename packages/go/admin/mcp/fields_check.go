@@ -3,6 +3,8 @@ package mcp
 import (
 	"fmt"
 	"reflect"
+	"slices"
+	"sort"
 	"strings"
 )
 
@@ -47,4 +49,56 @@ func missingKey(t reflect.Type, segments []string) (string, []string) {
 	}
 
 	return segments[0], jsonKeys(t)
+}
+
+// checkSchema refuses args with a key schema's properties lack, or without
+// one it requires, as a typed operation's arguments are.
+func checkSchema(path string, schema, args map[string]any) error {
+	props, ok := schema["properties"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	keys := make([]string, 0, len(props))
+	for key := range props {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	if extra, _ := schema["additionalProperties"].(bool); !extra {
+		for key := range args {
+			if _, ok := props[key]; !ok {
+				return argsRefusal{fmt.Sprintf("%s takes no key %q; it takes: %s.", path, key, strings.Join(keys, ", "))}
+			}
+		}
+	}
+	var missing []string
+	for _, key := range requiredKeys(schema["required"]) {
+		if value, ok := args[key]; !ok || value == nil {
+			missing = append(missing, key)
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+
+		return argsRefusal{fmt.Sprintf("%s needs %s.", path, strings.Join(missing, ", "))}
+	}
+
+	return nil
+}
+
+func requiredKeys(v any) []string {
+	switch list := v.(type) {
+	case []string:
+		return list
+	case []any:
+		out := []string{}
+		for _, key := range list {
+			if s, ok := key.(string); ok {
+				out = append(out, s)
+			}
+		}
+
+		return out
+	}
+
+	return nil
 }

@@ -403,7 +403,7 @@ func TestARegistryThatCannotServeDoesNotStart(t *testing.T) {
 	}
 }
 
-func TestAnOpFromASchemaIsDescribedFromIt(t *testing.T) {
+func TestAnOpFromASchemaIsDescribedAndCheckedFromIt(t *testing.T) {
 	p := panel("posts")
 	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
 		admin.New(p),
@@ -422,5 +422,26 @@ func TestAnOpFromASchemaIsDescribedFromIt(t *testing.T) {
 	text := run(t, client, "u", `return describe("blog.tags")`).body["result"].(string)
 	if !strings.Contains(text, "function rename(args: {\n    /** The tag. */\n    id: number;\n    name?: string | null;\n  }): any;") {
 		t.Fatalf("got %s", text)
+	}
+	for code, want := range map[string]string{
+		`return blog.tags.rename({id: 1, nmae: "x"})`: `; it takes: id, name.`,
+		`return blog.tags.rename({name: "x"})`:        `blog.tags.rename needs id.`,
+	} {
+		if got := run(t, client, "u", code); !got.isError || !strings.Contains(got.text, want) {
+			t.Fatalf("%s: want %s, got %s", code, want, got.text)
+		}
+	}
+	if got := run(t, client, "u", `return blog.tags.rename({id: 7})`); got.isError {
+		t.Fatalf("a good call is refused: %s", got.text)
+	}
+}
+
+func TestAProjectedItemKeepsA64BitIDExact(t *testing.T) {
+	kept, err := mcp.Project(struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	}{9007199254740993, "x"}, []string{"id"})
+	if raw, _ := json.Marshal(kept); err != nil || string(raw) != `{"id":9007199254740993}` {
+		t.Fatalf("got %s %v", raw, err)
 	}
 }

@@ -111,9 +111,22 @@ func (o *Ops) Write[In, Out any](name, description string, fn func(r *web.Reques
 }
 
 // Add adds op, its Path taken under o's prefix: for an operation whose
-// input is a JSON schema (Op.Input) rather than a type.
+// input is a JSON schema (Op.Input) rather than a type. Set op.Writes for
+// one that changes data: Add has no function type to tell, and an op
+// without it is a read every caller sees. A key the schema's properties
+// lack, or a required one left out, is refused before op.Call runs (a
+// schema with additionalProperties true takes any key).
 func (o *Ops) Add(op Op) *Op {
 	op.Path = o.path(op.Path)
+	if call, path, schema := op.Call, op.Path, op.Input; call != nil && schema != nil {
+		op.Call = func(r *web.Request, args map[string]any) (any, error) {
+			if err := checkSchema(path, schema, args); err != nil {
+				return nil, err
+			}
+
+			return call(r, args)
+		}
+	}
 
 	return o.add(op)
 }

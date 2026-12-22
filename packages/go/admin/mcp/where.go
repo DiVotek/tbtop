@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -396,7 +397,9 @@ func Project(value any, fields []string) (any, error) {
 		return json.RawMessage(raw), nil
 	}
 	var tree any
-	if err := json.Unmarshal(raw, &tree); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber() // a 64-bit id stays exact
+	if err := decoder.Decode(&tree); err != nil {
 		return nil, err
 	}
 	paths := make([][]string, len(fields))
