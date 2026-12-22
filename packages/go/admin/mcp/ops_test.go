@@ -458,7 +458,7 @@ func TestDescribeReachesThePanelsToolsToo(t *testing.T) {
 		admin.New(p),
 		mcp.New(p, mcp.Config{
 			Authenticate: func(*web.Request) any { return "u" },
-			Tools: []mcp.Tool{{Name: "site_save", Description: "Save a value.", Call: func(*web.Request, map[string]any) (any, error) { return nil, nil }}},
+			Tools:        []mcp.Tool{{Name: "site_save", Description: "Save a value.", Call: func(*web.Request, map[string]any) (any, error) { return nil, nil }}},
 			Ops: func(o *mcp.Ops) {
 				o.Prefix("blog").Read("count", "Count posts.", func(*web.Request, struct{}) (int, error) { return 3, nil })
 			},
