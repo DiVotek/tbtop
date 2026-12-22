@@ -240,7 +240,21 @@ func TestDescribePrintsOneLevelAtATime(t *testing.T) {
 	if !strings.Contains(blog, `describe("blog.posts"): Posts.`) {
 		t.Fatalf("blog: %s", blog)
 	}
-	posts := run(t, client, "editor", `return describe("blog.posts")`).body["result"].(string)
+	index := run(t, client, "editor", `return describe("blog.posts")`).body["result"].(string)
+	for _, want := range []string{
+		"declare namespace blog.posts {",
+		"  function list(args?: listPosts): PageOfPost; // List posts",
+		"  function publish(args: publishPost): Record<string, any>; // Publish a post. Changes data.",
+		`describe(["blog.posts.list", …])`,
+	} {
+		if !strings.Contains(index, want) {
+			t.Fatalf("describe(\"blog.posts\") lacks %q:\n%s", want, index)
+		}
+	}
+	if strings.Contains(index, "interface ") || strings.Contains(index, "Its readers are notified") {
+		t.Fatalf("a namespace's level declares its types:\n%s", index)
+	}
+	posts := run(t, client, "editor", `return describe(["blog.posts.list", "blog.posts.publish"])`).body["result"].(string)
 	for _, want := range []string{
 		"declare namespace blog.posts {",
 		"function list(args?: listPosts): PageOfPost;",
@@ -255,8 +269,11 @@ func TestDescribePrintsOneLevelAtATime(t *testing.T) {
 		"type Where =",
 	} {
 		if !strings.Contains(posts, want) {
-			t.Fatalf("describe(\"blog.posts\") lacks %q:\n%s", want, posts)
+			t.Fatalf("describe of both lacks %q:\n%s", want, posts)
 		}
+	}
+	if got := run(t, client, "editor", `return describe(["blog.posts.list", "blog.posts"])`); !got.isError || !strings.Contains(got.text, "blog.posts is a namespace") {
+		t.Fatalf("a namespace in the list: %s", got.text)
 	}
 	if strings.Count(posts, "  views: number | null;") != 1 || strings.Contains(posts, "views: string") {
 		t.Fatalf("the embedded views key is not post's own:\n%s", posts)
@@ -359,6 +376,10 @@ func TestEachOpIsAnHTTPRouteAtItsPath(t *testing.T) {
 	described := client.WithHeader("X-User", "editor").PostJSON("/api/describe", map[string]any{"path": "blog.posts"}).AssertOK()
 	if !strings.Contains(described.Body, "function publish(") {
 		t.Fatalf("describe over HTTP: %s", described.Body)
+	}
+	both := client.WithHeader("X-User", "editor").PostJSON("/api/describe", map[string]any{"path": []any{"blog.posts.list", "blog.posts.publish"}}).AssertOK()
+	if !strings.Contains(both.Body, "interface publishPost") || !strings.Contains(both.Body, "interface listPosts") {
+		t.Fatalf("describe of two over HTTP: %s", both.Body)
 	}
 }
 
@@ -490,7 +511,7 @@ func TestAnOpFromASchemaIsDescribedAndCheckedFromIt(t *testing.T) {
 			},
 		}),
 	}})
-	text := run(t, client, "u", `return describe("blog.tags")`).body["result"].(string)
+	text := run(t, client, "u", `return describe(["blog.tags.rename", "blog.tags.get"])`).body["result"].(string)
 	if !strings.Contains(text, "function rename(args: {\n    /** The tag. */\n    id: number;\n    name?: string | null;\n  }): any;") || !strings.Contains(text, "/** Its label. */\n  name: string;") {
 		t.Fatalf("got %s", text)
 	}
