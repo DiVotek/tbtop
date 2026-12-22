@@ -141,8 +141,9 @@ domain: mcp
   `fields` and `limit`, not the admin tables' filters: an agent filters by anything, a person
   by a few controls. No server regex: the dialects differ and SQLite has none; the script
   filters with JS. The `run` description changes only when operations are registered, so
-  stacks without them keep the same text. A script's result over `Codemode.MaxResultBytes`
-  (64 KiB) answers `{truncated, bytes, head, hint}`, Go first: an agent that lists too much
+  stacks without them keep the same text and answers. With operations, a script's result
+  over `Codemode.MaxResultBytes` (64 KiB) answers `{truncated, bytes, head, hint}`, Go
+  first: an agent that lists too much
   learns to project or sum in the script, and the answer stays within the model's context.
 
 ## Why

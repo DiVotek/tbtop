@@ -381,7 +381,7 @@ func TestARegistryThatCannotServeDoesNotStart(t *testing.T) {
 	ops := func(paths ...string) func(o *mcp.Ops) {
 		return func(o *mcp.Ops) {
 			for _, path := range paths {
-				o.Add(mcp.Op{Path: path, Call: call})
+				o.AddRead(mcp.Op{Path: path, Call: call})
 			}
 		}
 	}
@@ -391,10 +391,14 @@ func TestARegistryThatCannotServeDoesNotStart(t *testing.T) {
 		"one segment":  {Ops: ops("list")},
 		"snake case":   {Ops: ops("blog.posts.make_draft")},
 		"op and level": {Ops: ops("blog.posts", "blog.posts.list")},
-		"no call":      {Ops: func(o *mcp.Ops) { o.Prefix("blog").Add(mcp.Op{Path: "list"}) }},
+		"no call":      {Ops: func(o *mcp.Ops) { o.Prefix("blog").AddRead(mcp.Op{Path: "list"}) }},
 		"a JS global":  {Ops: ops("parseInt.list")},
 		"a JS name":    {Ops: ops("constructor.list")},
-		"top describe": {Ops: func(o *mcp.Ops) { o.Describe("Everything.").Add(mcp.Op{Path: "blog.list", Call: call}) }},
+		"two lines": {Ops: func(o *mcp.Ops) {
+			o.Prefix("blog").Describe("The blog.").AddRead(mcp.Op{Path: "list", Call: call})
+			o.Prefix("blog").Describe("Posts and tags.").AddRead(mcp.Op{Path: "get", Call: call})
+		}},
+		"top describe": {Ops: func(o *mcp.Ops) { o.Describe("Everything.").AddRead(mcp.Op{Path: "blog.list", Call: call}) }},
 	} {
 		config.Authenticate = func(*web.Request) any { return "u" }
 		if err := start(mcp.New(panel(), config)); err == nil {
@@ -410,7 +414,7 @@ func TestAnOpFromASchemaIsDescribedAndCheckedFromIt(t *testing.T) {
 		mcp.New(p, mcp.Config{
 			Authenticate: func(*web.Request) any { return "u" },
 			Ops: func(o *mcp.Ops) {
-				o.Prefix("blog.tags").Add(mcp.Op{Path: "rename", Description: "Rename a tag.", Writes: true,
+				o.Prefix("blog.tags").AddWrite(mcp.Op{Path: "rename", Description: "Rename a tag.",
 					Input: map[string]any{"type": "object", "required": []string{"id"}, "properties": map[string]any{
 						"id":   map[string]any{"type": "integer", "description": "The tag."},
 						"name": map[string]any{"type": []string{"string", "null"}},
@@ -443,5 +447,27 @@ func TestAProjectedItemKeepsA64BitIDExact(t *testing.T) {
 	}{9007199254740993, "x"}, []string{"id"})
 	if raw, _ := json.Marshal(kept); err != nil || string(raw) != `{"id":9007199254740993}` {
 		t.Fatalf("got %s %v", raw, err)
+	}
+}
+
+// Beside the namespaces, describe reaches the panel's tools: describe()
+// names admin and describe("admin") declares them as the run description does.
+func TestDescribeReachesThePanelsToolsToo(t *testing.T) {
+	p := panel("posts")
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
+		admin.New(p),
+		mcp.New(p, mcp.Config{
+			Authenticate: func(*web.Request) any { return "u" },
+			Tools: []mcp.Tool{{Name: "site_save", Description: "Save a value.", Call: func(*web.Request, map[string]any) (any, error) { return nil, nil }}},
+			Ops: func(o *mcp.Ops) {
+				o.Prefix("blog").Read("count", "Count posts.", func(*web.Request, struct{}) (int, error) { return 3, nil })
+			},
+		}),
+	}})
+	if roots := run(t, client, "u", `return describe()`).text; !strings.Contains(roots, `describe(\"admin\"): the panel's tools.`) || !strings.Contains(roots, `describe(\"blog\")`) {
+		t.Fatalf("roots: %s", roots)
+	}
+	if tools := run(t, client, "u", `return describe("admin")`).text; !strings.Contains(tools, "siteSave(") {
+		t.Fatalf("admin: %s", tools)
 	}
 }

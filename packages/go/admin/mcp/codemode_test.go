@@ -234,18 +234,23 @@ func TestTheCallLimitStopsEvenAScriptThatCatches(t *testing.T) {
 	}
 }
 
+// With Ops a big result answers its head and size; without them run answers
+// as every stack does, whole.
 func TestABigResultAnswersItsHeadAndSize(t *testing.T) {
-	var saved []any
-	client := codemodeClient(t, &mcp.Codemode{MaxResultBytes: 1024}, &saved)
-	got := run(t, client, "ada", `return "ї".repeat(2000)`)
+	client := blogClient(t, &[]int{})
+	got := run(t, client, "editor", `return "ї".repeat(40000)`)
 	result, _ := got.body["result"].(map[string]any)
 	head, _ := result["head"].(string)
-	if got.isError || result["truncated"] != true || result["bytes"] != float64(4002) || len(head) > 1024 || !strings.HasPrefix(head, `"ї`) ||
+	if got.isError || result["truncated"] != true || result["bytes"] != float64(80002) || len(head) > 64<<10 || !strings.HasPrefix(head, `"ї`) ||
 		!utf8.ValidString(head) || !strings.Contains(result["hint"].(string), "pick fields") {
-		t.Fatalf("got %s", toJSON(got.body))
+		t.Fatalf("got %.300s", toJSON(got.body))
 	}
-	if small := run(t, client, "ada", `return [1, 2]`); toJSON(small.body["result"]) != "[1,2]" {
+	if small := run(t, client, "editor", `return [1, 2]`); toJSON(small.body["result"]) != "[1,2]" {
 		t.Fatalf("a small result changed: %s", toJSON(small.body))
+	}
+	var saved []any
+	if whole := run(t, codemodeClient(t, &mcp.Codemode{MaxResultBytes: 1024}, &saved), "ada", `return "ї".repeat(2000)`); whole.body["result"] != strings.Repeat("ї", 2000) {
+		t.Fatalf("a run without Ops was cut: %.300s", toJSON(whole.body))
 	}
 }
 

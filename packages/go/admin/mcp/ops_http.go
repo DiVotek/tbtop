@@ -26,7 +26,7 @@ func (s *Server) serveOp(path string) web.Handler {
 		if refused != nil {
 			return refused
 		}
-		if s.reg.ops[path].Writes && readOnly(r) { // as a path that is not there
+		if s.reg.ops[path].writes && readOnly(r) { // as a path that is not there
 			return plainRefusal(0, "Not Found", http.StatusNotFound)
 		}
 		value, err := s.reg.call(r, path, args)

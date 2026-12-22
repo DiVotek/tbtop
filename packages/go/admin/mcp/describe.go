@@ -11,7 +11,7 @@ import (
 // itself. A read-only caller sees no write operation.
 func (reg *registry) describe(path string, readOnly bool) (string, error) {
 	path = strings.Trim(strings.TrimSpace(path), ".")
-	if op, ok := reg.ops[path]; ok && !(readOnly && op.Writes) {
+	if op, ok := reg.ops[path]; ok && !(readOnly && op.writes) {
 		return reg.render(path, []Op{op}, nil), nil
 	}
 	if !reg.shown(readOnly)[path] && path != "" {
@@ -91,7 +91,7 @@ func opDeclaration(op Op, defs *tsDefs) string {
 		out = defs.of(op.out, false)
 	}
 	kind := "Reads."
-	if op.Writes {
+	if op.writes {
 		kind = "Changes data."
 	}
 	doc := strings.ReplaceAll(strings.TrimSpace(op.Description), "*/", "* /")

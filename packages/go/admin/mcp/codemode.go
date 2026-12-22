@@ -37,7 +37,8 @@ type Codemode struct {
 	// builtin call that would pass it ("x".repeat(n), new Array(n)) throws a
 	// RangeError the script can catch instead.
 	MemoryBytes uint64
-	// MaxResultBytes caps the JSON a script returns; default 64 KiB. A
+	// MaxResultBytes caps the JSON a script returns on a server with Ops
+	// (without them run answers as the other stacks do); default 64 KiB. A
 	// bigger result answers {truncated, bytes, head, hint}: head is its
 	// first MaxResultBytes, so an agent that listed too much learns to
 	// project, slice or sum in the script instead.
@@ -319,7 +320,7 @@ func registryGuide(reg *registry, readOnly bool, maxResult int, opsOnly bool) st
 // entry is the run tool's entry in tools/list.
 func (c *Codemode) entry(tools []map[string]any, reg *registry, readOnly bool) map[string]any {
 	annotations := runAnnotations(tools)
-	if reg != nil && slices.ContainsFunc(reg.visible(readOnly), func(op Op) bool { return op.Writes }) {
+	if reg != nil && slices.ContainsFunc(reg.visible(readOnly), func(op Op) bool { return op.writes }) {
 		annotations = map[string]any{"readOnlyHint": false, "destructiveHint": true}
 	}
 
@@ -465,7 +466,11 @@ func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call
 		}, true)
 	}
 
-	return codeAnswer(runResult{Result: c.capped(value), Logs: logs, Calls: b.calls}, false)
+	if ops != nil && ops.reg != nil && len(ops.reg.ops) > 0 { // only with Ops: without them run answers as every stack does
+		value = c.capped(value)
+	}
+
+	return codeAnswer(runResult{Result: value, Logs: logs, Calls: b.calls}, false)
 }
 
 // hostCall is a native function that runs one call against the budget: its
@@ -502,7 +507,7 @@ func (c *Codemode) script(vm *moejs.Runtime, r *web.Request, code string, tools 
 	if err := vm.SetGlobal("__admin", raw); err != nil {
 		return nil, err
 	}
-	if err := c.registryGlobals(vm, r, ops, b); err != nil {
+	if err := c.registryGlobals(vm, r, tools, ops, b); err != nil {
 		return nil, err
 	}
 	if err := vm.SetGlobal("__log", moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, in []moejs.Value) (moejs.Value, error) {
@@ -556,7 +561,7 @@ const codemodeSetup = `(() => {
 
 // registryGlobals hands the script the operations it may call (by path,
 // as one JSON list), the native call and describe.
-func (c *Codemode) registryGlobals(vm *moejs.Runtime, r *web.Request, ops *scriptOps, b *budget) error {
+func (c *Codemode) registryGlobals(vm *moejs.Runtime, r *web.Request, tools []map[string]any, ops *scriptOps, b *budget) error {
 	paths := []string{}
 	if ops != nil && ops.reg != nil {
 		for _, op := range ops.reg.visible(readOnly(r)) {
@@ -580,9 +585,15 @@ func (c *Codemode) registryGlobals(vm *moejs.Runtime, r *web.Request, ops *scrip
 			if ops == nil || ops.reg == nil {
 				return moejs.String(""), nil
 			}
+			if path == "admin" && len(tools) > 0 { // the panel's tools, as the run description declares them
+				return moejs.String(declaration(tools) + "\n"), nil
+			}
 			text, err := ops.reg.describe(path, readOnly(r))
 			if err != nil {
 				return moejs.Undefined(), realm.Throw(engine.ObjectValue(realm.NewError(engine.KindError, "%s", err.Error())))
+			}
+			if path == "" && len(tools) > 0 {
+				text = "// describe(\"admin\"): the panel's tools.\n" + text
 			}
 
 			return moejs.String(text), nil

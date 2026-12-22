@@ -22,7 +22,8 @@ and an HTTP route (POST /api/blog/posts/list). No MCP tool per operation:
 the agent reads the levels it needs and writes code against them. */
 
 // Op is one operation of the registry; Ops.Read and Ops.Write build it
-// from a typed function, Ops.Add takes one with a JSON schema.
+// from a typed function, Ops.AddRead and Ops.AddWrite take one with a JSON
+// schema. Whether it changes data is always said by which one adds it.
 type Op struct {
 	// Path names the operation: dot-separated lower camelCase segments, the
 	// last one the function ("blog.posts.list"). The first segment is a
@@ -31,14 +32,11 @@ type Op struct {
 	// Description says what the operation does; its first sentence is the
 	// line describe prints for it.
 	Description string
-	// Writes marks an operation that changes data: a read-only caller does
-	// not see it and is refused it.
-	Writes bool
 	// Fields are what a list operation's Where and Sort may name; describe
 	// prints them.
 	Fields Fields
 	// Input is the arguments' JSON schema, for an operation added with
-	// Ops.Add (from a tool's schema): describe prints it. Read and Write
+	// Ops.AddRead or Ops.AddWrite (from a tool's schema): describe prints it. Read and Write
 	// take their input type instead.
 	Input map[string]any
 	// Call runs the operation as the authenticated user. Errors answer as
@@ -46,6 +44,7 @@ type Op struct {
 	Call func(r *web.Request, args map[string]any) (any, error)
 
 	in, out reflect.Type
+	writes  bool // it changes data: a read-only caller neither sees nor calls it
 }
 
 // Namespace describes one level of the registry for describe: "blog" or
@@ -58,7 +57,7 @@ type Namespace struct {
 // answer is Out.
 func newOp[In, Out any](path, description string, writes bool, fn func(r *web.Request, in In) (Out, error)) Op {
 	return Op{
-		Path: path, Description: description, Writes: writes,
+		Path: path, Description: description, writes: writes,
 		in: reflect.TypeFor[In](), out: reflect.TypeFor[Out](),
 		Call: func(r *web.Request, args map[string]any) (any, error) {
 			var in In
@@ -174,8 +173,12 @@ func newRegistry(ops []Op, namespaces []Namespace) (*registry, error) {
 		}
 	}
 	for _, ns := range namespaces {
-		if _, ok := reg.levels[ns.Path]; !ok {
+		old, ok := reg.levels[ns.Path]
+		switch {
+		case !ok:
 			return nil, fmt.Errorf("mcp: namespace %q has no operation under it", ns.Path)
+		case old != "" && old != ns.Description:
+			return nil, fmt.Errorf("mcp: namespace %q is described twice: %q and %q", ns.Path, old, ns.Description)
 		}
 		reg.levels[ns.Path] = ns.Description
 	}
@@ -187,7 +190,7 @@ func newRegistry(ops []Op, namespaces []Namespace) (*registry, error) {
 func (reg *registry) visible(readOnly bool) []Op {
 	out := []Op{}
 	for _, op := range reg.ops {
-		if readOnly && op.Writes {
+		if readOnly && op.writes {
 			continue
 		}
 		out = append(out, op)
@@ -227,7 +230,7 @@ func (reg *registry) roots(readOnly bool) []string {
 // call runs the operation at path for r.
 func (reg *registry) call(r *web.Request, path string, args map[string]any) (any, error) {
 	op, ok := reg.ops[path]
-	if !ok || (readOnly(r) && op.Writes) { // a reader does not learn a write is there
+	if !ok || (readOnly(r) && op.writes) { // a reader does not learn a write is there
 		return nil, argsRefusal{reg.unknown(path, readOnly(r))}
 	}
 
