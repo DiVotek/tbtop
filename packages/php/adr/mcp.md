@@ -128,6 +128,18 @@ domain: mcp
   the box: FFI QuickJS needs `ffi.enable`, off outside preload and CLI, and V8Js is rare.
   An opt-in FFI engine or a host-plugged engine was set aside until after 1.0 (Max,
   2026-12-21); agents on PHP panels call the three tools directly.
+- **Operations registry behind `run` (Go first, experimental).** A package declares an
+  operation once (`mcp.NewOp("blog.posts.list", …)`, typed input and answer); the server
+  serves it as a function at its path in the `run` sandbox, as a level of the script's
+  `describe(path)` (TypeScript printed from the Go types by reflection), and as
+  `POST /api/blog/posts/list`. No MCP tool per operation (tool-per-thing, see above) and one
+  discovery way: the `run` description, `describe` and the wrong-name errors come from the
+  same registry, so they cannot drift. Lists take one agent filter (`where`: all/any/not over
+  `{field, op, value}` on fields the operation declares, related rows as EXISTS), `sort`,
+  `fields` and `limit`, not the admin tables' filters: an agent filters by anything, a person
+  by a few controls. No server regex: the dialects differ and SQLite has none; the script
+  filters with JS. The `run` description changes only when operations are registered, so
+  stacks without them keep the same text.
 
 ## Why
 

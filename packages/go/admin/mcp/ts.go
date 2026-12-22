@@ -1,0 +1,231 @@
+package mcp
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// TSTyper is a type that prints its own TypeScript in describe, such as a
+// union the json tags cannot say.
+type TSTyper interface {
+	TSType() string
+}
+
+// fieldInfo is one JSON key of a struct, embedded structs flattened as
+// encoding/json does.
+type fieldInfo struct {
+	name      string
+	typ       reflect.Type
+	omitempty bool
+	required  bool
+	desc      string
+}
+
+func structFields(t reflect.Type) []fieldInfo {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return nil
+	}
+	var out []fieldInfo
+	for i := range t.NumField() {
+		f := t.Field(i)
+		tag := f.Tag.Get("json")
+		if tag == "-" {
+			continue
+		}
+		name, opts, _ := strings.Cut(tag, ",")
+		if f.Anonymous && name == "" {
+			if inner := f.Type; inner.Kind() == reflect.Struct || (inner.Kind() == reflect.Pointer && inner.Elem().Kind() == reflect.Struct) {
+				out = append(out, structFields(inner)...)
+
+				continue
+			}
+		}
+		if !f.IsExported() {
+			continue
+		}
+		out = append(out, fieldInfo{
+			name:      or(name, f.Name),
+			typ:       f.Type,
+			omitempty: strings.Contains(opts, "omitempty") || strings.Contains(opts, "omitzero"),
+			required:  f.Tag.Get("mcp") == "required",
+			desc:      f.Tag.Get("desc"),
+		})
+	}
+
+	return out
+}
+
+// jsonKeys is the keys a struct decodes.
+func jsonKeys(t reflect.Type) []string {
+	var out []string
+	for _, f := range structFields(t) {
+		out = append(out, f.name)
+	}
+
+	return out
+}
+
+// tsDefs collects the interfaces the printed types name.
+type tsDefs struct {
+	names map[reflect.Type]string
+	taken map[string]reflect.Type
+	order []string
+	body  map[string]string
+}
+
+func newTSDefs() *tsDefs {
+	return &tsDefs{names: map[reflect.Type]string{}, taken: map[string]reflect.Type{}, body: map[string]string{}}
+}
+
+var (
+	timeType    = reflect.TypeFor[time.Time]()
+	rawType     = reflect.TypeFor[json.RawMessage]()
+	tsTyperType = reflect.TypeFor[TSTyper]()
+	marshaler   = reflect.TypeFor[json.Marshaler]()
+	// byFieldsType is a type whose MarshalJSON keeps its fields' shape.
+	byFieldsType = reflect.TypeFor[interface{ tsByFields() }]()
+)
+
+// of is t's TypeScript; input says whether keys are optional unless required
+// (arguments) or only when omitempty (answers).
+func (d *tsDefs) of(t reflect.Type, input bool) string {
+	if t == nil {
+		return "any"
+	}
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Implements(tsTyperType) {
+		return reflect.Zero(t).Interface().(TSTyper).TSType()
+	}
+	if reflect.PointerTo(t).Implements(tsTyperType) {
+		return reflect.New(t).Interface().(TSTyper).TSType()
+	}
+	switch {
+	case t == timeType:
+		return "string"
+	case t == rawType:
+		return "any"
+	}
+	switch t.Kind() {
+	case reflect.Pointer:
+		return d.of(t.Elem(), input)
+	case reflect.Bool:
+		return "boolean"
+	case reflect.String:
+		return "string"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		if t.Implements(marshaler) || reflect.PointerTo(t).Implements(marshaler) {
+			return "any"
+		}
+
+		return "number"
+	case reflect.Slice, reflect.Array:
+		if t.Elem().Kind() == reflect.Uint8 {
+			return "string"
+		}
+		elem := d.of(t.Elem(), input)
+		if strings.ContainsAny(elem, " |") {
+			elem = "(" + elem + ")"
+		}
+
+		return elem + "[]"
+	case reflect.Map:
+		return "Record<string, " + d.of(t.Elem(), input) + ">"
+	case reflect.Struct:
+		if !t.Implements(byFieldsType) && (t.Implements(marshaler) || reflect.PointerTo(t).Implements(marshaler)) {
+			return "any"
+		}
+		if t.Name() == "" {
+			return d.object(t, input, "")
+		}
+
+		return d.named(t, input)
+	}
+
+	return "any"
+}
+
+// named is the interface name for t, printing its body once.
+func (d *tsDefs) named(t reflect.Type, input bool) string {
+	if name, ok := d.names[t]; ok {
+		return name
+	}
+	name := tsName(t.Name())
+	if other, ok := d.taken[name]; ok && other != t {
+		name = strings.ReplaceAll(t.PkgPath()[strings.LastIndex(t.PkgPath(), "/")+1:], ".", "_") + "_" + name
+	}
+	d.names[t], d.taken[name] = name, t
+	d.order = append(d.order, name)
+	d.body[name] = "" // a recursive type names itself
+	d.body[name] = "interface " + name + " " + d.object(t, input, "")
+
+	return name
+}
+
+// object is `{ key?: type; … }`, each key under its desc comment.
+func (d *tsDefs) object(t reflect.Type, input bool, indent string) string {
+	fields := structFields(t)
+	if len(fields) == 0 {
+		return "{}"
+	}
+	lines := []string{}
+	for _, f := range fields {
+		optional := "?"
+		if f.required || (!input && !f.omitempty && f.typ.Kind() != reflect.Pointer) {
+			optional = ""
+		}
+		if f.desc != "" {
+			lines = append(lines, indent+"  /** "+f.desc+" */")
+		}
+		lines = append(lines, fmt.Sprintf("%s  %s%s: %s;", indent, f.name, optional, d.of(f.typ, input)))
+	}
+
+	return "{\n" + strings.Join(lines, "\n") + "\n" + indent + "}"
+}
+
+// definitions is the interfaces the printed types named, in order.
+func (d *tsDefs) definitions() string {
+	out := make([]string, 0, len(d.order))
+	for _, name := range d.order {
+		out = append(out, d.body[name])
+	}
+
+	return strings.Join(out, "\n")
+}
+
+// hasRequired says whether an argument type has a required key.
+func hasRequired(t reflect.Type) bool {
+	return t != nil && slices.ContainsFunc(structFields(t), func(f fieldInfo) bool { return f.required })
+}
+
+var genericArgs = regexp.MustCompile(`\[(.*)\]$`)
+
+// tsName is a Go type name TypeScript can declare: Page[pkg.Product] is PageOfProduct.
+func tsName(name string) string {
+	m := genericArgs.FindStringSubmatchIndex(name)
+	if m == nil {
+		return name
+	}
+	parts := []string{}
+	for _, arg := range strings.Split(name[m[2]:m[3]], ",") {
+		arg = strings.TrimSpace(arg)
+		arg = arg[strings.LastIndexAny(arg, "./")+1:]
+		if arg == "interface {}" || arg == "{}" || arg == "any" {
+			arg = "Any"
+		}
+		parts = append(parts, strings.ToUpper(arg[:1])+arg[1:])
+	}
+
+	return name[:m[0]] + "Of" + strings.Join(parts, "And")
+}

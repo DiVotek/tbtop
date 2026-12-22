@@ -232,18 +232,47 @@ func propertyOrder(schema map[string]any) []string {
 	return keys
 }
 
-func (c *Codemode) describe(tools []map[string]any) string {
+func (c *Codemode) describe(tools []map[string]any, reg *registry, readOnly bool) string {
 	return fmt.Sprintf("Experimental. Run JavaScript (ES2020 syntax, synchronous) against this admin panel, for work that takes many calls: loops, bulk edits, reading many rows. "+
 		"The tools are functions on `admin` taking the tool's arguments and returning its answer; a refusal throws an Error whose message is the tool's JSON answer ({message, errors?}). "+
 		"`return` a value to get it back; console.log lines come back too. Fresh sandbox each run, no network or files, and no transaction: each call takes effect as it returns, "+
 		"so when the script stops on an error the earlier calls stay done (the error names how many ran; read the data before retrying). %gs and %d calls at most.\n\n%s\n",
-		c.timeout().Seconds(), c.maxCalls(), declaration(tools))
+		c.timeout().Seconds(), c.maxCalls(), declaration(tools)) + registryGuide(reg, readOnly)
+}
+
+// registryGuide is the run description's part on the Ops: only with Ops, so
+// a server without them describes run as every stack does.
+func registryGuide(reg *registry, readOnly bool) string {
+	if reg == nil || len(reg.visible(readOnly)) == 0 {
+		return ""
+	}
+	roots := []string{}
+	for _, root := range reg.roots() {
+		if len(reg.children(root, readOnly)) == 0 {
+			continue
+		}
+		line := "- " + root
+		if text := reg.levels[root]; text != "" {
+			line += ": " + summary(text)
+		}
+		roots = append(roots, line)
+	}
+
+	return "\nBeside `admin`, the script has namespaces of operations, called by path: `blog.posts.list({ limit: 10 })` returns the answer, a refusal throws as above. " +
+		"`describe(path)` returns one level as TypeScript text: `describe()` the namespaces, `describe(\"<namespace>\")` the namespaces and operations under it with their argument and answer types, " +
+		"`describe(\"<operation path>\")` one operation. Read the level you need before calling into it; a wrong name throws with the names nearest it.\n\n" +
+		strings.Join(roots, "\n") + "\n\ndeclare function describe(path?: string): string;\n"
 }
 
 // entry is the run tool's entry in tools/list.
-func (c *Codemode) entry(tools []map[string]any) map[string]any {
+func (c *Codemode) entry(tools []map[string]any, reg *registry, readOnly bool) map[string]any {
+	annotations := runAnnotations(tools)
+	if reg != nil && slices.ContainsFunc(reg.visible(readOnly), func(op Op) bool { return op.Writes }) {
+		annotations = map[string]any{"readOnlyHint": false, "destructiveHint": true}
+	}
+
 	return map[string]any{
-		"name": "run", "description": c.describe(tools),
+		"name": "run", "description": c.describe(tools, reg, readOnly),
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -251,7 +280,7 @@ func (c *Codemode) entry(tools []map[string]any) map[string]any {
 			},
 			"required": []string{"code"},
 		},
-		"annotations": runAnnotations(tools),
+		"annotations": annotations,
 	}
 }
 
@@ -334,8 +363,15 @@ func (b *budget) stop(reason string) {
 // toolAnswer is one tool's answer as the agent would get it.
 type toolAnswer func(r *web.Request, name string, args map[string]any) map[string]any
 
+// scriptOps is the registry as one script sees it: its operations at their
+// paths, describe, and a call answered as a tool's.
+type scriptOps struct {
+	reg  *registry
+	call toolAnswer
+}
+
 // run executes one script: the tools are tools, answered through call.
-func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call toolAnswer) map[string]any {
+func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call toolAnswer, ops *scriptOps) map[string]any {
 	vm := moejs.NewRuntime(moejs.Options{MemoryLimit: int64(c.memoryBytes())})
 	b := &budget{max: c.maxCalls(), timeout: c.timeout(), deadline: time.Now().Add(c.timeout()), vm: vm}
 	ctx, cancel := context.WithDeadline(r.Context(), b.deadline)
@@ -344,7 +380,7 @@ func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call
 	timer := time.AfterFunc(c.timeout(), func() { vm.Interrupt("timeout") })
 	defer timer.Stop()
 	logs := []string{}
-	value, err := c.script(vm, r, code, tools, call, b, &logs)
+	value, err := c.script(vm, r, code, tools, call, ops, b, &logs)
 	var interrupted *moejs.InterruptedError
 	if errors.As(err, &interrupted) {
 		if p, ok := interrupted.Value.(hostPanic); ok {
@@ -380,32 +416,41 @@ func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call
 	return codeAnswer(runResult{Result: value, Logs: logs, Calls: b.calls}, false)
 }
 
-func (c *Codemode) script(vm *moejs.Runtime, r *web.Request, code string, tools []map[string]any, call toolAnswer, b *budget, logs *[]string) (any, error) {
+// hostCall is a native function that runs one call against the budget: its
+// first argument is the JSON arguments, the answer comes back as JSON text.
+func hostCall(r *web.Request, b *budget, answer func(r *web.Request, args map[string]any) map[string]any) moejs.NativeFunc {
+	return func(realm *moejs.Realm, _ moejs.Value, in []moejs.Value) (moejs.Value, error) {
+		if err := b.spend(); err != nil {
+			return moejs.Undefined(), err
+		}
+		args := map[string]any{}
+		if text := moejs.Arg(in, 0); !text.IsUndefined() {
+			_ = json.Unmarshal([]byte(text.String()), &args)
+		}
+		got, err := b.wait(func() map[string]any { return answer(r, args) })
+		if err != nil {
+			return moejs.Undefined(), err
+		}
+		text := answerText(got)
+		if got["isError"] == true {
+			// The intrinsic Error, whatever the script did to the global.
+			return moejs.Undefined(), realm.Throw(engine.ObjectValue(realm.NewError(engine.KindError, "%s", text)))
+		}
+
+		return moejs.String(text), nil
+	}
+}
+
+func (c *Codemode) script(vm *moejs.Runtime, r *web.Request, code string, tools []map[string]any, call toolAnswer, ops *scriptOps, b *budget, logs *[]string) (any, error) {
 	raw := map[string]any{}
 	for _, tool := range tools {
 		name, _ := tool["name"].(string)
-		raw[camel(name)] = moejs.NativeFunc(func(realm *moejs.Realm, _ moejs.Value, in []moejs.Value) (moejs.Value, error) {
-			if err := b.spend(); err != nil {
-				return moejs.Undefined(), err
-			}
-			args := map[string]any{}
-			if text := moejs.Arg(in, 0); !text.IsUndefined() {
-				_ = json.Unmarshal([]byte(text.String()), &args)
-			}
-			answer, err := b.wait(func() map[string]any { return call(r, name, args) })
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-			text := answerText(answer)
-			if answer["isError"] == true {
-				// The intrinsic Error, whatever the script did to the global.
-				return moejs.Undefined(), realm.Throw(engine.ObjectValue(realm.NewError(engine.KindError, "%s", text)))
-			}
-
-			return moejs.String(text), nil
-		})
+		raw[camel(name)] = hostCall(r, b, func(r *web.Request, args map[string]any) map[string]any { return call(r, name, args) })
 	}
 	if err := vm.SetGlobal("__admin", raw); err != nil {
+		return nil, err
+	}
+	if err := c.registryGlobals(vm, r, ops, b); err != nil {
 		return nil, err
 	}
 	if err := vm.SetGlobal("__log", moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, in []moejs.Value) (moejs.Value, error) {
@@ -417,7 +462,7 @@ func (c *Codemode) script(vm *moejs.Runtime, r *web.Request, code string, tools 
 	})); err != nil {
 		return nil, err
 	}
-	setup, err := moejs.CompileScript("setup.js", codemodeSetup)
+	setup, err := moejs.CompileScript("setup.js", codemodeSetup+";\n"+registrySetup)
 	if err != nil {
 		return nil, err
 	}
@@ -455,6 +500,86 @@ const codemodeSetup = `(() => {
 	globalThis.console = Object.freeze({ log: (...v) => log(v.map(print).join(" ")) });
 	delete globalThis.__admin;
 	delete globalThis.__log;
+})()`
+
+// registryGlobals hands the script the operations it may call (by path,
+// as one JSON list), the native call and describe.
+func (c *Codemode) registryGlobals(vm *moejs.Runtime, r *web.Request, ops *scriptOps, b *budget) error {
+	paths := []string{}
+	if ops != nil && ops.reg != nil {
+		for _, op := range ops.reg.visible(readOnly(r)) {
+			paths = append(paths, op.Path)
+		}
+	}
+	listed, _ := json.Marshal(paths)
+	globals := map[string]any{
+		"__opPaths": string(listed),
+		"__op": moejs.NativeFunc(func(realm *moejs.Realm, this moejs.Value, in []moejs.Value) (moejs.Value, error) {
+			path := moejs.Arg(in, 0).String()
+			return hostCall(r, b, func(r *web.Request, args map[string]any) map[string]any {
+				return ops.call(r, path, args)
+			})(realm, this, in[1:])
+		}),
+		"__describe": moejs.NativeFunc(func(realm *moejs.Realm, _ moejs.Value, in []moejs.Value) (moejs.Value, error) {
+			path := ""
+			if arg := moejs.Arg(in, 0); !arg.IsUndefined() && !arg.IsNull() {
+				path = arg.String()
+			}
+			if ops == nil || ops.reg == nil {
+				return moejs.String(""), nil
+			}
+			text, err := ops.reg.describe(path, readOnly(r))
+			if err != nil {
+				return moejs.Undefined(), realm.Throw(engine.ObjectValue(realm.NewError(engine.KindError, "%s", err.Error())))
+			}
+
+			return moejs.String(text), nil
+		}),
+		"__unknown": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, in []moejs.Value) (moejs.Value, error) {
+			if ops == nil || ops.reg == nil {
+				return moejs.String(""), nil
+			}
+
+			return moejs.String(ops.reg.unknown(moejs.Arg(in, 0).String(), readOnly(r))), nil
+		}),
+	}
+	for name, value := range globals {
+		if err := vm.SetGlobal(name, value); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// registrySetup builds a frozen object per namespace from the operation
+// paths; a name a namespace lacks throws with the nearest ones, and
+// describe(path) prints a level.
+const registrySetup = `(() => {
+	const call = __op, describe = __describe, unknown = __unknown, paths = JSON.parse(__opPaths);
+	const tree = {};
+	for (const path of paths) {
+		const parts = path.split(".");
+		let node = tree;
+		for (const part of parts.slice(0, -1)) node = node[part] ??= {};
+		const name = parts[parts.length - 1];
+		node[name] = (args) => {
+			if (args !== undefined && (args === null || typeof args !== "object" || Array.isArray(args))) throw new TypeError(path + "() takes an object of arguments.");
+			return JSON.parse(call(path, args === undefined ? undefined : JSON.stringify(args)));
+		};
+	}
+	const seal = (node, prefix) => {
+		for (const key of Object.keys(node)) if (typeof node[key] === "object") node[key] = seal(node[key], prefix + key + ".");
+		return new Proxy(Object.freeze(node), {
+			get(target, key) {
+				if (typeof key !== "string" || key in target || key === "then" || key === "toJSON") return target[key];
+				throw new Error(unknown(prefix + key));
+			},
+		});
+	};
+	for (const root of Object.keys(tree)) globalThis[root] = seal(tree[root], root + ".");
+	globalThis.describe = (path) => describe(path === undefined ? undefined : String(path));
+	delete globalThis.__op; delete globalThis.__describe; delete globalThis.__unknown; delete globalThis.__opPaths;
 })()`
 
 func answerText(answer map[string]any) string {

@@ -22,6 +22,14 @@
 // admin.query(args), admin.execute(args) and each host Tool by its camelCase
 // name, in a fresh moejs sandbox, with the same auth and refusals. One script
 // does the work of many round trips; see Codemode for its limits.
+//
+// Config.Ops (experimental) is a registry of operations a package declares
+// once with NewOp: each is a function at its path in the run tool
+// (blog.posts.list(args)), a level of the script's describe(path), and a
+// POST /api/blog/posts/list route behind the same auth. A list operation
+// embeds List and filters with Fields.Apply: the agent's Where tree
+// (all/any/not over {field, op, value}) becomes bound SQL over the fields the
+// operation declares, related rows included.
 package mcp
 
 import (
@@ -81,6 +89,13 @@ type Config struct {
 	// the other tools of this server as admin.<name>(args) (see Codemode).
 	// nil leaves it off.
 	Codemode *Codemode
+	// Ops are the registry's operations (see Op): functions at their path in
+	// the run tool (blog.posts.list(args)), levels of its describe(path),
+	// and POST /api/{path with slashes} routes (/api/blog/posts/list).
+	// Ops turn the run tool on; a nil Codemode takes its defaults.
+	Ops []Op
+	// Namespaces describe the levels above the Ops for describe.
+	Namespaces []Namespace
 	// Instructions replace the server's instructions to the agent. Empty
 	// keeps the default: the panel tools' guide, or with NoPanelTools a
 	// neutral line that names none of them.
@@ -120,6 +135,7 @@ type FetchRemote func(ctx context.Context, url string) (*http.Response, error)
 type Server struct {
 	panel  *admin.Panel
 	config Config
+	reg    *registry
 }
 
 // New returns the MCP server of panel.
@@ -134,6 +150,14 @@ func (s *Server) Register(app *laravel.Registrar) error {
 	}
 	if s.config.Authenticate == nil {
 		return errors.New("mcp: Config.Authenticate is required: without it the panel would be served to anyone")
+	}
+	reg, err := newRegistry(s.config.Ops, s.config.Namespaces)
+	if err != nil {
+		return err
+	}
+	s.reg = reg
+	if len(s.config.Ops) > 0 && s.config.Codemode == nil {
+		s.config.Codemode = &Codemode{}
 	}
 	builtIn := []string{"search", "query", "execute"}
 	if s.config.Codemode != nil {
@@ -164,6 +188,12 @@ func (s *Server) Register(app *laravel.Registrar) error {
 	}
 	app.API(func(route *routing.Router, _ *config.Config) {
 		route.Any(prefix+"/"+s.path(), s.serve)
+		if len(s.reg.ops) > 0 {
+			route.Post(prefix+"/"+s.path()+"/describe", s.serveDescribe)
+		}
+		for _, op := range s.reg.visible(false) {
+			route.Post("/"+strings.ReplaceAll(op.Path, ".", "/"), s.serveOp(op.Path))
+		}
 	})
 
 	return nil
@@ -176,7 +206,7 @@ func (s *Server) path() string { return strings.Trim(or(s.config.Path, "mcp"), "
 // gateRefused answers a panel gate's error as admin.PanelGate says: an
 // *admin.HTTPError or an auth.Denial refuses with its status, any other
 // error is a failure, reported and answered 500.
-func (s *Server) gateRefused(err error) *web.Response {
+func (s *Server) gateRefused(err error, refuse refusal) *web.Response {
 	var httpErr *admin.HTTPError
 	var denial *auth.Denial
 	switch {
@@ -186,18 +216,26 @@ func (s *Server) gateRefused(err error) *web.Response {
 			status = httpErr.Status
 		}
 
-		return rpcError(nil, -32001, or(httpErr.Message, "This action is unauthorized."), status)
+		return refuse(-32001, or(httpErr.Message, "This action is unauthorized."), status)
 	case errors.As(err, &denial):
 		status := http.StatusForbidden
 		if denial.Status != 0 {
 			status = denial.Status
 		}
 
-		return rpcError(nil, -32001, or(denial.Message, "This action is unauthorized."), status)
+		return refuse(-32001, or(denial.Message, "This action is unauthorized."), status)
 	}
 	s.report(fmt.Errorf("mcp: panel gate: %w", err))
 
-	return rpcError(nil, -32603, "Internal error.", http.StatusInternalServerError)
+	return refuse(-32603, "Internal error.", http.StatusInternalServerError)
+}
+
+// refusal answers a request refused before any tool ran: JSON-RPC for the
+// MCP endpoint, a plain {message} for an operation's route.
+type refusal func(code int, message string, status int) *web.Response
+
+func rpcRefusal(code int, message string, status int) *web.Response {
+	return rpcError(nil, code, message, status)
 }
 
 func (s *Server) report(err error) {
@@ -216,12 +254,26 @@ func (s *Server) serve(r *web.Request) *web.Response {
 	if origin := r.Header.Get("Origin"); origin != "" && !s.originAllowed(origin) {
 		return rpcError(nil, -32600, fmt.Sprintf("Origin %q is not allowed for this MCP server.", origin), http.StatusForbidden)
 	}
+	r, refused := s.authorize(r, rpcRefusal)
+	if refused != nil {
+		return refused
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
+	if err != nil {
+		return rpcError(nil, -32700, "Invalid JSON-RPC request.", http.StatusOK)
+	}
+
+	return s.serveRPC(r, raw)
+}
+
+// authorize is r acting as the agent's user, or the answer that refuses it.
+func (s *Server) authorize(r *web.Request, refuse refusal) (*web.Request, *web.Response) {
 	user := s.config.Authenticate(r)
 	if isNil(user) {
-		return rpcError(nil, -32001, "Unauthenticated.", http.StatusUnauthorized)
+		return nil, refuse(-32001, "Unauthenticated.", http.StatusUnauthorized)
 	}
 	if err := s.panel.Admits(r, user); err != nil {
-		return s.gateRefused(err)
+		return nil, s.gateRefused(err, refuse)
 	}
 	settings := &agent.Settings{FetchRemote: s.config.FetchRemote, Report: s.report}
 	ctx := agent.WithCall(r.Context(), user, settings)
@@ -231,13 +283,8 @@ func (s *Server) serve(r *web.Request) *web.Response {
 	if s.config.ReadOnly != nil && s.config.ReadOnly(r, user) {
 		ctx = context.WithValue(ctx, readOnlyKey{}, true)
 	}
-	r = r.WithContext(ctx)
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
-	if err != nil {
-		return rpcError(nil, -32700, "Invalid JSON-RPC request.", http.StatusOK)
-	}
 
-	return s.serveRPC(r, raw)
+	return r.WithContext(ctx), nil
 }
 
 var defaultPort = regexp.MustCompile(`^(http://[^/]+):80$|^(https://[^/]+):443$`)
@@ -382,7 +429,7 @@ func (s *Server) list(r *web.Request) []any {
 		return tools
 	}
 
-	return append(tools, s.config.Codemode.entry(entries(tools)))
+	return append(tools, s.config.Codemode.entry(entries(tools), s.reg, readOnly(r)))
 }
 
 func entries(tools []any) []map[string]any {
@@ -405,7 +452,11 @@ func (s *Server) runScript(r *web.Request, args map[string]any) map[string]any {
 		value, _, err := s.call(r, name, args)
 
 		return s.answer(value, err)
-	})
+	}, &scriptOps{reg: s.reg, call: func(r *web.Request, path string, args map[string]any) map[string]any {
+		value, err := s.reg.call(r, path, args)
+
+		return s.answer(value, err)
+	}})
 }
 
 // direct is the tools a caller may call one by one: everything but run.
