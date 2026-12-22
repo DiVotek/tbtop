@@ -30,6 +30,29 @@ The build runs on **bun** (`prepublishOnly` → tsup), but `npm publish` needs *
 npm ≥ 11.5.1** for OIDC — the release job sets up both. The published npm package ships `dist`
 (see `tsup.config.ts`); the demo aliases the package to `src` in its Vite config for HMR.
 
+## crates.io
+
+`tbtop-admin` (`packages/rust`) ships lockstep too: bump `version` in `packages/rust/Cargo.toml`
+in the same PR (the Rust CI job and the release run refuse a mismatch). The release run
+publishes it after npm and before the tag, through crates.io **Trusted Publishing** (OIDC, no
+token), once the repository variable `CRATES_IO_PUBLISH` is `true`. crates.io creates a crate
+only from a token, so the switch-on is a one-time setup:
+
+1. On the release commit, from `packages/rust`: `cargo publish` with a crates.io token that may
+   publish new crates (`cargo login` first). The crate is now owned by that account.
+2. crates.io → `tbtop-admin` → Settings → Trusted Publishing → add GitHub: owner `DiVotek`,
+   repository `tbtop`, workflow `release.yml` (no environment).
+3. GitHub → Settings → Secrets and variables → Actions → Variables: `CRATES_IO_PUBLISH` = `true`.
+
+From then on the button publishes the crate; a version already on crates.io is skipped, so a
+re-run stays clean.
+
+The run packages and verifies the crate (`cargo publish --dry-run`) before npm, so a crate that
+does not build stops it while nothing is published. If `cargo publish` itself fails after npm
+(crates.io outage, rate limit), re-run the workflow: both npm steps skip their published
+versions, the crate step publishes, and the tag follows. A version on crates.io cannot be
+replaced, only yanked: a bad crate is fixed by the next patch.
+
 ## Pre-releases
 
 A version with a suffix (`1.0.0-rc.1`) is a pre-release: the same button publishes it, the npm
