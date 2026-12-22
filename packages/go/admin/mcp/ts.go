@@ -184,14 +184,17 @@ func (d *tsDefs) object(t reflect.Type, input bool, indent string) string {
 	}
 	lines := []string{}
 	for _, f := range fields {
-		optional := "?"
-		if f.required || (!input && !f.omitempty && f.typ.Kind() != reflect.Pointer) {
+		optional, typ := "?", d.of(f.typ, input)
+		if f.required || (!input && !f.omitempty) {
 			optional = ""
+		}
+		if !input && !f.omitempty && f.typ.Kind() == reflect.Pointer && typ != "any" {
+			typ += " | null" // an answer writes a nil pointer as null
 		}
 		if f.desc != "" {
 			lines = append(lines, indent+"  /** "+f.desc+" */")
 		}
-		lines = append(lines, fmt.Sprintf("%s  %s%s: %s;", indent, f.name, optional, d.of(f.typ, input)))
+		lines = append(lines, fmt.Sprintf("%s  %s%s: %s;", indent, f.name, optional, typ))
 	}
 
 	return "{\n" + strings.Join(lines, "\n") + "\n" + indent + "}"

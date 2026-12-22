@@ -17,7 +17,7 @@ import (
 
 type post struct {
 	ID    int                           `db:"id" json:"id"`
-	Title string                        `db:"title" json:"title" desc:"The headline."`
+	Title *string                       `db:"title" json:"title" desc:"The headline."`
 	Views int                           `db:"views" json:"views"`
 	Tags  []tag                         `db:"-" json:"tags"`
 	Meta  jsonColumn[map[string]string] `db:"-" json:"meta,omitempty"`
@@ -107,7 +107,7 @@ func blogClient(t *testing.T, published *[]int) *laraveltest.Client {
 	for _, sql := range []string{
 		"create table posts (id integer primary key, title text, views integer)",
 		"create table post_tags (post_id integer, name text)",
-		"insert into posts values (1, 'Wool socks', 10), (2, 'Linen shirts', 50), (3, 'Wool hats', 90), (4, '100% cotton', 5)",
+		"insert into posts values (1, 'Wool socks', 10), (2, 'Linen shirts', 50), (3, 'Wool hats', 90), (4, '100% cotton', 5), (5, null, 0)",
 		"insert into post_tags values (1, 'wool'), (2, 'summer'), (3, 'wool'), (3, 'winter'), (4, 'hidden')",
 	} {
 		if _, err := db.Exec(client.Context(), sql); err != nil {
@@ -121,15 +121,17 @@ func blogClient(t *testing.T, published *[]int) *laraveltest.Client {
 func TestOpsAreCalledByPathAndFilteredByWhere(t *testing.T) {
 	client := blogClient(t, &[]int{})
 	cases := []struct{ name, args, want string }{
-		{"all", `{}`, `[1,2,3,4]`},
+		{"all", `{}`, `[1,2,3,4,5]`},
+		{"ne keeps a row without a value", `{where: {field: "title", op: "ne", value: "Wool hats"}}`, `[1,2,4,5]`},
+		{"not contains keeps it too", `{where: {not: {field: "title", op: "contains", value: "wool"}}}`, `[2,4,5]`},
 		{"eq", `{where: {field: "title", op: "eq", value: "Wool hats"}}`, `[3]`},
 		{"any of contains and range", `{where: {any: [{field: "title", op: "contains", value: "linen"}, {field: "views", op: "between", value: [80, 100]}]}}`, `[2,3]`},
-		{"not all", `{where: {not: {all: [{field: "title", op: "starts_with", value: "Wool"}, {field: "views", op: "gt", value: 50}]}}}`, `[1,2,4]`},
+		{"not all", `{where: {not: {all: [{field: "title", op: "starts_with", value: "Wool"}, {field: "views", op: "gt", value: 50}]}}}`, `[1,2,4,5]`},
 		{"related", `{where: {field: "tags.name", op: "in", value: ["wool", "winter"]}}`, `[1,3]`},
 		{"related scope", `{where: {field: "tags.name", op: "eq", value: "hidden"}}`, `[]`},
-		{"not related", `{where: {not: {field: "tags.name", op: "eq", value: "wool"}}}`, `[2,4]`},
+		{"not related", `{where: {not: {field: "tags.name", op: "eq", value: "wool"}}}`, `[2,4,5]`},
 		{"a percent is text", `{where: {field: "title", op: "contains", value: "100%"}}`, `[4]`},
-		{"sort", `{sort: ["-views"]}`, `[3,2,1,4]`},
+		{"sort", `{sort: ["-views"]}`, `[3,2,1,4,5]`},
 		{"limit", `{limit: 2, offset: 1}`, `[2,3]`},
 	}
 	for _, c := range cases {
@@ -168,7 +170,7 @@ func TestDescribePrintsOneLevelAtATime(t *testing.T) {
 		"function publish(args: publishPost): Record<string, any>;",
 		"Publish a post.\n   * Its readers are notified. Changes data.",
 		"  /** The post to publish. */\n  id: number;\n  note?: string;",
-		"/** The headline. */\n  title: string;",
+		"/** The headline. */\n  title: string | null;",
 		"meta?: Record<string, string>;",
 		"*   tags.name (string, related: matches when any related row does; does not sort)",
 		"type Where =",

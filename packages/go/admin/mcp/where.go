@@ -279,6 +279,9 @@ func compare(q *db.Query, column string, node Where, negate bool) (*db.Query, er
 		if negate {
 			op = opposite[op]
 		}
+		if op == "ne" { // a row without a value is not equal to it either
+			return orNull(q, column, func(g *db.Query) *db.Query { return g.Where(column, "!=", value) }), nil
+		}
 
 		return q.Where(column, sql[op], value), nil
 	case "between":
@@ -299,7 +302,7 @@ func compare(q *db.Query, column string, node Where, negate bool) (*db.Query, er
 			return nil, refuse("a list of 1 to 1000 values")
 		}
 		if negate {
-			return q.WhereNotIn(column, list), nil
+			return orNull(q, column, func(g *db.Query) *db.Query { return g.WhereNotIn(column, list) }), nil
 		}
 
 		return q.WhereIn(column, list), nil
@@ -313,7 +316,7 @@ func compare(q *db.Query, column string, node Where, negate bool) (*db.Query, er
 			pattern = "%" + pattern
 		}
 		if negate {
-			return q.WhereNotLike(column, pattern, false), nil
+			return orNull(q, column, func(g *db.Query) *db.Query { return g.WhereNotLike(column, pattern, false) }), nil
 		}
 
 		return q.WhereLike(column, pattern, false), nil
@@ -328,6 +331,14 @@ func compare(q *db.Query, column string, node Where, negate bool) (*db.Query, er
 	}
 
 	return q.WhereNotNull(column), nil
+}
+
+// orNull is cond, or column without a value: SQL's NULL fails every
+// comparison, and "not this" means a row with nothing in it too.
+func orNull(q *db.Query, column string, cond func(*db.Query) *db.Query) *db.Query {
+	return q.WhereGroup(func(g *db.Query) *db.Query {
+		return cond(g).OrWhereGroup(func(n *db.Query) *db.Query { return n.WhereNull(column) })
+	})
 }
 
 func scalar(v any) bool {
