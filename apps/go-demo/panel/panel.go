@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/DiVotek/tbtop/packages/go/admin"
+	"github.com/DiVotek/tbtop/packages/go/admin/adminauth"
 	"github.com/DiVotek/tbtop/packages/go/admin/mcp"
 	"go.laravel.com/auth"
 	"go.laravel.com/web"
@@ -24,10 +25,9 @@ var MediaLibrary = &admin.Media{}
 // Admin is the demo panel served under /admin.
 func Admin() *admin.Panel {
 	p := &admin.Panel{
-		ID:        "admin",
-		Prefix:    "/admin",
-		Brand:     "Tabletop Go",
-		LoginPath: "/admin/login",
+		ID:     "admin",
+		Prefix: "/admin",
+		Brand:  "Tabletop Go",
 		// The demo builds the admin client from packages/client/src with Vite
 		// (hot reload while the client changes). A host without a client of
 		// its own leaves Client nil and gets the prebuilt one.
@@ -35,7 +35,10 @@ func Admin() *admin.Panel {
 		User: func(r *web.Request) any {
 			return models.CurrentUser(r.Context())
 		},
-		Logout:         auth.Logout,
+		// Sign-in, password reset, profile, email verification and the
+		// second factor (PHP's admin:install --2fa): the package's pages at
+		// /admin/login, /admin/profile …, and LoginPath and Logout filled in.
+		Packages:       []admin.Package{&adminauth.Auth[models.User]{TwoFactor: true}},
 		Locales:        []string{"en", "uk"},
 		Locale:         "en",
 		ContentLocales: []string{"en", "uk"},
@@ -89,7 +92,6 @@ func Admin() *admin.Panel {
 			recordDetailPage(),
 			postDocumentsPage(),
 			centerLayoutPage(),
-			loginPage(),
 			newFieldsPage(),
 			playgroundPage(),
 			uploadDemoPage(),

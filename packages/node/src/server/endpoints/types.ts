@@ -1,10 +1,13 @@
 import type { QueryDriver } from "../driver";
 import type { SessionStore } from "../inertia/session";
+import type { MediaConfig } from "../media/config";
 import type { Resolved } from "../resolve";
 import type { UploadOptions } from "../uploads/config";
 import type { HostRule } from "../validation/validator";
 
 export interface ServerOptions extends UploadOptions {
+	/** The media library: its API under `{prefix}/api/media`, for mediaLibraryPage() and media fields. */
+	media?: MediaConfig;
 	/** The host's query driver: tables, relation search, reorder. */
 	driver?: QueryDriver;
 	/** Rules only the host can check, e.g. `unique`/`exists` against its database. */

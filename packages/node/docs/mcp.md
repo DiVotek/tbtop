@@ -54,8 +54,10 @@ mcp: {
 The SSRF policy is the host's: refuse private and link-local ranges, pin the
 resolved address, do not follow redirects. A Worker's `fetch()` cannot pin
 DNS, so the runtime ships no guard of its own; without `fetchRemote` upload
-fields stay in `excludedFields`. So does a file field inside a richtext embed. Media fields are always excluded: the Node
-runtime has no media library to import into.
+fields stay in `excludedFields`. So does a file field inside a richtext embed. Media fields take
+`{url, alt?, name?}` when the panel has a media library (`media`) and the
+user passes its gate; the library's own guarded download fetches them
+([Media library](media.md#over-mcp)).
 
 ## Codemode: the `run` tool (experimental)
 

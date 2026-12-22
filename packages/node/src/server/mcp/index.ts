@@ -1,3 +1,4 @@
+import { MediaLibrary } from "../media/library";
 import type { PageDef } from "../page";
 import { type CodemodeConfig, runTool } from "./codemode";
 import { McpPages } from "./pages";
@@ -82,7 +83,7 @@ export const unauthenticated = () =>
 /** One MCP request, already authenticated and running in the user's context. */
 export function serveMcp(
 	request: Request,
-	env: Omit<ToolEnv, "pages" | "report"> & {
+	env: Omit<ToolEnv, "pages" | "report" | "media"> & {
 		config: McpConfig;
 		prefix: string;
 		pages: PageDef[];
@@ -94,6 +95,7 @@ export function serveMcp(
 		options: env.options,
 		report: env.config.report ?? ((error) => console.error("MCP tool failed:", error)),
 		fetchRemote: env.config.fetchRemote,
+		media: MediaLibrary.for(env.options),
 	});
 	const codemode = env.config.codemode;
 	return serveRpc(request, {

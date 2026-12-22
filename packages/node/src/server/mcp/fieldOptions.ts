@@ -6,6 +6,7 @@ import { requireDriver } from "../endpoints/types";
 import type { Resolved } from "../resolve";
 import { AgentError } from "./answer";
 import { formShape } from "./formArgs";
+import type { FileKinds } from "./formFields";
 import { executable } from "./surface";
 
 export interface Lookup {
@@ -20,7 +21,7 @@ export interface Lookup {
  */
 export async function fieldOptions(
 	resolved: Resolved,
-	at: { executable: string; field: string; files: boolean },
+	at: { executable: string; field: string; files: FileKinds },
 	lookup: Lookup,
 ) {
 	const [page, name = ""] = at.executable.split(/:(.*)/s);
