@@ -295,11 +295,8 @@ header `'actions'`, a `'collapsible'` toggle, fields, tables — sits inside the
 click on it also navigates. Nested interactive content inside a link is standard HTML
 behavior and is not guarded; keep linked sections read-only.
 
-**Deprecated `'action'`.** The old `'action' => ['label' => …, 'url' => …]` still works
-until 1.0: it raises one `E_USER_DEPRECATED` and is rewritten server-side into
-`'actions'` holding one `url()->link()->size('sm')` action. The look changes — it renders
-with action-link styling (primary color) instead of the old muted link. Combining
-`'action'` and `'actions'` throws; migrate to `'actions' => [$s->action(...)->url(...)->link()]`.
+**Removed `'action'`.** The old `'action' => ['label' => …, 'url' => …]` option was removed
+in 0.10 and now throws; write `'actions' => [$s->action(...)->url(...)->link()]`.
 
 `->columnSpan(int|array $span)` / `->columnStart(int|array $start)` are fluent
 methods on `Field` only (same int-or-breakpoint-object shape, 1-8) — `Node`
@@ -388,7 +385,7 @@ $s->flex([$badge, $s->unsavedIndicator(), $s->spacer(), $save], variant: 'card')
 | `displayHtml` | `displayHtml(string $rawHtml): HtmlBlock` | HTML, sanitized by default; `->trusted()` passes it through unchanged |
 | `markdown` | `markdown(string $content): MarkdownBlock` | Converts markdown server-side; call `->allowHtml()` only for trusted content |
 | `displayDivider` | `displayDivider(): Node` | Horizontal rule |
-| `displayAlert` | `displayAlert(string $message): AlertBlock` | Alert box; chain `->title(string)` and `->color(Color\|string)` on the result |
+| `displayAlert` | `displayAlert(string $message): AlertBlock` | Alert box; chain `->title(string)` and `->color(Color\|string)` on the result; takes node meta, e.g. `->hiddenIf('status', '!=', 'scheduled')` |
 | `displayValue` | `displayValue(mixed $value): DisplayValueBlock` | Read-only single value; chain a kind-sugar (`->badge`/`->boolean`/`->icon`/`->money`/`->date`/`->datetime`/`->number`), mirroring table `Column` |
 | `displayImage` | `displayImage(string $src): DisplayImageBlock` | Full-size image (`->alt()`/`->caption()`) or a file-download link (`->asLink()`); author passes the URL |
 | `displayRichtext` | `displayRichtext(array $state): DisplayRichtextBlock` | Read-only render of a stored Lexical `SerializedEditorState` map |
@@ -874,17 +871,17 @@ inline editor for text / number / select columns. Typical use:
 `Column::make('price')->numberInput()->step('0.01')->suffix('USD')`.
 
 **Badges.** `badge()` maps a stored value to its text and color, keyed by the raw value. It
-takes one of three forms, on `Column` and on `displayValue(...)` alike:
+takes one of two forms, on `Column` and on `displayValue(...)` alike:
 
 - an inline map — `['in_progress' => ['label' => __('In progress'), 'color' => Color::Warning]]`.
   Both keys are optional, so `['color' => ...]` or `['label' => ...]` alone works;
 - an enum class — `badge(OrderStatus::class)` reads `HasLabel`/`HasColor` from
   `Tbtop\Admin\Contracts\` (Filament-compatible signatures), keys by `->value` (`->name` for a
   pure enum) and falls back to the case name for the label. `displayValue($order->status)`
-  accepts the enum instance directly;
-- the color-only map `['paid' => Color::Success]` — **deprecated, removed in 1.0**. Each call
-  using it raises one `E_USER_DEPRECATED` (Laravel logs it to the `deprecations` channel).
-  Write `['paid' => ['color' => Color::Success]]` instead.
+  accepts the enum instance directly.
+
+The color-only map `['paid' => Color::Success]` was removed in 0.10 and throws; write
+`['paid' => ['color' => Color::Success]]`.
 
 A value missing from the map shows as stored, in gray. An unknown descriptor key (`'colour'`),
 an empty label or a non-string color throws `InvalidArgumentException`. Keys must match what
@@ -986,6 +983,14 @@ persist in the URL under `t[{table}][colSearch][{column}]`, alongside `filters`/
 
 Instantiate via `$s->action(string $name)`. Every action needs exactly one spec method
 (`url`, `submit`, `handle`, `modal`, or `custom`) — calling two throws.
+
+**Names are unique per page.** Endpoints resolve forms, actions, tables, charts and stats by
+name alone (the client posts `/actions/{name}`), so two included entries of one kind under
+one name throw a `LogicException` when the page is built. Two tables that each carry
+`DeleteAction::make($s, …)` both get the default name `delete`: pass `name:` to one of
+them. An action no endpoint answers (no `handle()`, no `query()`: a `url()`, a `submit()`, a
+`custom()` client handler such as `ExportAction`) may repeat, and a `when(false)` entry
+neither clashes nor hides an included one.
 
 > **Full method list: [api/actions.md](./api/actions.md)** — generated from source. The
 > table below covers the spec methods and the ones with real gotchas; styling helpers

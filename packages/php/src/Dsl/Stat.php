@@ -205,21 +205,6 @@ final class Stat implements JsonSerializable
     }
 
     /**
-     * Deprecated (removed in 1.0): use url()->openUrlInNewTab().
-     *
-     * @deprecated Use openUrlInNewTab().
-     */
-    public function openInNewTab(bool $newTab = true): self
-    {
-        trigger_error(
-            'Stat::openInNewTab() is deprecated and will be removed in 1.0. Use url()->openUrlInNewTab() instead.',
-            E_USER_DEPRECATED,
-        );
-
-        return $this->openUrlInNewTab($newTab);
-    }
-
-    /**
      * Poll the stat's data endpoint every $seconds, re-invoking the value
      * closure on each tick instead of once at page render. The 5-second floor
      * is enforced twice: below it this throws, and the client clamps whatever

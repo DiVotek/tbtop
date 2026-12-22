@@ -18,6 +18,15 @@ it('serializes a richtext field with placeholder option', function () {
     expect($json['options']['placeholder'])->toBe('Write here…');
 });
 
+it('images() turns on media library pictures in the editor', function () {
+    $s = new S;
+    $on = json_decode(json_encode($s->richtext('body')->images()), true);
+    $off = json_decode(json_encode($s->richtext('body')), true);
+
+    expect($on['options']['images'])->toBeTrue()
+        ->and($off['options'] ?? [])->not->toHaveKey('images');
+});
+
 it('richtext field without explicit rules gets the nullable baseline', function () {
     $s = new S;
     $form = $s->form('post', [$s->richtext('body')]);

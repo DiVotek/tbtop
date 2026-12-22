@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/mail"
 )
 
 type User struct {
@@ -37,6 +38,16 @@ func (u User) AuthRememberToken() string {
 	}
 	return *u.RememberToken
 }
+
+// HasVerifiedEmail reports a confirmed address: until then the panel sends
+// the user to its verify-email page.
+func (u User) HasVerifiedEmail() bool { return u.EmailVerifiedAt != nil }
+
+// EmailForVerification is the address the verification link confirms.
+func (u User) EmailForVerification() string { return u.Email }
+
+// MailAddress is where the reset and verification mails go.
+func (u User) MailAddress() mail.Address { return mail.Address{Name: u.Name, Email: u.Email} }
 
 func CurrentUser(ctx context.Context) *User {
 	return auth.User[User](ctx)

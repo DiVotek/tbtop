@@ -12,6 +12,7 @@ use Tbtop\Admin\Actions\Effects;
 use Tbtop\Admin\Dsl\DatetimeInput;
 use Tbtop\Admin\Dsl\RuleWalker;
 use Tbtop\Admin\Validation\EmbedsRule;
+use Tbtop\Admin\Validation\InactiveLocales;
 
 final class FormSubmitController
 {
@@ -33,6 +34,7 @@ final class FormSubmitController
         $input = DatetimeInput::normalize($form->applySecretInput(RichtextInput::restore($request, $request->all())), $form->getFields());
         $validator = Validator::make($input, $rules, [], $form->collectAttributes());
         $validated = EmbedsRule::applyDeclaredKeys($validator->getRules(), $validator->validate());
+        $validated = InactiveLocales::keep($validator->getRules(), $input, $validated);
         $ctx = new ActionCtx(
             request: $request,
             user: $request->user(),

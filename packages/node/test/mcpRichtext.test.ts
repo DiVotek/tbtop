@@ -24,6 +24,15 @@ describe("assertRichtextDocument", () => {
 		expect(() => assertRichtextDocument("body", value)).not.toThrow();
 	});
 
+	test("accepts a media library picture and refuses one without its mediaId", () => {
+		const picture = { type: "image", version: 1, mediaId: 12, src: "/media/cat.webp", alt: "" };
+		expect(() => assertRichtextDocument("body", doc(picture))).not.toThrow();
+		const { mediaId: _, ...noMedia } = picture;
+		expect(() => assertRichtextDocument("body", doc(noMedia))).toThrow(
+			'body: richtext node "image" at root.children[0] needs mediaId.',
+		);
+	});
+
 	test("refuses a table cell without its header state", () => {
 		const value = doc(el("table", [el("tablerow", [el("tablecell", [])])]));
 		expect(() => assertRichtextDocument("body", value)).toThrow(
