@@ -217,6 +217,18 @@ it('AlertBlock is accessible via S::displayAlert', function () {
         ->and($json['options']['title'])->toBe('Note');
 });
 
+it('AlertBlock carries node meta so it can follow form state (#492)', function () {
+    $s = new S;
+    $json = encodeDisplay(
+        $s->displayAlert('Goes live at the scheduled time')->hiddenIf('status', '!=', 'scheduled')->color('warning'),
+    );
+    $plain = encodeDisplay($s->displayAlert('Always'));
+
+    expect($json['meta']['hiddenIf'])->toBe(['op' => 'neq', 'field' => 'status', 'value' => 'scheduled'])
+        ->and($json['options']['color'])->toBe('warning')
+        ->and($plain['meta'] ?? [])->toBe([]);
+});
+
 it('AlertBlock resolves a Closure title and Closure color in the serialized options', function () {
     $json = encodeDisplay(
         AlertBlock::make('Body')
