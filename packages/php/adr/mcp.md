@@ -134,7 +134,8 @@ domain: mcp
   script makes many calls in one request); the server
   serves it as a function at its path in the `run` sandbox, as a level of the script's
   `describe(path)` (TypeScript printed from the Go types by reflection), and as
-  `POST /api/blog/posts/list`. No MCP tool per operation (tool-per-thing, see above) and one
+  `POST /api/blog/posts/list` on the one server with `Routes` (the HTTP API is the host's,
+  while MCP servers are per panel: a host may serve a smaller public one beside the admins'). No MCP tool per operation (tool-per-thing, see above) and one
   discovery way: the `run` description, `describe` and the wrong-name errors come from the
   same registry, so they cannot drift. Lists take one agent filter (`where`: all/any/not over
   `{field, op, value}` on fields the operation declares, related rows as EXISTS), `sort`,

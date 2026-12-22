@@ -91,11 +91,16 @@ type Config struct {
 	// nil leaves it off.
 	Codemode *Codemode
 	// Ops declares the registry's operations (see Ops): functions at their
-	// path in the run tool (blog.posts.list(args)), levels of its
-	// describe(path), and POST /api/{path with slashes} routes
-	// (/api/blog/posts/list). Operations turn the run tool on; a nil
-	// Codemode takes its defaults.
+	// path in the run tool (blog.posts.list(args)) and levels of its
+	// describe(path). Operations turn the run tool on; a nil Codemode takes
+	// its defaults.
 	Ops func(o *Ops)
+	// Routes also serves each operation as the host's HTTP API: POST
+	// /api/{path with slashes} (/api/blog/posts/list), authenticated as
+	// this server is. The API is one per host while a host may have several
+	// MCP servers (one per panel, a public one with fewer operations), so
+	// one server turns it on; two serving one path do not start.
+	Routes bool
 	// Instructions replace the server's instructions to the agent. Empty
 	// keeps the default: the panel tools' guide, or with NoPanelTools a
 	// neutral line that names none of them.
@@ -196,6 +201,9 @@ func (s *Server) Register(app *laravel.Registrar) error {
 			route.Post(prefix+"/"+s.path()+"/describe", s.serveDescribe)
 		}
 		for _, op := range s.reg.visible(false) {
+			if !s.config.Routes {
+				break
+			}
 			route.Post("/"+strings.ReplaceAll(op.Path, ".", "/"), s.serveOp(op.Path))
 		}
 	})

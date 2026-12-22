@@ -10,6 +10,7 @@ import (
 	"github.com/DiVotek/tbtop/packages/go/admin"
 	"github.com/DiVotek/tbtop/packages/go/admin/mcp"
 	laravel "go.laravel.com"
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/laraveltest"
@@ -149,6 +150,7 @@ func blogClientLogging(t *testing.T, published *[]int, calls *[]string) *laravel
 				},
 				ReadOnly: func(_ *web.Request, user any) bool { return user == "reader" },
 				Ops:      blogOps(published, calls),
+				Routes:   true,
 			}),
 		},
 	}, laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite://" + filepath.Join(t.TempDir(), "app.sqlite")}))
@@ -373,6 +375,30 @@ func TestRunWithOnlyOpsDescribesNoAdminObject(t *testing.T) {
 	if strings.Contains(res.Body, "admin panel") || strings.Contains(res.Body, "declare const admin") ||
 		!strings.Contains(res.Body, "The operations live in namespaces") || !strings.Contains(res.Body, "- blog: The blog.") {
 		t.Fatalf("got %s", res.Body)
+	}
+}
+
+// The HTTP API is the host's, one per host: the server with Routes serves
+// it, another MCP server with the same operations serves only MCP, and two
+// with Routes do not start.
+func TestOneServerServesTheOperationsOverHTTP(t *testing.T) {
+	admins, public := panel("posts"), &admin.Panel{ID: "shop", Prefix: "/shop", AllowGuests: true}
+	options := func(routes bool) laravel.Options {
+		return laravel.Options{Packages: []laravel.Package{
+			admin.New(admins, public),
+			mcp.New(admins, mcp.Config{Authenticate: func(*web.Request) any { return "u" }, Ops: blogOps(&[]int{}, &[]string{}), Routes: true}),
+			mcp.New(public, mcp.Config{Authenticate: func(*web.Request) any { return "guest" }, ReadOnly: func(*web.Request, any) bool { return true },
+				Ops: blogOps(&[]int{}, &[]string{}), Routes: routes}),
+		}}
+	}
+	client := laraveltest.New(t, options(false))
+	client.PostJSON("/api/blog/posts/publish", map[string]any{"id": 1}).AssertOK() // as the admins' server, which serves it
+	res := client.PostJSON("/api/shop/mcp", rpc("tools/call", map[string]any{"name": "run", "arguments": map[string]any{"code": `return describe("blog.posts")`}})).AssertOK()
+	if !strings.Contains(res.Body, "function list(") || strings.Contains(res.Body, "function publish(") {
+		t.Fatalf("the public server's describe: %s", res.Body)
+	}
+	if _, err := laravel.New(laravel.Options{Config: laraveltest.Config(), Env: config.NewEnv(nil), Packages: options(true).Packages}); err == nil {
+		t.Fatal("two servers serving /api/blog/posts/list started")
 	}
 }
 
