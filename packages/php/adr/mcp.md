@@ -148,6 +148,9 @@ domain: mcp
   over `Codemode.MaxResultBytes` (64 KiB) answers `{truncated, bytes, head, hint}`, Go
   first: an agent that lists too much
   learns to project or sum in the script, and the answer stays within the model's context.
+  An operation from a JSON schema names its answer's Go type with `Op.Returns`, so describe
+  types every answer a script reads next instead of `any`; the answer is not checked against
+  it at run time, a host test that compares real answers with describe holds the two together.
 
 ## Why
 
