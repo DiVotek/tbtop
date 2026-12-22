@@ -117,14 +117,8 @@ function describe(tools: McpTool[], timeoutMs: number, maxCalls: number): string
 	return `Experimental. Run JavaScript (ES2020 syntax, synchronous) against this admin panel, for work that takes many calls: loops, bulk edits, reading many rows. The tools are functions on \`admin\` taking the tool's arguments and returning its answer; a refusal throws an Error whose message is the tool's JSON answer ({message, errors?}). \`return\` a value to get it back; console.log lines come back too. Fresh sandbox each run, no network or files, and no transaction: each call takes effect as it returns, so when the script stops on an error the earlier calls stay done (the error names how many ran; read the data before retrying). ${timeoutMs / 1000}s and ${maxCalls} calls at most.\n\n${declaration(tools)}\n`;
 }
 
-const fromText = (result: ToolResult): unknown => {
-	const text = result.content[0]?.text ?? "null";
-	try {
-		return JSON.parse(text);
-	} catch {
-		return text;
-	}
-};
+/** Every tool answers JSON text, as in Go and Rust: anything else is a bug and throws. */
+const fromText = (result: ToolResult): unknown => JSON.parse(result.content[0]?.text ?? "null");
 
 const answerText = (body: Record<string, unknown>, isError = false): ToolResult => ({
 	content: [{ type: "text", text: JSON.stringify(body) }],
