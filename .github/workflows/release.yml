@@ -129,6 +129,12 @@ jobs:
         run: |
           v="$(node -p "require('./package.json').version")"
           echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          # A pre-release (1.0.0-rc.1) goes to npm's "next" dist-tag and is a GitHub
+          # pre-release, so "latest" stays on the last stable version.
+          case "$v" in
+            *-*) echo "npm_tag=next" >> "$GITHUB_OUTPUT"; echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "npm_tag=latest" >> "$GITHUB_OUTPUT"; echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
           echo "resolved version $v"
 
       # Checked before anything is published: a mismatch found after the
@@ -194,13 +200,15 @@ jobs:
       # Skips a version already on npm, so a re-run after a later step failed
       # (e.g. the node package below) does not die here.
       - name: Publish to npm
+        env:
+          NPM_TAG: ${{ steps.ver.outputs.npm_tag }}
         run: |
           name="$(node -p "require('./package.json').name")"
           v="$(node -p "require('./package.json').version")"
           if npm view "$name@$v" version >/dev/null 2>&1; then
             echo "$name@$v is already on npm, skipping"
           else
-            npm publish
+            npm publish --tag "$NPM_TAG"
           fi
 
       # @tbtop/admin (node) ships lockstep with the client (version checked
@@ -212,6 +220,8 @@ jobs:
 
       - name: Publish @tbtop/admin (node) to npm
         working-directory: packages/node
+        env:
+          NPM_TAG: ${{ steps.ver.outputs.npm_tag }}
         run: |
           v="$(node -p "require('./package.json').version")"
           if npm view "@tbtop/admin@$v" version >/dev/null 2>&1; then
@@ -219,8 +229,8 @@ jobs:
           else
             # The earlier, unrelated @tbtop/admin left 0.10.0 on npm; npm 11
             # refuses to move "latest" to a lower version unless --tag is
-            # explicit. Our release is always the new latest.
-            npm publish --tag latest
+            # explicit. A stable release is always the new latest.
+            npm publish --tag "$NPM_TAG"
           fi
 
       # Re-check right before tagging: the earlier check ran before npm publish,
@@ -273,4 +283,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.ver.outputs.tag }}
-        run: gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+          PRERELEASE: ${{ steps.ver.outputs.prerelease }}
+        run: |
+          flags=()
+          [ "$PRERELEASE" = "true" ] && flags+=(--prerelease --latest=false)
+          gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${flags[@]}"
