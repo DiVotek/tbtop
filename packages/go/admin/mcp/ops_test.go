@@ -429,8 +429,10 @@ func TestAnAPIsMiddlewareWrapsItsCalls(t *testing.T) {
 	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
 		mcp.NewAPI(mcp.APIConfig{Authenticate: func(*web.Request) any { return "u" }, Middleware: []mcp.Middleware{stamped}, Ops: blogOps(&[]int{}, &[]string{})}),
 	}})
-	if res := client.PostJSON("/api/blog/posts/publish", map[string]any{"id": 3}).AssertOK(); res.Body != `{"path":"blog.posts.publish","value":{"published":3}}` {
-		t.Fatalf("got %s", res.Body)
+	res := client.PostJSON("/api/blog/posts/publish", map[string]any{"id": 3}).AssertOK()
+	var got map[string]any
+	if json.Unmarshal([]byte(res.Body), &got) != nil || toJSON(got) != `{"path":"blog.posts.publish","value":{"published":3}}` {
+		t.Fatalf("got %s", res.Body) // keys in any order: the map's
 	}
 }
 
