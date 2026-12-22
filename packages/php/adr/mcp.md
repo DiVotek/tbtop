@@ -129,7 +129,9 @@ domain: mcp
   An opt-in FFI engine or a host-plugged engine was set aside until after 1.0 (Max,
   2026-12-21); agents on PHP panels call the three tools directly.
 - **Operations registry behind `run` (Go first, experimental).** A package declares an
-  operation once (`mcp.NewOp("blog.posts.list", …)`, typed input and answer); the server
+  operation once, grouped as routes are (`o.Prefix("blog").Describe(…).Middleware(…).Group(…)`,
+  `o.Read("list", …)` / `o.Write`, typed input and answer; middleware runs per call, since one
+  script makes many calls in one request); the server
   serves it as a function at its path in the `run` sandbox, as a level of the script's
   `describe(path)` (TypeScript printed from the Go types by reflection), and as
   `POST /api/blog/posts/list`. No MCP tool per operation (tool-per-thing, see above) and one

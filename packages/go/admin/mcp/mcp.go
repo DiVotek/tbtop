@@ -24,7 +24,8 @@
 // does the work of many round trips; see Codemode for its limits.
 //
 // Config.Ops (experimental) is a registry of operations a package declares
-// once with NewOp: each is a function at its path in the run tool
+// once, grouped as routes are (Ops.Prefix, Describe, Middleware, Group,
+// Read, Write): each is a function at its path in the run tool
 // (blog.posts.list(args)), a level of the script's describe(path), and a
 // POST /api/blog/posts/list route behind the same auth. A list operation
 // embeds List and filters with Fields.Apply: the agent's Where tree
@@ -89,13 +90,12 @@ type Config struct {
 	// the other tools of this server as admin.<name>(args) (see Codemode).
 	// nil leaves it off.
 	Codemode *Codemode
-	// Ops are the registry's operations (see Op): functions at their path in
-	// the run tool (blog.posts.list(args)), levels of its describe(path),
-	// and POST /api/{path with slashes} routes (/api/blog/posts/list).
-	// Ops turn the run tool on; a nil Codemode takes its defaults.
-	Ops []Op
-	// Namespaces describe the levels above the Ops for describe.
-	Namespaces []Namespace
+	// Ops declares the registry's operations (see Ops): functions at their
+	// path in the run tool (blog.posts.list(args)), levels of its
+	// describe(path), and POST /api/{path with slashes} routes
+	// (/api/blog/posts/list). Operations turn the run tool on; a nil
+	// Codemode takes its defaults.
+	Ops func(o *Ops)
 	// Instructions replace the server's instructions to the agent. Empty
 	// keeps the default: the panel tools' guide, or with NoPanelTools a
 	// neutral line that names none of them.
@@ -151,12 +151,16 @@ func (s *Server) Register(app *laravel.Registrar) error {
 	if s.config.Authenticate == nil {
 		return errors.New("mcp: Config.Authenticate is required: without it the panel would be served to anyone")
 	}
-	reg, err := newRegistry(s.config.Ops, s.config.Namespaces)
+	ops, namespaces, err := collectOps(s.config.Ops)
+	if err != nil {
+		return err
+	}
+	reg, err := newRegistry(ops, namespaces)
 	if err != nil {
 		return err
 	}
 	s.reg = reg
-	if len(s.config.Ops) > 0 && s.config.Codemode == nil {
+	if len(ops) > 0 && s.config.Codemode == nil {
 		s.config.Codemode = &Codemode{}
 	}
 	builtIn := []string{"search", "query", "execute"}

@@ -50,40 +50,66 @@ var postFields = mcp.Fields{
 }
 
 // blogOps is a small blog's registry: posts to list (filtered by the agent)
-// and to publish, under one namespace with a line of its own.
-func blogOps(published *[]int) []mcp.Op {
-	return []mcp.Op{
-		mcp.NewOp("blog.posts.list", "List posts, newest first.", mcp.Reads,
-			func(r *web.Request, in listPosts) (mcp.Page[post], error) {
-				q, err := postFields.Apply(db.Table("posts"), in.List, "posts.id")
-				if err != nil {
-					return mcp.Page[post]{}, err
-				}
-				var rows []post
-				if err := q.GetInto(r.Context(), &rows); err != nil {
-					return mcp.Page[post]{}, err
-				}
-				for i := range rows {
-					if err := db.Table("post_tags").Select("name").WhereEq("post_id", rows[i].ID).OrderBy("name").GetInto(r.Context(), &rows[i].Tags); err != nil {
-						return mcp.Page[post]{}, err
-					}
-				}
+// and to publish, under namespaces with a line of their own; publishing
+// goes through a middleware that refuses "intern" and logs every call.
+func blogOps(published *[]int, calls *[]string) func(o *mcp.Ops) {
+	logCalls := mcp.MiddlewareFunc(func(c *mcp.Call, next mcp.Next) (any, error) {
+		*calls = append(*calls, c.Path)
 
-				return mcp.PageOf(rows, in.List), nil
-			}).WithFields(postFields),
-		mcp.NewOp("blog.posts.publish", "Publish a post.\nIts readers are notified.", mcp.Writes,
-			func(_ *web.Request, in publishPost) (map[string]any, error) {
-				if in.ID == 404 {
-					return nil, &admin.HTTPError{Status: 422, Body: map[string]any{"errors": map[string]any{"id": []any{"No such post."}}}}
-				}
-				*published = append(*published, in.ID)
+		return next(c)
+	})
+	editorsOnly := mcp.MiddlewareFunc(func(c *mcp.Call, next mcp.Next) (any, error) {
+		if c.Request.Header.Get("X-User") == "intern" && c.Writes {
+			return nil, &admin.HTTPError{Status: 403, Message: "Editors only."}
+		}
 
-				return map[string]any{"published": in.ID}, nil
-			}),
+		return next(c)
+	})
+
+	return func(o *mcp.Ops) {
+		o.Prefix("blog").Describe("The blog. Posts and their tags.").Middleware(logCalls).Group(func(o *mcp.Ops) {
+			o.Prefix("posts").Describe("Posts.").Middleware(editorsOnly).Group(func(o *mcp.Ops) { posts(o, published) })
+		})
 	}
 }
 
+func posts(o *mcp.Ops, published *[]int) {
+	o.Read("list", "List posts, newest first.",
+		func(r *web.Request, in listPosts) (mcp.Page[post], error) {
+			q, err := postFields.Apply(db.Table("posts"), in.List, "posts.id")
+			if err != nil {
+				return mcp.Page[post]{}, err
+			}
+			var rows []post
+			if err := q.GetInto(r.Context(), &rows); err != nil {
+				return mcp.Page[post]{}, err
+			}
+			for i := range rows {
+				if err := db.Table("post_tags").Select("name").WhereEq("post_id", rows[i].ID).OrderBy("name").GetInto(r.Context(), &rows[i].Tags); err != nil {
+					return mcp.Page[post]{}, err
+				}
+			}
+
+			return mcp.PageOf(rows, in.List), nil
+		}).WithFields(postFields)
+	o.Write("publish", "Publish a post.\nIts readers are notified.",
+		func(_ *web.Request, in publishPost) (map[string]any, error) {
+			if in.ID == 404 {
+				return nil, &admin.HTTPError{Status: 422, Body: map[string]any{"errors": map[string]any{"id": []any{"No such post."}}}}
+			}
+			*published = append(*published, in.ID)
+
+			return map[string]any{"published": in.ID}, nil
+		})
+}
+
 func blogClient(t *testing.T, published *[]int) *laraveltest.Client {
+	t.Helper()
+
+	return blogClientLogging(t, published, &[]string{})
+}
+
+func blogClientLogging(t *testing.T, published *[]int, calls *[]string) *laraveltest.Client {
 	t.Helper()
 	p := panel("posts")
 	client := laraveltest.New(t, laravel.Options{
@@ -98,9 +124,8 @@ func blogClient(t *testing.T, published *[]int) *laraveltest.Client {
 
 					return nil
 				},
-				ReadOnly:   func(_ *web.Request, user any) bool { return user == "reader" },
-				Ops:        blogOps(published),
-				Namespaces: []mcp.Namespace{{Path: "blog", Description: "The blog. Posts and their tags."}, {Path: "blog.posts", Description: "Posts."}},
+				ReadOnly: func(_ *web.Request, user any) bool { return user == "reader" },
+				Ops:      blogOps(published, calls),
 			}),
 		},
 	}, laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite://" + filepath.Join(t.TempDir(), "app.sqlite")}))
@@ -220,6 +245,22 @@ func TestAReadOnlyCallerNeitherSeesNorCallsAWriteOp(t *testing.T) {
 	}
 }
 
+func TestAGroupsMiddlewareWrapsEachCallInAScriptAndOverHTTP(t *testing.T) {
+	published, calls := []int{}, []string{}
+	client := blogClientLogging(t, &published, &calls)
+	got := run(t, client, "intern", `
+		const listed = blog.posts.list({ fields: ["id"], limit: 1 }).items.length;
+		try { blog.posts.publish({ id: 1 }); } catch (e) { return [listed, e.message]; }`)
+	if !strings.HasPrefix(toJSON(got.body["result"]), `[1,`) || !strings.Contains(toJSON(got.body["result"]), "Forbidden: Editors only.") || len(published) != 0 {
+		t.Fatalf("got %s, published %v", toJSON(got.body["result"]), published)
+	}
+	client.WithHeader("X-User", "intern").PostJSON("/api/blog/posts/publish", map[string]any{"id": 1}).AssertStatus(403)
+	client.WithHeader("X-User", "editor").PostJSON("/api/blog/posts/publish", map[string]any{"id": 1}).AssertOK()
+	if strings.Join(calls, " ") != "blog.posts.list blog.posts.publish blog.posts.publish blog.posts.publish" || len(published) != 1 {
+		t.Fatalf("calls %v, published %v", calls, published)
+	}
+}
+
 func TestEachOpIsAnHTTPRouteAtItsPath(t *testing.T) {
 	published := []int{}
 	client := blogClient(t, &published)
@@ -258,13 +299,21 @@ func TestOpsTurnRunOnAndItsDescriptionNamesTheRoots(t *testing.T) {
 
 func TestARegistryThatCannotServeDoesNotStart(t *testing.T) {
 	call := func(*web.Request, map[string]any) (any, error) { return nil, nil }
+	ops := func(paths ...string) func(o *mcp.Ops) {
+		return func(o *mcp.Ops) {
+			for _, path := range paths {
+				o.Add(mcp.Op{Path: path, Call: call})
+			}
+		}
+	}
 	for name, config := range map[string]mcp.Config{
-		"twice":           {Ops: []mcp.Op{{Path: "blog.posts.list", Call: call}, {Path: "blog.posts.list", Call: call}}},
-		"admin root":      {Ops: []mcp.Op{{Path: "admin.posts.list", Call: call}}},
-		"one segment":     {Ops: []mcp.Op{{Path: "list", Call: call}}},
-		"snake case":      {Ops: []mcp.Op{{Path: "blog.posts.make_draft", Call: call}}},
-		"op and level":    {Ops: []mcp.Op{{Path: "blog.posts", Call: call}, {Path: "blog.posts.list", Call: call}}},
-		"empty namespace": {Ops: []mcp.Op{{Path: "blog.posts.list", Call: call}}, Namespaces: []mcp.Namespace{{Path: "shop"}}},
+		"twice":        {Ops: ops("blog.posts.list", "blog.posts.list")},
+		"admin root":   {Ops: ops("admin.posts.list")},
+		"one segment":  {Ops: ops("list")},
+		"snake case":   {Ops: ops("blog.posts.make_draft")},
+		"op and level": {Ops: ops("blog.posts", "blog.posts.list")},
+		"no call":      {Ops: func(o *mcp.Ops) { o.Prefix("blog").Add(mcp.Op{Path: "list"}) }},
+		"top describe": {Ops: func(o *mcp.Ops) { o.Describe("Everything.").Add(mcp.Op{Path: "blog.list", Call: call}) }},
 	} {
 		config.Authenticate = func(*web.Request) any { return "u" }
 		if err := start(mcp.New(panel(), config)); err == nil {
@@ -279,12 +328,14 @@ func TestAnOpFromASchemaIsDescribedFromIt(t *testing.T) {
 		admin.New(p),
 		mcp.New(p, mcp.Config{
 			Authenticate: func(*web.Request) any { return "u" },
-			Ops: []mcp.Op{{Path: "blog.tags.rename", Description: "Rename a tag.", Writes: true,
-				Input: map[string]any{"type": "object", "required": []string{"id"}, "properties": map[string]any{
-					"id":   map[string]any{"type": "integer", "description": "The tag."},
-					"name": map[string]any{"type": []string{"string", "null"}},
-				}},
-				Call: func(_ *web.Request, args map[string]any) (any, error) { return args, nil }}},
+			Ops: func(o *mcp.Ops) {
+				o.Prefix("blog.tags").Add(mcp.Op{Path: "rename", Description: "Rename a tag.", Writes: true,
+					Input: map[string]any{"type": "object", "required": []string{"id"}, "properties": map[string]any{
+						"id":   map[string]any{"type": "integer", "description": "The tag."},
+						"name": map[string]any{"type": []string{"string", "null"}},
+					}},
+					Call: func(_ *web.Request, args map[string]any) (any, error) { return args, nil }})
+			},
 		}),
 	}})
 	text := run(t, client, "u", `return describe("blog.tags")`).body["result"].(string)

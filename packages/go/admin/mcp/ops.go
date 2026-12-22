@@ -21,7 +21,8 @@ function at its path in the run tool's sandbox, a level of describe(path),
 and an HTTP route (POST /api/blog/posts/list). No MCP tool per operation:
 the agent reads the levels it needs and writes code against them. */
 
-// Op is one operation of the registry; build it with NewOp.
+// Op is one operation of the registry; Ops.Read and Ops.Write build it
+// from a typed function, Ops.Add takes one with a JSON schema.
 type Op struct {
 	// Path names the operation: dot-separated lower camelCase segments, the
 	// last one the function ("blog.posts.list"). The first segment is a
@@ -36,9 +37,9 @@ type Op struct {
 	// Fields are what a list operation's Where and Sort may name; describe
 	// prints them.
 	Fields Fields
-	// Input is the arguments' JSON schema, for an operation built without
-	// NewOp (from a tool's schema): describe prints it. NewOp's input type
-	// takes its place.
+	// Input is the arguments' JSON schema, for an operation added with
+	// Ops.Add (from a tool's schema): describe prints it. Read and Write
+	// take their input type instead.
 	Input map[string]any
 	// Call runs the operation as the authenticated user. Errors answer as
 	// a Tool's do.
@@ -53,21 +54,9 @@ type Namespace struct {
 	Path, Description string
 }
 
-// Writes and Reads say whether an operation changes data, for NewOp.
-const (
-	Writes = true
-	Reads  = false
-)
-
-// NewOp is an operation at path whose arguments decode into In and whose
-// answer is Out. describe prints In and Out as TypeScript from their json
-// tags: a field tagged `desc:"…"` carries that comment, one tagged
-// `mcp:"required"` is required (the others are optional), and a key the
-// type lacks is refused, naming the keys it takes.
-//
-//	mcp.NewOp("blog.series.publish", "Publish the articles of a series in order.", mcp.Writes,
-//		func(r *web.Request, in PublishSeries) (*Series, error) { … })
-func NewOp[In, Out any](path, description string, writes bool, fn func(r *web.Request, in In) (Out, error)) Op {
+// newOp is an operation at path whose arguments decode into In and whose
+// answer is Out.
+func newOp[In, Out any](path, description string, writes bool, fn func(r *web.Request, in In) (Out, error)) Op {
 	return Op{
 		Path: path, Description: description, Writes: writes,
 		in: reflect.TypeFor[In](), out: reflect.TypeFor[Out](),
@@ -82,8 +71,8 @@ func NewOp[In, Out any](path, description string, writes bool, fn func(r *web.Re
 	}
 }
 
-// WithFields is op with the fields its Where and Sort may name.
-func (op Op) WithFields(fields Fields) Op {
+// WithFields sets the fields op's Where and Sort may name.
+func (op *Op) WithFields(fields Fields) *Op {
 	op.Fields = fields
 
 	return op
