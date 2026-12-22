@@ -95,13 +95,14 @@ createAdmin({
 	disks: { public: localDisk("storage/app/public", "/storage") },
 	secret: process.env.APP_KEY, // signs private file URLs
 	images: sharpImages(sharp), // only when a field uses convertTo()
-	sanitizeSvg: (svg) => DOMPurify.sanitize(svg), // without it SVG is refused
+	sanitizeSvg: (svg) => DOMPurify.sanitize(svg), // optional: replaces the built-in sanitizer
 });
 ```
 
 `memoryDisk()` and `r2Disk(bucket, publicUrl)` come from the main entry. The
 host serves public files itself (`/storage/...`); private ones stream through
-the admin on signed, expiring URLs. There is no media library.
+the admin on signed, expiring URLs. The media library has its own page:
+[Media library](media.md).
 
 ## Notifications
 

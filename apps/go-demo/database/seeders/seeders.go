@@ -28,7 +28,7 @@ func database(ctx context.Context) error {
 
 	admin, _, err := model.UpdateOrCreate[models.User](ctx,
 		db.Values{"email": "admin@admin.com"},
-		db.Values{"name": "Admin", "password": password, "role": "admin"},
+		db.Values{"name": "Admin", "password": password, "role": "admin", "email_verified_at": date.Now(ctx)},
 	)
 	if err != nil {
 		return err
@@ -89,7 +89,7 @@ func seedLocations(ctx context.Context, password string) error {
 			for _, person := range c.people {
 				_, _, err := model.UpdateOrCreate[models.User](ctx,
 					db.Values{"email": slug(person) + "@demo.test"},
-					db.Values{"name": person, "password": password, "role": "user", "city_id": city.ID},
+					db.Values{"name": person, "password": password, "role": "user", "city_id": city.ID, "email_verified_at": date.Now(ctx)},
 				)
 				if err != nil {
 					return err

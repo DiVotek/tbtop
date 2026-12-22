@@ -1,5 +1,6 @@
 import { trans } from "../../i18n";
 import { HttpError } from "../http";
+import { sanitizeSvg } from "../media/svg";
 import { diskFor, type FieldConfig, type UploadOptions } from "./config";
 import { allowsMime, sniffMime } from "./mime";
 import type { Bytes } from "./storage";
@@ -65,14 +66,20 @@ export async function storeUpload(
 }
 
 async function sanitizedSvg(bytes: Bytes, options: UploadOptions): Promise<Bytes> {
-	if (options.sanitizeSvg === undefined) {
-		throw reject("media.errors.mime_not_allowed");
-	}
-	const clean = await options.sanitizeSvg(new TextDecoder().decode(bytes));
-	if (!clean.includes("<svg")) {
+	const clean = await cleanSvg(bytes, options);
+	if (clean === null) {
 		throw reject("media.errors.svg_invalid");
 	}
-	return new TextEncoder().encode(clean) as Bytes;
+	return clean;
+}
+
+/** The host's sanitizeSvg, else the built-in one; null when the file is no usable SVG. */
+export async function cleanSvg(bytes: Bytes, options: UploadOptions): Promise<Bytes | null> {
+	const sanitize = options.sanitizeSvg ?? sanitizeSvg;
+	const clean = await Promise.resolve(new TextDecoder().decode(bytes))
+		.then(sanitize)
+		.catch(() => null);
+	return clean?.includes("<svg") === true ? (new TextEncoder().encode(clean) as Bytes) : null;
 }
 
 function convert(bytes: Bytes, config: FieldConfig, options: UploadOptions) {
@@ -82,13 +89,13 @@ function convert(bytes: Bytes, config: FieldConfig, options: UploadOptions) {
 }
 
 /** Str::random(40), as UploadedFile::hashName(). */
-function hashName(): string {
+export function hashName(): string {
 	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 	return [...crypto.getRandomValues(new Uint8Array(40))].map((b) => alphabet[b % 62]).join("");
 }
 
 /** From the sniffed type; else a client extension from PASSTHROUGH, never one a browser renders. */
-function extension(file: File, mime: string): string {
+export function extension(file: { name: string }, mime: string): string {
 	const known = EXTENSIONS[mime];
 	if (known !== undefined) {
 		return known;

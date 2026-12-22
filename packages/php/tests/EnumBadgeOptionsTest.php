@@ -117,10 +117,10 @@ it('badge expands an enum into value-keyed maps', function () {
         ->and($intJson)->toContain('"badge":{"colors":{"0":"gray","1":"danger"},"labels":{"0":"Low","1":"High"}}');
 });
 
-it('badge reads old and new entries in one map', function () {
+it('badge reads descriptor entries', function () {
     [$node] = enumBadgeCapture(fn () => enumBadgeNode(Column::make('status')->badge([
-        'paid' => Color::Success,
-        'pending' => 'warning',
+        'paid' => ['color' => Color::Success],
+        'pending' => ['color' => 'warning'],
         'new' => ['label' => 'New', 'color' => Color::Info],
         'archived' => ['label' => 'Archived'],
         'void' => [],
@@ -134,24 +134,14 @@ it('badge reads old and new entries in one map', function () {
     ])->and($json)->toContain('"colors":{"1":"success","0":"gray"}');
 });
 
-it('old color map raises one deprecation', function () {
-    [, $caught] = enumBadgeCapture(function (): void {
-        Column::make('status')->badge(['paid' => Color::Success, 'pending' => 'warning', 'new' => ['label' => 'New']]);
-        DisplayValueBlock::make('x')->badge(['new' => ['color' => Color::Info]]);
-    });
-
-    expect($caught)->toHaveCount(1)
-        ->and($caught[0][0])->toBe(E_USER_DEPRECATED)
-        ->and($caught[0][1])->toContain('removed in 1.0')
-        ->and($caught[0][1])->toContain("['paid' => ['color' => Color::Success]]");
-});
-
 it('badge rejects a malformed entry', function (array|string $map, string $message) {
     expect(fn () => Column::make('status')->badge($map))
         ->toThrow(InvalidArgumentException::class, $message);
 })->with([
     'unknown key' => [['paid' => ['colour' => 'success']], '"colour" in the entry for value "paid"'],
-    'non Color|string|array value' => [['paid' => 42], 'entry for value "paid"'],
+    'non-array value' => [['paid' => 42], 'entry for value "paid"'],
+    'removed color-only entry' => [['paid' => Color::Success], 'must be a descriptor array'],
+    'removed color-only string' => [['paid' => 'success'], 'must be a descriptor array'],
     'non-string label' => [['paid' => ['label' => 5]], "'label' for value \"paid\""],
     'empty label' => [['paid' => ['label' => '']], "'label' for value \"paid\""],
     'non Color|string color' => [['paid' => ['color' => 5]], "'color' for value \"paid\""],

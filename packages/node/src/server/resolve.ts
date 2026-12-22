@@ -31,5 +31,7 @@ export async function resolvePage(page: PageDef, ctx: ViewCtx): Promise<Resolved
 	}
 	const s = new S();
 	const tree = await page.view(s, ctx);
-	return { page, ctx, s, tree, headerActions: page.headerActions?.(s, ctx) ?? [] };
+	const headerActions = page.headerActions?.(s, ctx) ?? [];
+	s.assertUniqueNames();
+	return { page, ctx, s, tree, headerActions };
 }

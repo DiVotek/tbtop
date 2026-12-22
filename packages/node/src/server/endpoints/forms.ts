@@ -19,6 +19,7 @@ import { bindUploads } from "../uploads/bind";
 import { emptyToNull } from "../validation/data";
 import { validate } from "../validation/validator";
 import { readInput } from "./input";
+import { isErrors, thrownErrors } from "./thrownErrors";
 import { arg, type Endpoint, type EndpointCtx } from "./types";
 import { declaredKeysOnly, validated } from "./validateWith";
 
@@ -93,7 +94,13 @@ export async function submitFormOutcome(
 	if (!outcome.ok) {
 		return { errors: outcome.errors };
 	}
-	const result = await handler(baseCtx(ctx, { form: apply(outcome.validated) }));
+	const submitCtx = baseCtx(ctx, { form: apply(outcome.validated) });
+	const result = await Promise.resolve()
+		.then(() => handler(submitCtx))
+		.catch(thrownErrors);
+	if (isErrors(result)) {
+		return result;
+	}
 	if (typeof result === "string") {
 		return { redirect: result };
 	}

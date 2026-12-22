@@ -310,6 +310,7 @@ function postForm(s: S) {
 			s
 				.richtext("content")
 				.set("placeholder", "Start typing…")
+				.images()
 				.embeds([
 					Embed.make("callout")
 						.label("Callout")

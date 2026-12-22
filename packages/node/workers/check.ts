@@ -35,6 +35,13 @@ const PROBES: Probe[] = [
 		contains: "/admin/files/uploads/doc/view?path=docs%2F",
 	},
 	{
+		name: "media library upload (built-in SVG sanitizer)",
+		path: "/admin/api/media/upload",
+		init: { method: "POST", body: mediaBody() },
+		status: 201,
+		contains: '"mime":"image/svg+xml"',
+	},
+	{
 		name: "UI locale switch",
 		path: "/admin/locale",
 		init: {
@@ -61,11 +68,45 @@ const PROBES: Probe[] = [
 		status: 200,
 		contains: "Bun and TanStack",
 	},
+	{
+		name: "auth sign-in (rate limiter, session, remember cookie)",
+		path: "/auth/login/forms/login",
+		init: {
+			method: "POST",
+			body: JSON.stringify({ email: "check@x.dev", password: "pw", remember: true }),
+			headers: { "content-type": "application/json", "x-inertia": "true" },
+			redirect: "manual",
+		},
+		status: 303,
+	},
+	{
+		name: "auth reset link (HMAC token)",
+		path: "/auth/forgot-password/forms/forgot",
+		init: {
+			method: "POST",
+			body: JSON.stringify({ email: "check@x.dev" }),
+			headers: {
+				"content-type": "application/json",
+				"x-inertia": "true",
+				referer: "/auth/forgot-password",
+			},
+			redirect: "manual",
+		},
+		status: 303,
+		contains: "",
+	},
 ];
 
 function uploadBody(): FormData {
 	const body = new FormData();
 	body.append("file", new File(["%PDF-1.7"], "a.pdf"));
+	return body;
+}
+
+function mediaBody(): FormData {
+	const body = new FormData();
+	const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>x()</script><rect/></svg>';
+	body.append("file", new File([svg], "logo.svg"));
 	return body;
 }
 

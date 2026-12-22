@@ -381,6 +381,7 @@ fn post_form(s: &S) -> Node {
                 FormChild::from(
                     s.richtext("content")
                         .placeholder("Start typing…")
+                        .images()
                         .embeds([Embed::new("callout")
                             .label("Callout")
                             .icon("info")

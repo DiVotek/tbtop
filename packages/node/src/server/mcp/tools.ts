@@ -1,9 +1,12 @@
+import { currentContext, type FormBuilder } from "../../dsl";
 import type { ServerOptions } from "../endpoints";
 import { requireDriver } from "../endpoints/types";
+import type { MediaLibrary } from "../media/library";
 import type { PageDef } from "../page";
 import { runTable } from "../tableQuery";
 import { AgentError, answer } from "./answer";
 import { Execution } from "./execution";
+import type { FileKinds } from "./formFields";
 import { assertSendable } from "./formInput";
 import { assertNeedsSent, selectionKeys } from "./needs";
 import { type McpPages, pathParams, routeParams } from "./pages";
@@ -20,6 +23,15 @@ export interface ToolEnv {
 	report: (error: unknown) => void;
 	/** McpConfig.fetchRemote: with it, upload fields take `{url}`. */
 	fetchRemote?: FetchRemote;
+	/** The panel's media library: with it, media fields take `{url}` from users its gate lets in. */
+	media?: MediaLibrary | null;
+}
+
+/** The file kinds that take `{url}` for this call's user. */
+function fileKinds(env: ToolEnv): FileKinds {
+	const gate = env.media?.config.gate;
+	const media = env.media != null && (gate === undefined || currentContext().can(gate, []));
+	return [...(env.fetchRemote === undefined ? [] : ["upload"]), ...(media ? ["media"] : [])];
 }
 
 type Args = Record<string, unknown>;
@@ -43,7 +55,7 @@ async function search(env: ToolEnv, args: Args): Promise<Record<string, unknown>
 			title,
 			...(await describeSurface(resolved, {
 				withValues: args.values === true,
-				files: env.fetchRemote !== undefined,
+				files: fileKinds(env),
 			})),
 		};
 	}
@@ -72,7 +84,7 @@ async function listed(env: ToolEnv, page: PageDef): Promise<Record<string, unkno
 		return {
 			page: page.path,
 			title,
-			...(await briefSurface(resolved, env.fetchRemote !== undefined)),
+			...(await briefSurface(resolved, fileKinds(env))),
 		};
 	} catch (error) {
 		env.report(error);
@@ -96,7 +108,7 @@ async function query(env: ToolEnv, args: Args) {
 	const { resolved } = await open(env, args);
 	const options = await optionsLookup(resolved, args, {
 		options: env.options,
-		files: env.fetchRemote !== undefined,
+		files: fileKinds(env),
 	});
 	if (options !== null) {
 		return options;
@@ -118,26 +130,15 @@ async function query(env: ToolEnv, args: Args) {
 async function execute(env: ToolEnv, args: Args) {
 	const [slug = "", name = ""] = String(args.id ?? "").split(/:(.*)/s);
 	const target = await open(env, { page: slug, params: args.params });
-	const { fetchRemote } = env;
-	const { action, form } = await executable(target.resolved, name, fetchRemote !== undefined);
+	const files = fileKinds(env);
+	const { action, form } = await executable(target.resolved, name, files);
 	if (action !== null) {
 		const needs = (action.getSpec()?.needs as string[] | undefined) ?? [];
 		assertNeedsSent(`${slug}:${name}`, needs, args);
 	}
 	const execution = new Execution({ ...target, pages: env.pages, options: env.options });
-	let input = bag(args.form);
-	if (form !== null) {
-		assertSendable(form, input, fetchRemote !== undefined);
-		if (fetchRemote !== undefined) {
-			const remote = {
-				fetchRemote,
-				options: env.options,
-				session: execution.session,
-				report: env.report,
-			};
-			input = await fetchInto(form, input, remote);
-		}
-	}
+	const input =
+		form === null ? bag(args.form) : await formInput(env, { form, execution, files }, args);
 	if (action === null) {
 		return execution.form(name, input);
 	}
@@ -146,6 +147,29 @@ async function execute(env: ToolEnv, args: Args) {
 		name,
 		Object.fromEntries(Object.entries(payload).filter(([, v]) => Object.keys(v).length > 0)),
 	);
+}
+
+/** The form input with its `{url}` references stored, after checking file fields only change that way. */
+async function formInput(
+	env: ToolEnv,
+	at: { form: FormBuilder; execution: Execution; files: FileKinds },
+	args: Args,
+): Promise<Args> {
+	const { form, execution, files } = at;
+	const input = bag(args.form);
+	assertSendable(form, input, files);
+	if (files.length === 0) {
+		return input;
+	}
+	const remote = {
+		files,
+		fetchRemote: env.fetchRemote,
+		media: env.media ?? null,
+		options: env.options,
+		session: execution.session,
+		report: env.report,
+	};
+	return fetchInto(form, input, remote);
 }
 
 /** search / query / execute (TbtopMcpServer's tools), each answering through answer(). */

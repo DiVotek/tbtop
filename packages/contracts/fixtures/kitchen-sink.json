@@ -759,6 +759,7 @@
                                         "kind": "richtext",
                                         "options": {
                                             "placeholder": "Start typing\u2026",
+                                            "images": true,
                                             "embeds": [
                                                 {
                                                     "kind": "callout",

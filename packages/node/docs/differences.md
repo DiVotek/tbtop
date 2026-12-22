@@ -4,10 +4,11 @@ Same wire grammar, same React client, same DSL method names. What differs:
 
 - **Pages** are objects (`definePage`) with TanStack-style paths
   (`posts/$post/edit`), not classes with routes. The MCP page id is the path.
-- **Auth** is the host's: this package publishes no login or profile page
-  and has no guard. A login page writes the user into the session; the
-  profile page is a recipe ([Getting started](getting-started.md#profile)).
-  An auth library on top (`@tbtop/cms/better-auth`) may ship its own.
+- **Auth** pages are a panel option, not published files: `createAdmin({ auth })`
+  serves PHP's login, reset, profile, verification and 2FA pages over the host's
+  `AuthUserStore` and hasher; a page's `view(s, core)` replaces subclassing.
+  The 2FA secret is AES-GCM under `secret`, not Laravel's `encrypt()`, and reset
+  tokens are signed instead of stored ([Getting started](getting-started.md#sign-in)).
 - **Data** goes through a `QueryDriver`, not Eloquent. Model binding,
   `relationship()` auto-loading and soft-delete macros are the host's code.
 - **Creatable relations** take a required closure:
@@ -18,8 +19,10 @@ Same wire grammar, same React client, same DSL method names. What differs:
   database-bound are `hostRules`. An unknown rule throws. Input is trimmed
   and empty strings become null first, as Laravel's middleware does; a
   richtext document is not trimmed (`trimStrings` in [Data](data.md#validation)).
-- **No media library**: the `upload` field only. Image conversion is optional
-  through `sharp`.
+- **Media library**: images are resized by an adapter (`sharpMedia`), not GD;
+  without one they get dimensions but no variants. The URL import's DNS
+  guard runs on Bun and Node; on Workers the platform's fetch is used.
+  Go's `AddMedia` keys and `LinkMedia` are not ported.
 - **Translations** are copied from the PHP lang files (`bun run sync:lang`).
 - **Presentation closures**: PHP setters such as `label()`, `tooltip()` or
   `Stat::description()` also take a closure resolved at serialization (#388).
