@@ -363,7 +363,7 @@ func TestTheMemoryLimitStopsAScriptThatAllocates(t *testing.T) {
 	}
 	got = run(t, codemodeClient(t, &mcp.Codemode{MemoryBytes: 32 << 20}, &saved), "ada",
 		`const a = []; try { for (let i = 0; ; i++) a.push({ i, s: "v" + i }); } catch (e) { return "caught"; }`)
-	if !got.isError || got.body["message"] != "The script stopped after 0 calls: The script's heap grew past 32 MiB." {
+	if !got.isError || got.body["message"] != "The script stopped after 0 calls: The script used more than 32 MiB." {
 		t.Fatalf("got %s", toJSON(got.body))
 	}
 }

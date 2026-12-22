@@ -351,7 +351,7 @@ func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call
 			panic(p.value)
 		}
 		if errors.Is(err, moejs.ErrMemoryLimit) && b.stopped == "" {
-			b.stopped = fmt.Sprintf("The script's heap grew past %d MiB.", c.memoryBytes()>>20)
+			b.stopped = fmt.Sprintf("The script used more than %d MiB.", c.memoryBytes()>>20)
 		}
 	}
 	var internal *moejs.InternalError
