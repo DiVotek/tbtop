@@ -21,7 +21,7 @@ func skeleton(t *testing.T) string {
 	files := map[string]string{
 		"go.mod":           "module app\n\ngo 1.27\n",
 		"bootstrap/app.go": string(bootstrap),
-		"models/user.go": "package models\n\nimport \"context\"\n\ntype User struct{ ID int64 }\n\n" +
+		"models/user.go": "package models\n\nimport \"context\"\n\nimport \"time\"\n\ntype User struct {\n\tID int64\n\tName, Email, Password string\n\tEmailVerifiedAt *time.Time\n}\n\n" +
 			"func CurrentUser(ctx context.Context) *User { return nil }\n",
 		"commands/commands.go": "package commands\n\nimport laravel \"go.laravel.com\"\n\nvar All = []laravel.Command{\n\t&Inspire{},\n}\n",
 		"database/migrations/migrations.go": "package migrations\n\nimport \"go.laravel.com/db\"\n\nvar All = []db.Migration{\n" +
@@ -155,5 +155,14 @@ func TestInstallRefusals(t *testing.T) {
 	_ = os.Remove(filepath.Join(dir, "models/user.go"))
 	if out := runInstall(t, dir); !strings.Contains(out, "No models.User") {
 		t.Errorf("no warning without a User model:\n%s", out)
+	}
+	// A User without the fields admin:user sets is no User for it either.
+	dir = skeleton(t)
+	thin := "package models\n\nimport \"context\"\n\ntype User struct{ ID int64 }\n\nfunc CurrentUser(ctx context.Context) *User { return nil }\n"
+	if err := os.WriteFile(filepath.Join(dir, "models/user.go"), []byte(thin), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := runInstall(t, dir); !strings.Contains(out, "EmailVerifiedAt") {
+		t.Errorf("no warning for a User without Password and EmailVerifiedAt:\n%s", out)
 	}
 }
