@@ -24,9 +24,32 @@ type fieldInfo struct {
 	omitempty bool
 	required  bool
 	desc      string
+	depth     int
 }
 
+// structFields is t's JSON keys in order; a key an embedded struct shares
+// with a shallower field is the shallower one's, as encoding/json has it.
 func structFields(t reflect.Type) []fieldInfo {
+	all := embeddedFields(t, 0)
+	shallowest := map[string]int{}
+	for _, f := range all {
+		if d, ok := shallowest[f.name]; !ok || f.depth < d {
+			shallowest[f.name] = f.depth
+		}
+	}
+	out := make([]fieldInfo, 0, len(all))
+	seen := map[string]bool{}
+	for _, f := range all {
+		if f.depth == shallowest[f.name] && !seen[f.name] {
+			seen[f.name] = true
+			out = append(out, f)
+		}
+	}
+
+	return out
+}
+
+func embeddedFields(t reflect.Type, depth int) []fieldInfo {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
@@ -43,7 +66,7 @@ func structFields(t reflect.Type) []fieldInfo {
 		name, opts, _ := strings.Cut(tag, ",")
 		if f.Anonymous && name == "" {
 			if inner := f.Type; inner.Kind() == reflect.Struct || (inner.Kind() == reflect.Pointer && inner.Elem().Kind() == reflect.Struct) {
-				out = append(out, structFields(inner)...)
+				out = append(out, embeddedFields(inner, depth+1)...)
 
 				continue
 			}
@@ -57,6 +80,7 @@ func structFields(t reflect.Type) []fieldInfo {
 			omitempty: strings.Contains(opts, "omitempty") || strings.Contains(opts, "omitzero"),
 			required:  f.Tag.Get("mcp") == "required",
 			desc:      f.Tag.Get("desc"),
+			depth:     depth,
 		})
 	}
 
@@ -126,7 +150,7 @@ func (d *tsDefs) of(t reflect.Type, input bool) string {
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
 		reflect.Float32, reflect.Float64:
 		if t.Implements(marshaler) || reflect.PointerTo(t).Implements(marshaler) {
-			return "any"
+			return marshaled(t)
 		}
 
 		return "number"
@@ -147,7 +171,7 @@ func (d *tsDefs) of(t reflect.Type, input bool) string {
 			return d.of(f.Type, input) // a JSON column wrapper (db.JSON[T]) writes its V
 		}
 		if !t.Implements(byFieldsType) && (t.Implements(marshaler) || reflect.PointerTo(t).Implements(marshaler)) {
-			return "any"
+			return marshaled(t)
 		}
 		if t.Name() == "" {
 			return d.object(t, input, "")
@@ -191,6 +215,7 @@ func (d *tsDefs) object(t reflect.Type, input bool, indent string) string {
 		if !input && !f.omitempty && f.typ.Kind() == reflect.Pointer && typ != "any" {
 			typ += " | null" // an answer writes a nil pointer as null
 		}
+		typ = strings.ReplaceAll(typ, "\n", "\n"+indent+"  ") // a nested object, printed at the top
 		if f.desc != "" {
 			lines = append(lines, indent+"  /** "+f.desc+" */")
 		}
@@ -198,6 +223,26 @@ func (d *tsDefs) object(t reflect.Type, input bool, indent string) string {
 	}
 
 	return "{\n" + strings.Join(lines, "\n") + "\n" + indent + "}"
+}
+
+// marshaled is the TypeScript of a type that writes its own JSON, read off
+// what its zero value writes: a decimal written as text is a string. A zero
+// value that writes null, an object or an array says nothing: any.
+func marshaled(t reflect.Type) string {
+	raw, err := json.Marshal(reflect.New(t).Interface())
+	if err != nil || len(raw) == 0 {
+		return "any"
+	}
+	switch raw[0] {
+	case '"':
+		return "string"
+	case 't', 'f':
+		return "boolean"
+	case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		return "number"
+	}
+
+	return "any"
 }
 
 // definitions is the interfaces the printed types named, in order.

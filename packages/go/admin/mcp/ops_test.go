@@ -2,6 +2,7 @@ package mcp_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,7 +22,26 @@ type post struct {
 	Views int                           `db:"views" json:"views"`
 	Tags  []tag                         `db:"-" json:"tags"`
 	Meta  jsonColumn[map[string]string] `db:"-" json:"meta,omitempty"`
+	Score decimal                       `db:"-" json:"score"`
+	Stats struct {
+		Words   int `json:"words"`
+		Reading struct {
+			Minutes int `json:"minutes"`
+		} `json:"reading"`
+	} `db:"-" json:"stats"`
+	counted `db:"-"`
 }
+
+// counted is embedded: its views key is post's own, as encoding/json has it.
+type counted struct {
+	Views  string `json:"views"`
+	Shares int    `json:"shares"`
+}
+
+// decimal writes itself as text, as a decimal type does.
+type decimal struct{ units int64 }
+
+func (d decimal) MarshalJSON() ([]byte, error) { return json.Marshal(fmt.Sprint(d.units)) }
 
 type tag struct {
 	Name string `db:"name" json:"name"`
@@ -197,12 +217,17 @@ func TestDescribePrintsOneLevelAtATime(t *testing.T) {
 		"  /** The post to publish. */\n  id: number;\n  note?: string;",
 		"/** The headline. */\n  title: string | null;",
 		"meta?: Record<string, string>;",
+		"  score: string;\n",
+		"  stats: {\n    words: number;\n    reading: {\n      minutes: number;\n    };\n  };\n  shares: number;\n}",
 		"*   tags.name (string, related: matches when any related row does; does not sort)",
 		"type Where =",
 	} {
 		if !strings.Contains(posts, want) {
 			t.Fatalf("describe(\"blog.posts\") lacks %q:\n%s", want, posts)
 		}
+	}
+	if strings.Count(posts, "  views: number;") != 1 || strings.Contains(posts, "views: string") {
+		t.Fatalf("the embedded views key is not post's own:\n%s", posts)
 	}
 	one := run(t, client, "editor", `return describe("blog.posts.publish")`).body["result"].(string)
 	if !strings.Contains(one, "function publish(") || strings.Contains(one, "function list(") {
