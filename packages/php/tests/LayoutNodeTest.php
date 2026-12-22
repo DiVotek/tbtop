@@ -108,12 +108,7 @@ it('section without action keys omits them from the wire', function () {
         ->and($json['options'])->not->toHaveKey('actions');
 });
 
-it('section action missing "url" throws', function () {
+it('section action option throws', function () {
     $s = new S;
-    $s->section(['title' => 'Bad', 'action' => ['label' => 'Open']], []);
-})->throws(InvalidArgumentException::class);
-
-it('section action missing "label" throws', function () {
-    $s = new S;
-    $s->section(['title' => 'Bad', 'action' => ['url' => '/x']], []);
+    $s->section(['title' => 'Bad', 'action' => null], []);
 })->throws(InvalidArgumentException::class);

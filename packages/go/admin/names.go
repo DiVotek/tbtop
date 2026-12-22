@@ -12,8 +12,9 @@ import (
 // would silently take over the first: two tables with DeleteAction would both
 // delete through the last one's handler, with the other table's ids.
 //
-// Same-named actions that never reach the server (a URL link, a Submit) are
-// allowed: the client handles them, so SaveCancel may appear in two forms.
+// Same-named actions that never reach the server (a URL link, a Submit, a
+// Custom client handler) are allowed: SaveCancel may appear in two forms, and a
+// header and a bulk ExportAction may both keep the name "export".
 func (s *S) checkNames(ctx *Ctx) {
 	keys := make([]string, 0, len(s.named))
 	for key := range s.named {
@@ -48,12 +49,8 @@ func clashing(ctx *Ctx, entities []includer) bool {
 	return count > 1
 }
 
-// clientOnly is an action the client runs without an endpoint: a link or a form submit.
+// clientOnly is an action no endpoint answers: no handler and no query (a link,
+// a form submit, a Custom client handler such as ExportAction).
 func (a *ActionBuilder) clientOnly() bool {
-	if a.handler != nil || a.queryFn != nil || a.spec == nil {
-		return false
-	}
-	kind, _ := a.spec["type"].(string)
-
-	return kind == "visit" || kind == "submit"
+	return a.handler == nil && a.queryFn == nil
 }

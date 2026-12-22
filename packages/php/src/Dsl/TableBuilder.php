@@ -343,19 +343,6 @@ final class TableBuilder implements JsonSerializable
     }
 
     /**
-     * Deprecated — sets only perPage on the pagination spec, kept for
-     * back-compat. Use paginate() for the unified pagination config.
-     *
-     * @deprecated Use paginate() for the unified pagination config.
-     */
-    public function perPage(int $perPage): self
-    {
-        $this->paginatePerPage = $perPage;
-
-        return $this;
-    }
-
-    /**
      * Configure pagination. Pagination is always active; this method just
      * customises the defaults.
      *

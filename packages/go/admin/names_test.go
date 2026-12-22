@@ -80,6 +80,9 @@ func TestClientOnlyActionsMayShareAName(t *testing.T) {
 	s := NewS(nil)
 	s.Form("profile", s.SaveCancel("/admin"))
 	s.Form("password", s.SaveCancel("/admin"))
+	// A header and a bulk export both keep the default name: a Custom client handler.
+	s.ExportAction(ExportOpts{})
+	s.ExportAction(ExportOpts{})
 	s.checkNames(s.Ctx())
 }
 

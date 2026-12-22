@@ -81,20 +81,12 @@ final class S
         'checkboxlist', 'togglebuttons', 'slider', 'time',
     ];
 
-    /** @var array<string, FormBuilder> */
-    private array $forms = [];
+    private readonly PageNames $names;
 
-    /** @var array<string, ActionBuilder> */
-    private array $actions = [];
-
-    /** @var array<string, TableBuilder> */
-    private array $tables = [];
-
-    /** @var array<string, ChartBuilder> */
-    private array $charts = [];
-
-    /** @var array<string, Stat> */
-    private array $stats = [];
+    public function __construct()
+    {
+        $this->names = new PageNames;
+    }
 
     // -------------------------------------------------------------------------
     // Registry
@@ -730,40 +722,40 @@ final class S
     // -------------------------------------------------------------------------
     // Data builders
     // -------------------------------------------------------------------------
-    // Collectors are keyed by name: re-using a name replaces the earlier entry,
-    // and the server resolves handlers (onSubmit, action endpoints) from these
-    // maps. Keep names unique per page.
+    // Collectors are keyed by name, and the server resolves handlers (onSubmit,
+    // action endpoints) by name. Two included entries of one kind under one
+    // name fail the page build (PageNames::assertUnique()).
 
     /**
      * Registers the form under $name in this page's request-scoped registry,
-     * so the HTTP layer can resolve it by name — keep names unique per page,
-     * since re-using one replaces the earlier entry.
+     * so the HTTP layer can resolve it by name — names are unique per page
+     * (see assertUniqueNames()).
      *
      * @param  list<mixed>  $children
      */
     public function form(string $name, array $children): FormBuilder
     {
-        return $this->forms[$name] = new FormBuilder($name, $children);
+        return $this->names->register('form', $name, new FormBuilder($name, $children));
     }
 
     /**
      * Registers the table under $name in this page's request-scoped registry,
-     * so the HTTP layer can resolve it by name — keep names unique per page,
-     * since re-using one replaces the earlier entry.
+     * so the HTTP layer can resolve it by name — names are unique per page
+     * (see assertUniqueNames()).
      */
     public function table(string $name): TableBuilder
     {
-        return $this->tables[$name] = new TableBuilder($name);
+        return $this->names->register('table', $name, new TableBuilder($name));
     }
 
     /**
      * Registers the stat under $label in this page's request-scoped registry,
-     * so the HTTP layer can resolve it by name — keep labels unique per page,
-     * since re-using one replaces the earlier entry.
+     * so the HTTP layer can resolve it by name — labels are unique per page
+     * (see assertUniqueNames()).
      */
     public function stat(string $label): Stat
     {
-        return $this->stats[$label] = Stat::make($label);
+        return $this->names->register('stat', $label, Stat::make($label));
     }
 
     /** Generic row list — "Recently updated pages" style widget. */
@@ -780,8 +772,8 @@ final class S
 
     /**
      * Registers the chart under $name in this page's request-scoped registry,
-     * so the HTTP layer can resolve it by name — keep names unique per page,
-     * since re-using one replaces the earlier entry. $type picks the client
+     * so the HTTP layer can resolve it by name — names are unique per page
+     * (see assertUniqueNames()). $type picks the client
      * chart component: 'line', 'bar', 'area', 'pie', or 'donut'. $opts keys:
      * 'title', 'description', 'height' (px), 'series' (list of
      * ['dataKey' => column, 'label'?, 'color'?]), 'xKey' (the x-axis column for
@@ -792,17 +784,17 @@ final class S
      */
     public function chart(string $name, string $type, array $opts = []): ChartBuilder
     {
-        return $this->charts[$name] = new ChartBuilder($name, $type, $opts);
+        return $this->names->register('chart', $name, new ChartBuilder($name, $type, $opts));
     }
 
     /**
      * Registers the action under $name in this page's request-scoped registry,
-     * so the HTTP layer can resolve it by name — keep names unique per page,
-     * since re-using one replaces the earlier entry.
+     * so the HTTP layer can resolve it by name — names are unique per page
+     * (see assertUniqueNames()).
      */
     public function action(string $name): ActionBuilder
     {
-        return $this->actions[$name] = new ActionBuilder($name);
+        return $this->names->register('action', $name, new ActionBuilder($name));
     }
 
     /**
@@ -850,31 +842,36 @@ final class S
     /** @return array<string, FormBuilder> */
     public function collectedForms(): array
     {
-        return $this->forms;
+        /** @var array<string, FormBuilder> */
+        return $this->names->resolved('form');
     }
 
     /** @return array<string, ActionBuilder> */
     public function collectedActions(): array
     {
-        return $this->actions;
+        /** @var array<string, ActionBuilder> */
+        return $this->names->resolved('action');
     }
 
     /** @return array<string, TableBuilder> */
     public function collectedTables(): array
     {
-        return $this->tables;
+        /** @var array<string, TableBuilder> */
+        return $this->names->resolved('table');
     }
 
     /** @return array<string, ChartBuilder> */
     public function collectedCharts(): array
     {
-        return $this->charts;
+        /** @var array<string, ChartBuilder> */
+        return $this->names->resolved('chart');
     }
 
     /** @return array<string, Stat> */
     public function collectedStats(): array
     {
-        return $this->stats;
+        /** @var array<string, Stat> */
+        return $this->names->resolved('stat');
     }
 
     // -------------------------------------------------------------------------
@@ -889,45 +886,54 @@ final class S
      */
     public function reachableTable(string $name): ?TableBuilder
     {
-        return $this->reachable($this->tables[$name] ?? null);
+        return $this->reachableAs('table', $name, TableBuilder::class);
     }
 
     public function reachableForm(string $name): ?FormBuilder
     {
-        return $this->reachable($this->forms[$name] ?? null);
+        return $this->reachableAs('form', $name, FormBuilder::class);
     }
 
     public function reachableChart(string $name): ?ChartBuilder
     {
-        return $this->reachable($this->charts[$name] ?? null);
+        return $this->reachableAs('chart', $name, ChartBuilder::class);
     }
 
     public function reachableStat(string $name): ?Stat
     {
-        return $this->reachable($this->stats[$name] ?? null);
+        return $this->reachableAs('stat', $name, Stat::class);
     }
 
     /** Actions add a second rule: ->authorize() against the Gate, as on the wire. */
     public function reachableAction(string $name): ?ActionBuilder
     {
-        $action = $this->reachable($this->actions[$name] ?? null);
+        $action = $this->reachableAs('action', $name, ActionBuilder::class);
 
         return $action?->isAuthorized() === true ? $action : null;
     }
 
     /**
+     * Fail the page build when two included entries of one kind share a name;
+     * ResolvedPage calls it once view() and headerActions() have run.
+     *
+     * @throws \LogicException
+     */
+    public function assertUniqueNames(): void
+    {
+        $this->names->assertUnique();
+    }
+
+    /**
      * @template TEntity of object
      *
-     * @param  TEntity|null  $entity
+     * @param  class-string<TEntity>  $class
      * @return TEntity|null
      */
-    private function reachable(?object $entity): ?object
+    private function reachableAs(string $kind, string $name, string $class): ?object
     {
-        if ($entity === null) {
-            return null;
-        }
+        $entity = $this->names->reachable($kind, $name);
 
-        return ChildInclusion::isConditionMet($entity) ? $entity : null;
+        return $entity instanceof $class ? $entity : null;
     }
 
     /**
@@ -995,7 +1001,7 @@ final class S
      */
     public function findLiveRegion(string $regionName): ?LiveRegionBuilder
     {
-        foreach ($this->forms as $form) {
+        foreach ($this->collectedForms() as $form) {
             if (! $form->isIncluded()) {
                 continue;
             }
@@ -1011,7 +1017,7 @@ final class S
     /**
      * First non-null hit across the forms that exist. Forms register at
      * construction time, before any serialization decision, so a when(false)
-     * form is still in $this->forms — its own verdict has to gate the descent
+     * form is still in collectedForms() — its own verdict has to gate the descent
      * or the field endpoints (upload, select options/create, relation search)
      * keep serving data for a form the user never received.
      *
@@ -1022,7 +1028,7 @@ final class S
      */
     private function searchIncludedForms(callable $search): ?object
     {
-        foreach ($this->forms as $form) {
+        foreach ($this->collectedForms() as $form) {
             if (! $form->isIncluded()) {
                 continue;
             }

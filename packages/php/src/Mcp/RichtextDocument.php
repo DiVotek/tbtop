@@ -31,6 +31,7 @@ final class RichtextDocument
         'tablecell' => [...self::ELEMENT, 'headerState'],
         'horizontalrule' => [],
         'embed' => ['id', 'kind', 'data', 'version'],
+        'image' => ['mediaId', 'src', 'alt', 'version'],
     ];
 
     /** @return list<string> */

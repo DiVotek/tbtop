@@ -26,7 +26,7 @@ it('TableBuilder: without embedded() the key is absent — default behavior stay
 });
 
 it('TableBuilder: embedded() does not affect perPage/pagination serialization', function (): void {
-    $json = encodeEmbedded((new TableBuilder('t'))->embedded()->perPage(10)->toNode());
+    $json = encodeEmbedded((new TableBuilder('t'))->embedded()->paginate(10)->toNode());
 
     expect($json['options']['pagination']['perPage'])->toBe(10)
         ->and($json['options']['embedded'])->toBeTrue();
