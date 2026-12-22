@@ -1,6 +1,7 @@
 package mcp_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -530,4 +531,34 @@ func TestDescribeReachesThePanelsToolsToo(t *testing.T) {
 	if tools := run(t, client, "u", `return describe("admin")`).text; !strings.Contains(tools, "siteSave(") {
 		t.Fatalf("admin: %s", tools)
 	}
+}
+
+// The API runs no panel gate; Panel.Admits in its middleware repeats one,
+// as ExampleNewAPI shows.
+func TestAnAPIRepeatsAPanelsGateInItsMiddleware(t *testing.T) {
+	type userKey struct{}
+	p := &admin.Panel{ID: "admin", Prefix: "/admin", Gates: []admin.PanelGate{func(_ *web.Request, user any) error {
+		if user != "manager" {
+			return &admin.HTTPError{Status: 403, Message: "Managers only."}
+		}
+
+		return nil
+	}}}
+	asPanel := mcp.MiddlewareFunc(func(c *mcp.Call, next mcp.Next) (any, error) {
+		if err := p.Admits(c.Request, c.Request.Context().Value(userKey{})); err != nil {
+			return nil, err
+		}
+
+		return next(c)
+	})
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
+		mcp.NewAPI(mcp.APIConfig{
+			Authenticate: func(r *web.Request) any { return r.Header.Get("X-User") },
+			WithUser:     func(ctx context.Context, user any) context.Context { return context.WithValue(ctx, userKey{}, user) },
+			Middleware:   []mcp.Middleware{asPanel},
+			Ops:          blogOps(&[]int{}, &[]string{}),
+		}),
+	}})
+	client.WithHeader("X-User", "manager").PostJSON("/api/blog/posts/publish", map[string]any{"id": 1}).AssertOK()
+	client.WithHeader("X-User", "author").PostJSON("/api/blog/posts/publish", map[string]any{"id": 1}).AssertStatus(403)
 }

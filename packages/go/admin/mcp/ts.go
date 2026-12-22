@@ -290,7 +290,7 @@ func schemaTS(schema map[string]any, indent string) string {
 	if values := enumValues(schema["enum"]); values != nil {
 		return tsType(schema)
 	}
-	if kinds, ok := schema["type"].([]string); ok {
+	if kinds := requiredKeys(schema["type"]); len(kinds) > 0 { // []string, or []any from JSON
 		parts := []string{}
 		for _, kind := range kinds {
 			parts = append(parts, schemaTS(map[string]any{"type": kind, "items": schema["items"], "properties": schema["properties"]}, indent))

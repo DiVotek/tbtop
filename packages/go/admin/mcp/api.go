@@ -25,8 +25,11 @@ import (
 // API for many MCP servers, an MCP server without an API, or a public MCP
 // server beside a public API of fewer operations.
 type APIConfig struct {
-	// Prefix is the routes' segment under the app's /api: "" serves
-	// /api/blog/posts/list, "shop" /api/shop/blog/posts/list.
+	// Prefix is the routes' segment under the app's /api: "shop" serves
+	// /api/shop/blog/posts/list. "" serves /api/blog/posts/list, beside the
+	// host's own /api routes: right for the one API of a host whose roots are
+	// its packages' names (a cms's /api/cms/…, a shop's /api/ecom/…), where a
+	// root never names a host route; give any other API a Prefix.
 	Prefix string
 	// Authenticate is the user a call acts as, from its token; nil answers 401.
 	Authenticate func(r *web.Request) any
@@ -39,7 +42,10 @@ type APIConfig struct {
 	// without Origin passes.
 	AllowedOrigins []string
 	// Middleware wraps every operation call of this API, outside the
-	// operations' own group middleware.
+	// operations' own group middleware: the place for a panel's checks,
+	// which the API does not run (see ExampleNewAPI). POST
+	// /api/{prefix}/describe runs no middleware: it lists the operations a
+	// caller may see by ReadOnly, and a middleware refuses at the call.
 	Middleware []Middleware
 	// Report receives unexpected failures; default slog. The caller gets a
 	// generic message.
