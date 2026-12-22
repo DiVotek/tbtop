@@ -1,0 +1,70 @@
+[package]
+name = "tbtop-admin"
+version = "0.9.3"
+edition = "2024"
+# The floor is set by laravel-rust 0.4.x (rust-version 1.99); this crate alone needs 1.88 (let chains).
+rust-version = "1.99"
+license = "MIT"
+description = "Tabletop admin panel for Laravel for Rust: contract-first Rust DSL rendered by @tbtop/inertia-admin over Inertia."
+repository = "https://github.com/DiVotek/tbtop"
+homepage = "https://tbtop.dev"
+documentation = "https://docs.rs/tbtop-admin"
+readme = "README.md"
+keywords = ["admin", "laravel", "inertia", "dashboard", "crud"]
+categories = ["web-programming", "web-programming::http-server"]
+# The tests read the contract in packages/contracts, outside the crate: ship only the library.
+include = ["src/**/*.rs", "database/**/*.rs", "client/bundle/**", "Cargo.toml", "README.md"]
+
+[lib]
+name = "tbtop_admin"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tbtop-admin"
+path = "src/bin/tbtop-admin/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["inertia"]
+inertia = ["laravel/inertia"]
+# `SqlDriver`: tables served from Laravel for Rust's database layer. Pick a backend feature.
+# Also `SqlMediaLibrary`, whose image variants need `image`.
+database = ["laravel/database", "dep:image"]
+database-sqlite = ["database", "laravel/database-sqlite"]
+database-postgres = ["database", "laravel/database-postgres"]
+database-mysql = ["database", "laravel/database-mysql"]
+# The `tbtop-admin` binary (`tbtop-admin install`): `cargo install tbtop-admin --features cli`.
+cli = []
+
+[dependencies]
+laravel = { package = "laravel-rust", version = "0.4", default-features = false, features = ["inertia"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_path_to_error = "0.1"
+indexmap = { version = "2", features = ["serde"] }
+thiserror = "2"
+regex = "1"
+fancy-regex = "0.14"
+chrono = { version = "0.4", features = ["serde"] }
+ammonia = "4"
+pulldown-cmark = "0.13"
+hmac = "0.12"
+sha2 = "0.10"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+async-trait = "0.1"
+futures = "0.3"
+tokio = { version = "1", features = ["rt", "fs", "net", "time"] }
+tracing = "0.1"
+rust_xlsxwriter = "0.89"
+mime_guess = "2"
+csv = "1"
+quick-xml = "0.37"
+rquickjs = { version = "0.15", features = ["allocator"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"], optional = true }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+jsonschema = "0.29"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+laravel = { package = "laravel-rust", version = "0.4", default-features = false, features = ["inertia", "database-sqlite"] }

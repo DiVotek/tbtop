@@ -1,0 +1,13 @@
+{
+	"auth.login.failed": "These credentials do not match our records.",
+	"auth.login.throttle": "Too many login attempts. Please try again in :seconds seconds.",
+	"auth.reset.invalid": "This password reset token is invalid.",
+	"auth.reset.done": "Your password has been reset.",
+	"auth.profile.current_required": "The current password field is required.",
+	"auth.profile.wrong_password": "The provided password is incorrect.",
+	"auth.profile.email_lowercase": "The email field must be lowercase.",
+	"auth.profile.email_taken": "The email has already been taken.",
+	"auth.verify.unverified": "Your email address is not verified.",
+	"auth.verify.invalid_signature": "Invalid signature.",
+	"auth.unauthorized": "This action is unauthorized."
+}

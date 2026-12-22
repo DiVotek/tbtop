@@ -154,3 +154,4 @@ function columnFor(column: string | undefined, key: string): string {
 export { type KyselyMediaOptions, kyselyMedia } from "./kyselyMedia";
 export { createMediaTables } from "./kyselyMediaSchema";
 export { type KyselyNotificationsOptions, kyselyNotifications } from "./kyselyNotifications";
+export { type KyselyUsersOptions, kyselyUsers } from "./kyselyUsers";

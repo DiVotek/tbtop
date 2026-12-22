@@ -3,7 +3,7 @@ import { notificationsRoute } from "../notifications/routes";
 import type { AdminConfig } from "./config";
 import { json } from "./http";
 import { redirectTo } from "./inertia/protocol";
-import { SESSION_USER, type SessionStore } from "./inertia/session";
+import type { SessionStore } from "./inertia/session";
 import { switchLocale } from "./locale";
 import type { MediaLibrary } from "./media/library";
 import { mediaHandler } from "./media/routes";
@@ -16,6 +16,7 @@ export interface PanelServer {
 	sessions(request: Request): Promise<SessionStore>;
 	hasUser(request: Request): Promise<boolean>;
 	guarded(request: Request, run: () => Promise<Response>): Promise<Response>;
+	signOut(request: Request): Promise<void>;
 }
 
 /** The panel's own routes: the bell's and the media library's APIs, logout and the UI locale switch. */
@@ -87,7 +88,7 @@ const guestsAllowed = (config: AdminConfig) =>
 /** POST {prefix}/logout: the client's profile menu. Forgets the user, back to login. */
 function logout(server: PanelServer, request: Request): Promise<Response> {
 	return server.guarded(request, async () => {
-		await (await server.sessions(request)).forget(SESSION_USER);
+		await server.signOut(request);
 		return redirectTo(server.config.loginPath ?? `${server.prefix}/`);
 	});
 }

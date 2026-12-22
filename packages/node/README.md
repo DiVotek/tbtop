@@ -49,6 +49,9 @@ real `@inertiajs/react`. Published to npm in lockstep with `@tbtop/inertia-admin
   `{prefix}/api/media` API, with folders, variants (`sharpMedia`), URL import
   behind an SSRF guard, regenerate and `kyselyMedia()` on Laravel's
   `tbtop_media` tables: [Media library](docs/media.md).
+- **Auth pages** (`auth`): login with remember me, password reset, profile,
+  email verification and TOTP two-factor sign-in, as PHP's `admin:install --auth --2fa`,
+  over the host's users store (`kyselyUsers` on Laravel's table) and hasher.
 - **Notifications**: `Notification` / `NotificationAction` builders, the bell's
   API under `{prefix}/api/notifications`, `memoryNotifications()` and
   `kyselyNotifications()` on Laravel's `notifications` table.
