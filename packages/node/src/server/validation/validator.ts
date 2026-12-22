@@ -1,6 +1,7 @@
 import { currentContext } from "../../dsl/context";
 import { parseCsv, parseRule } from "../../dsl/rules";
 import { CHECKS, confirmedMatches, IMPLICIT, type RuleInput, type SizeKind } from "./checks";
+import { validatedValue } from "./containers";
 import { dataGet, dataHas, dataSet, expandKey } from "./data";
 import { format, MESSAGES } from "./messages";
 
@@ -45,7 +46,11 @@ export async function validate(
 ): Promise<ValidationResult> {
 	const errors: Record<string, string[]> = {};
 	const validated: Record<string, unknown> = {};
-	const targets = Object.entries(rules)
+	// Sorted, so a container is written before the members that refill it.
+	const patterns = Object.keys(rules).sort();
+	const locales = currentContext().contentLocales;
+	const targets = patterns
+		.map((pattern) => [pattern, rules[pattern] ?? []] as const)
 		.flatMap(([pattern, list]) =>
 			expandKey(data, pattern).map((key) => ({ key, pattern, list })),
 		)
@@ -56,7 +61,9 @@ export async function validate(
 		if (messages.length > 0) {
 			errors[target.key] = messages;
 		} else if (dataHas(data, target.key)) {
-			dataSet(validated, target.key, dataGet(data, target.key));
+			// A copy: a member written later must not edit the input it is read from.
+			const value = structuredClone(dataGet(data, target.key));
+			dataSet(validated, target.key, validatedValue(value, target, { patterns, locales }));
 		}
 	}
 	return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, validated };

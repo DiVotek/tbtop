@@ -6,9 +6,11 @@ use Closure;
 use JsonSerializable;
 use Tbtop\Admin\Dsl\Concerns\HasWhen;
 use Tbtop\Admin\Dsl\Concerns\ResolvesClosures;
+use Tbtop\Admin\Dsl\Concerns\WithMeta;
 
 /**
- * Alert display block.
+ * Alert display block. Takes node meta (hiddenIf, disabledIf, id, …), so a
+ * warning can follow form state: ->hiddenIf('status', '!=', 'scheduled').
  *
  * @method static self make(string $message)
  */
@@ -16,6 +18,7 @@ final class AlertBlock implements JsonSerializable
 {
     use HasWhen;
     use ResolvesClosures;
+    use WithMeta;
 
     private string|Closure|null $titleValue = null;
 
@@ -64,6 +67,6 @@ final class AlertBlock implements JsonSerializable
             $options['title'] = $title;
         }
 
-        return (new Node('displayAlert', $options))->jsonSerialize();
+        return (new Node('displayAlert', $options, null, $this->resolvedMeta()))->jsonSerialize();
     }
 }

@@ -35,6 +35,13 @@ const PROBES: Probe[] = [
 		contains: "/admin/files/uploads/doc/view?path=docs%2F",
 	},
 	{
+		name: "media library upload (built-in SVG sanitizer)",
+		path: "/admin/api/media/upload",
+		init: { method: "POST", body: mediaBody() },
+		status: 201,
+		contains: '"mime":"image/svg+xml"',
+	},
+	{
 		name: "UI locale switch",
 		path: "/admin/locale",
 		init: {
@@ -93,6 +100,13 @@ const PROBES: Probe[] = [
 function uploadBody(): FormData {
 	const body = new FormData();
 	body.append("file", new File(["%PDF-1.7"], "a.pdf"));
+	return body;
+}
+
+function mediaBody(): FormData {
+	const body = new FormData();
+	const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>x()</script><rect/></svg>';
+	body.append("file", new File([svg], "logo.svg"));
 	return body;
 }
 

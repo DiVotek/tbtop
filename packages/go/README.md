@@ -26,6 +26,36 @@ Go 1.27+ and a [Laravel for Go](https://laravel.com/go/docs) app:
 go get github.com/DiVotek/tbtop/packages/go@latest
 ```
 
+Then set the panel up, from the app's root:
+
+```bash
+go run github.com/DiVotek/tbtop/packages/go/cmd/tbtop install
+go mod tidy
+go run . migrate
+go run . admin:user --email you@example.com
+```
+
+`install` writes `panel/panel.go` (the panel at `/admin`, with sign-in, password reset,
+profile and email verification from `adminauth`) and `panel/dashboard.go`, an `admin:user`
+command that creates a user who can sign in, and lists the panel in `bootstrap/app.go`'s
+`Packages`. `--2fa` adds two-factor sign-in, `--media` the media library, each with its
+migration listed in `database/migrations`; `--no-auth` leaves sign-in to the app and
+`--prefix` moves the panel. It only adds: an existing file stays as it is unless `--force`,
+and running it twice changes nothing. No Vite: the panel serves the prebuilt client.
+
+Then write a model's pages from its table:
+
+```bash
+go run . make:tbtop-resource Post            # --group Content, --no-nav, --table, --force
+```
+
+It writes `panel/posts.go` (list with search, sort and bulk delete, a create and an edit page
+with fields and rules read from the columns, `unique` and `exists` from the indexes and
+foreign keys, a relation picker where the foreign table has a model) and lists the pages in
+the panel. Without a `models.Post` it writes one from the table, with its `belongs_to`
+fields; before the migration ran it reads the columns from `models.Post` instead. A table
+with `deleted_at` gets Trashed and All tabs. The output is plain app code to edit.
+
 The module is `github.com/DiVotek/tbtop/packages/go`; its tags are `packages/go/vX.Y.Z`, the
 same version as `tbtop/admin` and `@tbtop/inertia-admin`. Import the packages you use:
 
@@ -86,7 +116,21 @@ func postsPage() *admin.Page {
 }
 ```
 
-The host app owns auth: a real panel also sets `User`, `LoginPath` and `Logout`. See
+The host app owns auth: a real panel also sets `User`, `LoginPath` and `Logout`. Or let the
+`adminauth` package set them and serve the pages PHP's `admin:install --auth` scaffolds:
+sign-in, password reset, email verification (when the user type implements
+`auth.MustVerifyEmail`), a profile page and, with `TwoFactor`, TOTP two-factor with recovery
+codes:
+
+```go
+admin.Panel{
+	// ...
+	Packages: []admin.Package{&adminauth.Auth[models.User]{TwoFactor: true}},
+}
+```
+
+Two-factor needs four columns on `users`: add `adminauth.TwoFactorMigration` to the app's
+migrations. `ProfileOnly` keeps the host's own sign-in and adds only the profile page. See
 [`apps/go-demo/panel`](../../apps/go-demo/panel) for that, and for forms, actions, media and
 the MCP server.
 

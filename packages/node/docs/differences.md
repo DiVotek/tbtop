@@ -19,8 +19,10 @@ Same wire grammar, same React client, same DSL method names. What differs:
   database-bound are `hostRules`. An unknown rule throws. Input is trimmed
   and empty strings become null first, as Laravel's middleware does; a
   richtext document is not trimmed (`trimStrings` in [Data](data.md#validation)).
-- **No media library**: the `upload` field only. Image conversion is optional
-  through `sharp`.
+- **Media library**: images are resized by an adapter (`sharpMedia`), not GD;
+  without one they get dimensions but no variants. The URL import's DNS
+  guard runs on Bun and Node; on Workers the platform's fetch is used.
+  Go's `AddMedia` keys and `LinkMedia` are not ported.
 - **Translations** are copied from the PHP lang files (`bun run sync:lang`).
 - **Presentation closures**: PHP setters such as `label()`, `tooltip()` or
   `Stat::description()` also take a closure resolved at serialization (#388).

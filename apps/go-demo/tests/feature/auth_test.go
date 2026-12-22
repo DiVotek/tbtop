@@ -59,7 +59,7 @@ func TestASignedInAdminSkipsTheLoginPage(t *testing.T) {
 
 	admin := seededAdmin(t, client)
 
-	client.ActingAs(&admin).Get("/admin/login").AssertRedirect("/")
+	client.ActingAs(&admin).Get("/admin/login").AssertRedirect("/admin")
 }
 
 func TestTheSignedInAdminSeesTheDashboard(t *testing.T) {

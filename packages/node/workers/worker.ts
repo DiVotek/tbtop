@@ -1,5 +1,12 @@
 import { driver, hostRules, pages } from "../example/posts";
-import { cookieSessions, createAdmin, definePage, memoryDisk, memoryUsers } from "../src";
+import {
+	cookieSessions,
+	createAdmin,
+	definePage,
+	memoryDisk,
+	memoryMedia,
+	memoryUsers,
+} from "../src";
 
 // Build-only fixture: proves the core runs on Cloudflare Workers
 // (`bun run check:workers`). Not a deployable app.
@@ -18,6 +25,7 @@ const admin = createAdmin({
 	session: cookieSessions({ secret: "workers-check-only-not-a-real-secret" }),
 	secret: "workers-check-only-app-key",
 	disks: { public: memoryDisk() },
+	media: { store: memoryMedia() },
 	locales: ["en", "uk"],
 	mcp: {
 		authenticate: (request) =>

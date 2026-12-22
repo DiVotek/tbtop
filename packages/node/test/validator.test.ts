@@ -175,3 +175,35 @@ describe("run markers and dates", () => {
 		expect((await validate({ d: "2024-02-29 10:00:00" }, { d: ["date"] })).ok).toBe(true);
 	});
 });
+
+// #490: a translatable field hands on its active locales plus the locale codes
+// the site no longer edits (Go: TestAnInactiveLocaleIsAcceptedAndKept); a key
+// that is no locale code, or a value of another shape, is dropped.
+describe("translatable containers (#490)", () => {
+	test("an inactive locale is kept, a junk key is dropped", async () => {
+		const s = new S();
+		const ctx = { contentLocales: ["uk"], defaultContentLocale: "uk" };
+		const result = await runWithContext(ctx, () =>
+			validate(
+				{
+					title: { en: "Home", uk: "Головна", "<b>": "junk", fr: { x: "an object" } },
+					rows: [{ h: { en: "Hi", uk: "Привіт" } }],
+					meta: { a: "1" },
+				},
+				collectRules([
+					s.text("title").translatable().required(),
+					s.repeater("rows").set("fields", [s.text("h").translatable()]),
+					s.keyvalue("meta"),
+				]),
+			),
+		);
+		expect(result).toEqual({
+			ok: true,
+			validated: {
+				title: { en: "Home", uk: "Головна" },
+				rows: [{ h: { en: "Hi", uk: "Привіт" } }],
+				meta: { a: "1" },
+			},
+		});
+	});
+});

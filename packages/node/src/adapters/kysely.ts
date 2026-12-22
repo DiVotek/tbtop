@@ -151,5 +151,7 @@ function columnFor(column: string | undefined, key: string): string {
 	return /^\d+$/.test(last) ? key : last;
 }
 
+export { type KyselyMediaOptions, kyselyMedia } from "./kyselyMedia";
+export { createMediaTables } from "./kyselyMediaSchema";
 export { type KyselyNotificationsOptions, kyselyNotifications } from "./kyselyNotifications";
 export { type KyselyUsersOptions, kyselyUsers } from "./kyselyUsers";

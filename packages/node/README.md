@@ -6,7 +6,7 @@
 > [PHP](https://github.com/DiVotek/tbtop/tree/main/packages/php),
 > [Go](https://github.com/DiVotek/tbtop/tree/main/packages/go),
 > [Rust](https://github.com/DiVotek/tbtop/tree/rust/packages/rust) and Node.js.
-> Pre-1.0 and released in lockstep with `tbtop/admin`; the media library is not ported yet.
+> Pre-1.0 and released in lockstep with `tbtop/admin`.
 
 ## Install
 
@@ -42,16 +42,20 @@ real `@inertiajs/react`. Published to npm in lockstep with `@tbtop/inertia-admin
   per locale.
 - **Uploads**: the `upload` field over a `Disk` interface (`memoryDisk`,
   `localDisk` from `/local-disk`, `r2Disk`). The type is sniffed from the
-  content, SVG passes only through a host sanitizer, `sharpImages` (`/sharp`)
+  content, SVG is cleaned by the built-in sanitizer (or the host's), `sharpImages` (`/sharp`)
   converts, private files stream through signed expiring URLs, and a submit
-  may only claim paths issued to its session. No media library.
+  may only claim paths issued to its session.
+- **Media library**: `mediaLibraryPage()`, the `media` field and the
+  `{prefix}/api/media` API, with folders, variants (`sharpMedia`), URL import
+  behind an SSRF guard, regenerate and `kyselyMedia()` on Laravel's
+  `tbtop_media` tables: [Media library](docs/media.md).
 - **Auth pages** (`auth`): login with remember me, password reset, profile,
   email verification and TOTP two-factor sign-in, as PHP's `admin:install --auth --2fa`,
   over the host's users store (`kyselyUsers` on Laravel's table) and hasher.
 - **Notifications**: `Notification` / `NotificationAction` builders, the bell's
   API under `{prefix}/api/notifications`, `memoryNotifications()` and
   `kyselyNotifications()` on Laravel's `notifications` table.
-- **Endpoints** (`routes/admin.php`, minus the media library), as one Web `fetch`
+- **Endpoints** (`routes/admin.php`), as one Web `fetch`
   handler: `createAdmin().handle(request)` answers pages, endpoints and
   `POST {prefix}/logout` and `/locale`, and returns `null` for URLs it does not own.
 - **Validation**: Laravel rules and messages; unknown rules throw. The host
@@ -74,8 +78,6 @@ real `@inertiajs/react`. Published to npm in lockstep with `@tbtop/inertia-admin
   on a page, `.mcp(false)` on an action hide them.
 - **Runtimes**: Bun, Node, and Cloudflare Workers (`bun run check:workers` runs
   the core in workerd; CI does too).
-
-The media library is out of scope.
 
 ```bash
 bun install && bun test && bunx tsc --noEmit

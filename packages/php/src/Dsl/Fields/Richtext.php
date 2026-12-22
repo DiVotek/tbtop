@@ -30,6 +30,18 @@ final class Richtext extends Field
     }
 
     /**
+     * Lets the editor insert pictures from the media library: the toolbar "Image" button
+     * and /image open the media picker, a dropped or pasted image file is uploaded to the
+     * library. The document stores {type: "image", version: 1, mediaId, src, alt}: mediaId
+     * is what a site renders (the item's current URL), src only the editor preview.
+     * Needs the panel's media library.
+     */
+    public function images(bool $value = true): static
+    {
+        return $this->set('images', $value);
+    }
+
+    /**
      * Block kinds the editor can insert as cards (slash menu "Blocks" group and
      * the toolbar "Block" button). Each embed's data is validated against its
      * fields on save, in every locale of a translatable field.
