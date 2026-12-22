@@ -6,6 +6,7 @@ docs site later.
 
 - [Getting started](getting-started.md): install, mount the handler, boot the client, sign in.
 - [Data, auth and uploads](data.md): the query driver, sessions, host rules, disks, notifications.
+- [Media library](media.md): the library page, the media field, its API, variants and URL import.
 - [The panel](panel.md): navigation, chrome, palette, appearance, locales, several panels.
 - [MCP](mcp.md): exposing a panel to AI agents.
 - [Porting a PHP page](porting.md): typed tables, host rules, uploads, records.

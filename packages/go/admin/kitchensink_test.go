@@ -149,7 +149,7 @@ func postForm(s *admin.S) *admin.FormBuilder {
 		),
 		s.Text("intro").Translatable(),
 		s.Slug("slug").Set("fromField", "title").Rules("regex:/^[a-z0-9-]+$/"),
-		s.Richtext("content").Set("placeholder", "Start typing…").Embeds(
+		s.Richtext("content").Set("placeholder", "Start typing…").Images().Embeds(
 			admin.NewEmbed("callout").Label("Callout").Icon("info").Summary("title").
 				Fields(s.Text("title").Required(), s.Textarea("text")),
 		),

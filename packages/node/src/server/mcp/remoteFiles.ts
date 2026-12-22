@@ -1,8 +1,9 @@
-import { type FormBuilder, materialize, Upload, type WireNode } from "../../dsl";
+import { type FormBuilder, MediaPicker, materialize, Upload, type WireNode } from "../../dsl";
 import { trans } from "../../i18n";
 import type { EndpointCtx } from "../endpoints/types";
 import { HttpError } from "../http";
 import type { SessionStore } from "../inertia/session";
+import type { MediaLibrary } from "../media/library";
 import { type FieldConfig, fieldConfig } from "../uploads/config";
 import { rememberIssued } from "../uploads/issued";
 import { storeUpload } from "../uploads/store";
@@ -10,8 +11,9 @@ import { dataSet } from "../validation/data";
 import { AgentError } from "./answer";
 import { content, httpUrl } from "./download";
 import { formShape } from "./formArgs";
-import { isRemote } from "./formFields";
+import { type FileKinds, isRemote } from "./formFields";
 import { sent } from "./formInput";
+import { importMedia } from "./remoteMedia";
 
 /** The host's fetch for `{url}` values (McpConfig.fetchRemote): it owns the SSRF policy. */
 export type FetchRemote = (url: string) => Promise<Response>;
@@ -20,7 +22,10 @@ export type FetchRemote = (url: string) => Promise<Response>;
 const MAX_PER_CALL = 20;
 
 export interface RemoteEnv {
-	fetchRemote: FetchRemote;
+	/** The file kinds that take `{url}` in this call. */
+	files: FileKinds;
+	fetchRemote?: FetchRemote | undefined;
+	media: MediaLibrary | null;
 	options: EndpointCtx["options"];
 	/** The session execute() runs on, so the issued path passes the upload rule. */
 	session: SessionStore;
@@ -29,9 +34,9 @@ export interface RemoteEnv {
 }
 
 /**
- * RemoteFiles::fetchInto(): `input` with every `{url}` in an upload field
- * replaced by the stored path, issued to this session as the upload endpoint
- * would. Media stays excluded: the Node runtime has no media library.
+ * RemoteFiles::fetchInto(): `input` with every `{url}` in an upload or media
+ * field replaced by the stored file: a path issued to this session for an
+ * upload, the library item's id for media.
  */
 export async function fetchInto(
 	form: FormBuilder,
@@ -40,7 +45,7 @@ export async function fetchInto(
 ): Promise<Record<string, unknown>> {
 	const targets: { at: Target; value: unknown }[] = [];
 	for (const [key, field] of Object.entries(formShape(form).fields)) {
-		if (field instanceof Upload) {
+		if (takesUrl(field, env.files)) {
 			// The materialized node, as describeFields() reads it for the schema.
 			const node = await materialize<WireNode>(field.toNode());
 			const multiple = node.options.multiple === true;
@@ -72,6 +77,11 @@ function assertPlaced(at: Target, value: unknown): void {
 	const { multiple } = at;
 	if (multiple && isRemote(value)) {
 		throw new AgentError(`${at.path}: a multiple field takes a list; send [{url}].`);
+	}
+	if (at.field instanceof Upload && hasAlt(value)) {
+		throw new AgentError(
+			`${at.path}: alt applies to media fields only; send an upload as {url} (optionally name).`,
+		);
 	}
 	if (!placed(value, multiple, at.field.isTranslatableField())) {
 		throw new AgentError(
@@ -111,19 +121,35 @@ function references(value: unknown): number {
 }
 
 /** Where a reference is stored: the field, its concrete input path (for errors), the env. */
-interface Target {
-	field: Upload;
+export interface Target {
+	field: Upload | MediaPicker;
 	path: string;
 	env: RemoteEnv;
 	multiple: boolean;
 }
 
-type Reference = { url: string; name?: string };
+export type Reference = { url: string; name?: string; alt?: string };
+
+const takesUrl = (field: unknown, files: FileKinds): field is Upload | MediaPicker =>
+	(field instanceof Upload && files.includes("upload")) ||
+	(field instanceof MediaPicker && files.includes("media"));
+
+/** Whether a `{url}` in `value` carries `alt`, which only the media library stores. */
+function hasAlt(value: unknown): boolean {
+	if (isRemote(value)) {
+		return value.alt !== undefined;
+	}
+	return isBag(value) && Object.values(value).some(hasAlt);
+}
+
+const isBag = (value: unknown): value is object => value !== null && typeof value === "object";
 
 /** `value` with its remote references stored: a single one, a list of them, or one per locale. */
 async function resolve(at: Target, value: unknown): Promise<unknown> {
 	if (isRemote(value)) {
-		return upload(at, value);
+		return at.field instanceof Upload
+			? upload({ ...at, field: at.field }, value)
+			: importMedia(at, value);
 	}
 	if (value === null || typeof value !== "object") {
 		return value;
@@ -135,7 +161,7 @@ async function resolve(at: Target, value: unknown): Promise<unknown> {
 	return Array.isArray(value) ? out.map(([, entry]) => entry) : Object.fromEntries(out);
 }
 
-async function upload(at: Target, ref: Reference): Promise<string> {
+async function upload(at: Target & { field: Upload }, ref: Reference): Promise<string> {
 	const { field, path, env } = at;
 	const config = fieldConfig(field);
 	const file = await fetchFile(at, ref, config);
@@ -159,8 +185,9 @@ async function fetchFile(at: Target, ref: Reference, config: FieldConfig): Promi
 		throw refuse("blocked_url");
 	}
 	// Through a promise step, so a fetchRemote that throws synchronously is reported too.
+	const fetchRemote = at.env.fetchRemote;
 	const response = await Promise.resolve(url.href)
-		.then(at.env.fetchRemote)
+		.then((href) => fetchRemote?.(href) ?? null)
 		.catch((error: unknown) => {
 			at.env.report(error);
 			return null;

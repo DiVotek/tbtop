@@ -1,3 +1,4 @@
+import { authRoute, type PanelAuth } from "../auth";
 import { materialize, runWithContext } from "../dsl";
 import { expectsJson, notFoundOr, notFoundPage } from "./chrome/errorPage";
 import { homeHref } from "./chrome/navigation";
@@ -5,20 +6,20 @@ import type { AdminConfig } from "./config";
 import { ENDPOINTS, routeEndpoints } from "./endpoints";
 import { isCrossSite } from "./guard";
 import { decodable, errorResponse, HttpError, json, stripPrefix } from "./http";
-import { assertNoCollision, type McpConfig, mcpPath, mcpRoute, serveMcp } from "./mcp";
+import { type McpConfig, mcpPath, mcpRoute, serveMcp } from "./mcp";
+import { MediaLibrary } from "./media/library";
 import { panelRoute } from "./panelRoutes";
 
 export { HttpError };
 
-import { rootView as defaultRootView } from "./inertia/html";
-import { memorySessions } from "./inertia/memorySession";
-import { isInertia, redirectTo } from "./inertia/protocol";
-import { SESSION_USER, type SessionStore, sessionCache } from "./inertia/session";
-import { assertLocaleHooks, currentLocale, localeContext, uiLocales } from "./locale";
+import { pageGates } from "./guestGate";
+import { redirectTo } from "./inertia/protocol";
+import { SESSION_USER, type SessionStore } from "./inertia/session";
+import { currentLocale, localeContext } from "./locale";
 import type { PageDef } from "./page";
 import { type AdminPageProps, buildPageProps } from "./pageProps";
 import { type PanelView, pageResponse } from "./pageResponse";
-import { assertPanelLook } from "./panel";
+import { panelSetup } from "./panelSetup";
 import { findPage, resolvePage } from "./resolve";
 import { registerVersion, userFor } from "./testing";
 
@@ -29,30 +30,21 @@ export type { AdminPageProps } from "./pageProps";
 class AdminServer {
 	readonly prefix: string;
 	readonly panel: PanelView;
+	readonly media: MediaLibrary | null;
 	readonly sessions: (request: Request) => Promise<SessionStore>;
+	readonly config: AdminConfig;
+	readonly auth: PanelAuth | null;
 	private readonly readUser: NonNullable<AdminConfig["user"]>;
 
-	constructor(readonly config: AdminConfig) {
-		this.prefix = config.prefix.replace(/\/+$/, "");
-		assertPanelLook(config);
-		assertLocaleHooks(config);
-		if (config.mcp !== undefined) {
-			assertNoCollision(config.mcp, config.pages);
-		}
-		this.panel = {
-			...config,
-			id: config.id ?? "admin",
-			prefix: this.prefix,
-			locales: uiLocales(config),
-			uploads: config,
-			pollInterval: config.notifications ? (config.notifications.pollInterval ?? 30) : null,
-			version: config.version ?? null,
-			rootView: config.rootView ?? defaultRootView(),
-		};
-		// Each panel's default session is its own: signing in to one leaves the others alone.
-		const own = { cookie: `tbtop_${this.panel.id}_session`, path: this.prefix || "/" };
-		this.sessions = sessionCache(config.session ?? memorySessions(own));
-		this.readUser = config.user ?? ((_, session) => session.get(SESSION_USER));
+	constructor(input: AdminConfig) {
+		const setup = panelSetup(input);
+		this.prefix = setup.prefix;
+		this.sessions = setup.sessions;
+		this.auth = setup.auth;
+		this.config = setup.config;
+		this.panel = setup.panel;
+		this.readUser = setup.readUser;
+		this.media = MediaLibrary.for(this.config);
 	}
 
 	/** Runs in the request's context; an HttpError becomes its JSON response. */
@@ -74,7 +66,21 @@ class AdminServer {
 	/** inContext(), plus the session's Set-Cookie on the way out. */
 	async guarded(request: Request, run: () => Promise<Response>): Promise<Response> {
 		const response = await this.inContext(request, run);
-		return (await (await this.sessions(request)).commit?.(response)) ?? response;
+		const committed = (await (await this.sessions(request)).commit?.(response)) ?? response;
+		return this.auth === null ? committed : this.auth.runtime.commit(request, committed);
+	}
+
+	/** Logout: the auth pages' full sign-out, else the user key alone. */
+	async signOut(request: Request): Promise<void> {
+		if (this.auth !== null) {
+			return this.auth.runtime.signOut(request);
+		}
+		await (await this.sessions(request)).forget(SESSION_USER);
+	}
+
+	/** The `auth` middleware, then the auth pages' own (2FA, verified email, signed-in redirects). */
+	gates(request: Request, target: PageDef, json401: boolean): Promise<Response | null> {
+		return pageGates(this, request, { target, json401 });
 	}
 
 	/** Props for one page, for a host that renders through its own router (a TanStack loader). */
@@ -85,30 +91,13 @@ class AdminServer {
 			return json({ message: "Not found" }, 404);
 		}
 		const ctx = { params: found.params, request };
-		const denied = await this.denyGuest(request, found.page, false);
+		const denied = await this.gates(request, found.page, false);
 		if (denied !== null) {
 			return denied;
 		}
 		return this.inContext(request, async () =>
 			buildPageProps(await resolvePage(found.page, ctx), this.panel),
 		);
-	}
-
-	/**
-	 * The `auth` middleware: a guest visiting a non-public page goes to the
-	 * login page; the JSON endpoints answer 401.
-	 */
-	async denyGuest(request: Request, target: PageDef, json401: boolean): Promise<Response | null> {
-		const { loginPath, allowGuests } = this.config;
-		if (target.public === true || (await this.hasUser(request))) {
-			return null;
-		}
-		if (loginPath === undefined) {
-			return allowGuests === true ? null : json({ message: "Unauthenticated." }, 401);
-		}
-		return json401 && !isInertia(request)
-			? json({ message: "Unauthenticated." }, 401)
-			: redirectTo(loginPath);
 	}
 
 	async hasUser(request: Request): Promise<boolean> {
@@ -123,7 +112,7 @@ class AdminServer {
 			return routed.length > 0 ? json({ message: "Method not allowed" }, 405) : null;
 		}
 		return this.guarded(request, async () => {
-			const denied = await this.denyGuest(request, match.page, true);
+			const denied = await this.gates(request, match.page, true);
 			if (denied !== null) {
 				return denied;
 			}
@@ -145,7 +134,7 @@ class AdminServer {
 			return null;
 		}
 		return this.guarded(request, async () => {
-			const denied = await this.denyGuest(request, found.page, false);
+			const denied = await this.gates(request, found.page, false);
 			const session = await this.sessions(request);
 			return (
 				denied ??
@@ -169,6 +158,13 @@ class AdminServer {
 			const home = path === "" ? await homeHref(this.panel, request, auth) : null;
 			return home === null ? notFoundPage(this.panel, request) : redirectTo(home);
 		});
+	}
+
+	/** The verification link: an auth route that is not a page. */
+	authRoute(request: Request, path: string): Promise<Response> | null {
+		const auth = this.auth;
+		const route = auth === null ? null : authRoute(auth.runtime, request, path);
+		return route === null ? null : this.guarded(request, () => route);
 	}
 
 	/** POST {prefix}/mcp: the agent's token instead of the session, the tools as its user. */
@@ -200,6 +196,7 @@ class AdminServer {
 		}
 		return (
 			(await panelRoute(this, request, path)) ??
+			(await this.authRoute(request, path)) ??
 			(await this.endpoint(request, path)) ??
 			(await this.page(request, path)) ??
 			this.fallback(request, path)
@@ -221,6 +218,8 @@ export function createAdmin(config: AdminConfig) {
 		session: (request: Request) => server.sessions(request),
 		id: server.panel.id,
 		prefix: server.prefix,
+		/** The media library (`config.media`), for the host's own imports and regenerate runs; null without one. */
+		media: server.media,
 		endpoints: ENDPOINTS,
 	});
 }

@@ -101,21 +101,6 @@ final class NavItem
         return $this;
     }
 
-    /**
-     * Deprecated (removed in 1.0): use url()->openUrlInNewTab().
-     *
-     * @deprecated Use openUrlInNewTab().
-     */
-    public function newTab(bool $newTab = true): self
-    {
-        trigger_error(
-            'NavItem::newTab() is deprecated and will be removed in 1.0. Use url()->openUrlInNewTab() instead.',
-            E_USER_DEPRECATED,
-        );
-
-        return $this->openUrlInNewTab($newTab);
-    }
-
     public function label(): string
     {
         return $this->resolveOpt($this->label);

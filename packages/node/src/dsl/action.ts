@@ -203,6 +203,15 @@ export class ActionBuilder {
 		return this.handlerFn;
 	}
 
+	/**
+	 * No handle() and no query(): nothing on the server answers its name (a url()
+	 * link, a submit(), a custom() client handler such as ExportAction), so the
+	 * name may repeat on a page.
+	 */
+	isClientOnly(): boolean {
+		return this.handlerFn === undefined && this.queryFn === undefined;
+	}
+
 	queryClosure(): ModalQuery | undefined {
 		return this.queryFn;
 	}

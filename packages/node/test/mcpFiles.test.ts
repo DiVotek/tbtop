@@ -209,7 +209,11 @@ describe("MCP upload fields by URL", () => {
 		const gallery = form.fields.find((f: { name: string }) => f.name === "gallery");
 		expect(gallery).toMatchObject({ value: "{url}", multiple: true });
 		expect(form.excludedFields).toEqual([
-			{ name: "logo", kind: "media", reason: "media fields cannot be filled over MCP" },
+			{
+				name: "logo",
+				kind: "media",
+				reason: "the media library is closed to this user (media gate, or no media library), so this field cannot be filled over MCP",
+			},
 		]);
 	});
 

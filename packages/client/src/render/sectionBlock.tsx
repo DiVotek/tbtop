@@ -14,8 +14,6 @@ interface SectionOptions {
 	description?: string;
 	icon?: IconDef;
 	aside?: StructureNode;
-	/** @deprecated Legacy hand-built payloads only; PHP emits `actions`. Removed in 1.0. */
-	action?: { label: string; url: string };
 	actions?: StructureNode[];
 	url?: string;
 	newTab?: boolean;
@@ -56,14 +54,12 @@ function SectionChrome({ options, children, renderChild }: RenderProps<SectionOp
 		options.title !== undefined ||
 		options.description !== undefined ||
 		options.icon !== undefined ||
-		options.action !== undefined ||
 		actions !== undefined;
 	const header = hasHeader ? (
 		<SectionHeader
 			title={options.title}
 			description={options.description}
 			icon={options.icon}
-			action={options.action}
 			actions={actions}
 			collapsible={options.collapsible}
 			open={open}
