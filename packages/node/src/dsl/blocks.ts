@@ -1,5 +1,7 @@
 import { sanitizeHtml } from "./htmlSanitizer";
 import { WhenGate } from "./inclusion";
+import { resolvedMeta } from "./meta";
+import { mixin, WithMeta } from "./mixin";
 import { Node } from "./node";
 
 /**
@@ -22,6 +24,10 @@ abstract class Block {
 	protected copy(patch: Record<string, unknown>): this {
 		const copy = Object.assign(Object.create(Object.getPrototypeOf(this)), this, patch);
 		copy.gate = this.gate.clone();
+		const meta = (this as { metaBag?: Record<string, unknown> }).metaBag;
+		if (meta !== undefined) {
+			copy.metaBag = { ...meta };
+		}
 		return copy;
 	}
 
@@ -78,7 +84,10 @@ export class HtmlBlock extends Block {
 	}
 }
 
-/** Inline alert/callout box. */
+/**
+ * Inline alert/callout box. Takes node meta (hiddenIf, disabledIf, id, …), so a
+ * warning can follow form state: hiddenIf("status", "!=", "scheduled").
+ */
 export class AlertBlock extends Block {
 	private titleValue: string | null = null;
 	private colorValue = "info";
@@ -102,9 +111,13 @@ export class AlertBlock extends Block {
 		if (this.titleValue !== null) {
 			options.title = this.titleValue;
 		}
-		return new Node("displayAlert", options);
+		const meta = (this as { metaBag?: Record<string, unknown> }).metaBag ?? {};
+		return new Node("displayAlert", options, null, resolvedMeta(meta));
 	}
 }
+
+export interface AlertBlock extends WithMeta {}
+mixin(AlertBlock, [WithMeta]);
 
 /** Read-only full-size image, or a file-download link via asLink(). */
 export class DisplayImageBlock extends Block {

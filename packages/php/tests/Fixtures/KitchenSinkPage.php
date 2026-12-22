@@ -188,7 +188,7 @@ class KitchenSinkPage extends Page
                     ]),
                     $s->text('intro')->translatable(),
                     $s->slug('slug')->set('fromField', 'title')->rules(['regex:/^[a-z0-9-]+$/']),
-                    $s->richtext('content')->set('placeholder', 'Start typing…')->embeds([
+                    $s->richtext('content')->set('placeholder', 'Start typing…')->images()->embeds([
                         Embed::make('callout')->label('Callout')->icon('info')->summary('title')->fields([
                             $s->text('title')->required(),
                             $s->textarea('text'),

@@ -16,6 +16,11 @@ import (
 const sessionLocale = "tbtop.locale"
 
 // requestCtx is the request's admin context: user, locale, gate, timezone.
+// Ctx is the admin context of a request to the panel, as its pages get it:
+// the user, the UI locale (ctx.Trans), messages and content locales. For a
+// middleware or a route of the host's or a package's own under the panel.
+func (p *Panel) Ctx(r *web.Request) (*Ctx, error) { return p.requestCtx(r) }
+
 func (p *Panel) requestCtx(r *web.Request) (*Ctx, error) {
 	return p.buildCtx(r, p.contentLocales)
 }

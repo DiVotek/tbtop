@@ -22,6 +22,7 @@ const NODES: Record<string, string[]> = {
 	tablecell: [...ELEMENT, "headerState"],
 	horizontalrule: [],
 	embed: ["id", "kind", "data", "version"],
+	image: ["mediaId", "src", "alt", "version"],
 };
 
 export const RICHTEXT_NODE_TYPES = Object.keys(NODES);

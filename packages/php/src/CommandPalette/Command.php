@@ -62,21 +62,6 @@ final class Command
         return $this;
     }
 
-    /**
-     * Deprecated (removed in 1.0): use url()->openUrlInNewTab().
-     *
-     * @deprecated Use openUrlInNewTab().
-     */
-    public function openInNewTab(bool $newTab = true): self
-    {
-        trigger_error(
-            'Command::openInNewTab() is deprecated and will be removed in 1.0. Use url()->openUrlInNewTab() instead.',
-            E_USER_DEPRECATED,
-        );
-
-        return $this->openUrlInNewTab($newTab);
-    }
-
     /** Extra search terms beyond the label. @param  list<string>  $keywords */
     public function keywords(array $keywords): self
     {

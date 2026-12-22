@@ -33,6 +33,7 @@ it('richtext over MCP accepts editor nodes, a declared embed and a document insi
             ['type' => 'embed', 'version' => 1, 'id' => 'q1', 'kind' => 'pullQuote', 'data' => ['author' => 'Ada']],
             lexicalElement('paragraph', [lexicalText('Centered')], ['format' => 'center']),
             ['type' => 'horizontalrule', 'version' => 1],
+            ['type' => 'image', 'version' => 1, 'mediaId' => 12, 'src' => '/media/cat.webp', 'alt' => ''],
             lexicalElement('table', [lexicalElement('tablerow', [
                 lexicalElement('tablecell', [lexicalElement('paragraph', [lexicalText('Name')])], ['headerState' => 1]),
             ])]),
@@ -56,11 +57,15 @@ it('refuses a richtext document the editor could not open, before the handler ru
 })->with([
     'unknown node deep inside a repeater row' => [
         ['sections' => [['content' => lexicalDocument([lexicalElement('paragraph', [['type' => 'mention', 'version' => 1]])])]]],
-        'sections.0.content: unknown richtext node "mention" at root.children[0].children[0]; allowed: paragraph, text, linebreak, tab, heading, quote, list, listitem, code, code-highlight, link, autolink, table, tablerow, tablecell, horizontalrule, embed.',
+        'sections.0.content: unknown richtext node "mention" at root.children[0].children[0]; allowed: paragraph, text, linebreak, tab, heading, quote, list, listitem, code, code-highlight, link, autolink, table, tablerow, tablecell, horizontalrule, embed, image.',
     ],
     'table cell without its header state' => [
         ['body' => ['en' => lexicalDocument([lexicalElement('table', [lexicalElement('tablerow', [lexicalElement('tablecell', [])])])])]],
         'body.en: richtext node "tablecell" at root.children[0].children[0].children[0] needs headerState.',
+    ],
+    'picture without its media id' => [
+        ['body' => ['en' => lexicalDocument([['type' => 'image', 'version' => 1, 'src' => '/x.png', 'alt' => '']])]],
+        'body.en: richtext node "image" at root.children[0] needs mediaId.',
     ],
     'html string' => [
         ['body' => ['en' => '<p>Lead</p>']],

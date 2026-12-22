@@ -10,6 +10,7 @@ require (
 	github.com/yuin/goldmark v1.8.7
 	go.laravel.com v0.3.0
 	golang.org/x/image v0.48.0
+	rsc.io/qr v0.2.0
 )
 
 require (

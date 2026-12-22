@@ -24,7 +24,7 @@ class PostsIndexPage extends Page
                 ->searchable(['title'])
                 ->filters([Boolean::make('published'), Text::make('title')])
                 ->defaultSort('views', 'desc')
-                ->perPage(2)
+                ->paginate(2)
                 ->query(fn () => DB::table('posts'))
                 ->toNode(),
             $s->chart('byStatus', 'donut', ['nameKey' => 'status'])
