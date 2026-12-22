@@ -265,16 +265,30 @@ func propertyOrder(schema map[string]any) []string {
 }
 
 func (c *Codemode) describe(tools []map[string]any, reg *registry, readOnly bool) string {
+	if len(tools) == 0 && reg != nil && len(reg.visible(readOnly)) > 0 {
+		return opsOnlyDescription(c, reg, readOnly)
+	}
+
 	return fmt.Sprintf("Experimental. Run JavaScript (ES2020 syntax, synchronous) against this admin panel, for work that takes many calls: loops, bulk edits, reading many rows. "+
 		"The tools are functions on `admin` taking the tool's arguments and returning its answer; a refusal throws an Error whose message is the tool's JSON answer ({message, errors?}). "+
 		"`return` a value to get it back; console.log lines come back too. Fresh sandbox each run, no network or files, and no transaction: each call takes effect as it returns, "+
 		"so when the script stops on an error the earlier calls stay done (the error names how many ran; read the data before retrying). %gs and %d calls at most.\n\n%s\n",
-		c.timeout().Seconds(), c.maxCalls(), declaration(tools)) + registryGuide(reg, readOnly, c.maxResult())
+		c.timeout().Seconds(), c.maxCalls(), declaration(tools)) + registryGuide(reg, readOnly, c.maxResult(), false)
+}
+
+// opsOnlyDescription is run's description on a server whose script has
+// operations and no panel tools: no empty admin object to explain.
+func opsOnlyDescription(c *Codemode, reg *registry, readOnly bool) string {
+	return fmt.Sprintf("Run JavaScript (ES2020 syntax, synchronous) that calls this server's operations by path, for any work: one call or many, loops, bulk edits, reading many rows. "+
+		"`return` a value to get it back; console.log lines come back too. A refusal throws an Error whose message is the operation's JSON answer ({message, errors?}). "+
+		"Fresh sandbox each run, no network or files, and no transaction: each call takes effect as it returns, "+
+		"so when the script stops on an error the earlier calls stay done (the error names how many ran; read the data before retrying). %gs and %d calls at most.\n",
+		c.timeout().Seconds(), c.maxCalls()) + registryGuide(reg, readOnly, c.maxResult(), true)
 }
 
 // registryGuide is the run description's part on the Ops: only with Ops, so
 // a server without them describes run as every stack does.
-func registryGuide(reg *registry, readOnly bool, maxResult int) string {
+func registryGuide(reg *registry, readOnly bool, maxResult int, opsOnly bool) string {
 	if reg == nil || len(reg.visible(readOnly)) == 0 {
 		return ""
 	}
@@ -290,7 +304,12 @@ func registryGuide(reg *registry, readOnly bool, maxResult int) string {
 		roots = append(roots, line)
 	}
 
-	return "\nBeside `admin`, the script has namespaces of operations, called by path: `blog.posts.list({ limit: 10 })` returns the answer, a refusal throws as above. " +
+	lead := "\nBeside `admin`, the script has namespaces of operations, called by path:"
+	if opsOnly {
+		lead = "\nThe operations live in namespaces, called by path:"
+	}
+
+	return lead + " `blog.posts.list({ limit: 10 })` returns the answer, a refusal throws as above. " +
 		"`describe(path)` returns one level as TypeScript text: `describe()` the namespaces, `describe(\"<namespace>\")` the namespaces and operations under it with their argument and answer types, " +
 		"`describe(\"<operation path>\")` one operation. Read the level you need before calling into it; a wrong name throws with the names nearest it. " +
 		fmt.Sprintf("A result over %d KiB comes back cut, as {truncated, bytes, head}: return only what you need.\n\n", maxResult>>10) +

@@ -322,6 +322,19 @@ func TestOpsTurnRunOnAndItsDescriptionNamesTheRoots(t *testing.T) {
 	}
 }
 
+func TestRunWithOnlyOpsDescribesNoAdminObject(t *testing.T) {
+	p := panel("posts")
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
+		admin.New(p),
+		mcp.New(p, mcp.Config{Authenticate: func(*web.Request) any { return "u" }, NoPanelTools: true, Ops: blogOps(&[]int{}, &[]string{})}),
+	}})
+	res := client.PostJSON("/api/admin/mcp", rpc("tools/list", nil)).AssertOK()
+	if strings.Contains(res.Body, "admin panel") || strings.Contains(res.Body, "declare const admin") ||
+		!strings.Contains(res.Body, "The operations live in namespaces") || !strings.Contains(res.Body, "- blog: The blog.") {
+		t.Fatalf("got %s", res.Body)
+	}
+}
+
 func TestARegistryThatCannotServeDoesNotStart(t *testing.T) {
 	call := func(*web.Request, map[string]any) (any, error) { return nil, nil }
 	ops := func(paths ...string) func(o *mcp.Ops) {
