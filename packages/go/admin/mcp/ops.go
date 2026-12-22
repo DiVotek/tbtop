@@ -65,6 +65,10 @@ func newOp[In, Out any](path, description string, writes bool, fn func(r *web.Re
 			if err := decodeArgs(path, args, &in); err != nil {
 				return nil, err
 			}
+			var zero Out
+			if err := checkFields(path, in, zero); err != nil {
+				return nil, err
+			}
 
 			return fn(r, in)
 		},
@@ -127,6 +131,15 @@ func missingRequired(v reflect.Value, args map[string]any) []string {
 
 var opSegment = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
 
+// reservedRoots are the first segments a namespace may not take: the
+// server's globals and the lower-case ones of JavaScript's, which a root
+// would replace in the run sandbox.
+var reservedRoots = []string{
+	"admin", "describe", "console", "globalThis", "undefined", "eval", "parseInt", "parseFloat",
+	"isNaN", "isFinite", "decodeURI", "decodeURIComponent", "encodeURI", "encodeURIComponent",
+	"escape", "unescape", "constructor", "toString", "valueOf", "hasOwnProperty",
+}
+
 // registry is the server's operations by path, and the levels above them.
 type registry struct {
 	ops    map[string]Op
@@ -142,8 +155,8 @@ func newRegistry(ops []Op, namespaces []Namespace) (*registry, error) {
 			return nil, fmt.Errorf("mcp: operation %q has no Call", op.Path)
 		case len(parts) < 2 || slices.ContainsFunc(parts, func(p string) bool { return !opSegment.MatchString(p) }):
 			return nil, fmt.Errorf("mcp: operation path %q must be dot-separated camelCase segments, a namespace first (blog.posts.list)", op.Path)
-		case parts[0] == "admin" || parts[0] == "describe" || parts[0] == "console":
-			return nil, fmt.Errorf("mcp: operation %q is under %q, which the server keeps", op.Path, parts[0])
+		case slices.Contains(reservedRoots, parts[0]):
+			return nil, fmt.Errorf("mcp: operation %q is under %q, which the server or JavaScript keeps", op.Path, parts[0])
 		}
 		if _, dup := reg.ops[op.Path]; dup {
 			return nil, fmt.Errorf("mcp: operation %q is declared twice", op.Path)
@@ -184,10 +197,24 @@ func (reg *registry) visible(readOnly bool) []Op {
 	return out
 }
 
-// roots are the first segments, sorted.
-func (reg *registry) roots() []string {
+// shown is the levels with an operation the caller may call under them: a
+// read-only caller does not learn of a namespace of writes only.
+func (reg *registry) shown(readOnly bool) map[string]bool {
+	out := map[string]bool{}
+	for _, op := range reg.visible(readOnly) {
+		parts := strings.Split(op.Path, ".")
+		for i := 1; i < len(parts); i++ {
+			out[strings.Join(parts[:i], ".")] = true
+		}
+	}
+
+	return out
+}
+
+// roots are the first segments the caller sees, sorted.
+func (reg *registry) roots(readOnly bool) []string {
 	out := []string{}
-	for path := range reg.levels {
+	for path := range reg.shown(readOnly) {
 		if !strings.Contains(path, ".") {
 			out = append(out, path)
 		}
@@ -200,11 +227,7 @@ func (reg *registry) roots() []string {
 // call runs the operation at path for r.
 func (reg *registry) call(r *web.Request, path string, args map[string]any) (any, error) {
 	op, ok := reg.ops[path]
-	if !ok || (readOnly(r) && op.Writes) {
-		if ok {
-			return nil, readOnlyRefusal{path}
-		}
-
+	if !ok || (readOnly(r) && op.Writes) { // a reader does not learn a write is there
 		return nil, argsRefusal{reg.unknown(path, readOnly(r))}
 	}
 
@@ -220,8 +243,8 @@ func (reg *registry) unknown(path string, readOnly bool) string {
 	} else {
 		parent = ""
 	}
-	if _, ok := reg.levels[parent]; !ok && parent != "" {
-		return fmt.Sprintf("%s is not in the registry: there is no %s. Levels: %s. describe() lists them.", path, parent, strings.Join(nearest(parent, reg.levelNames()), ", "))
+	if !reg.shown(readOnly)[parent] && parent != "" {
+		return fmt.Sprintf("%s is not in the registry: there is no %s. Levels: %s. describe() lists them.", path, parent, strings.Join(nearest(parent, reg.levelNames(readOnly)), ", "))
 	}
 	names := []string{}
 	for _, child := range reg.children(parent, readOnly) {
@@ -231,9 +254,9 @@ func (reg *registry) unknown(path string, readOnly bool) string {
 	return fmt.Sprintf("%s is not in the registry. %s has: %s. describe(%q) shows them.", path, or(parent, "The top level"), strings.Join(nearest(path, names), ", "), parent)
 }
 
-func (reg *registry) levelNames() []string {
+func (reg *registry) levelNames(readOnly bool) []string {
 	out := []string{}
-	for path := range reg.levels {
+	for path := range reg.shown(readOnly) {
 		out = append(out, path)
 	}
 	slices.Sort(out)
@@ -258,7 +281,7 @@ func (reg *registry) children(parent string, readOnly bool) []string {
 		}
 		seen[head] = true
 	}
-	for path := range reg.levels {
+	for path := range reg.shown(readOnly) {
 		add(path)
 	}
 	for _, op := range reg.visible(readOnly) {

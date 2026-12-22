@@ -247,7 +247,11 @@ func (fs Fields) condition(q *db.Query, node Where, negate bool) (*db.Query, err
 		if rel.Scope != nil {
 			sub = rel.Scope(sub)
 		}
-		if sub, err = compare(sub, rel.Table+"."+or(f.Column, lastSegment(f.Name)), node, false); err != nil {
+		column := or(f.Column, lastSegment(f.Name))
+		if !strings.Contains(column, ".") {
+			column = rel.Table + "." + column
+		}
+		if sub, err = compare(sub, column, node, false); err != nil {
 			return nil, err
 		}
 		if negate {
@@ -279,8 +283,10 @@ func compare(q *db.Query, column string, node Where, negate bool) (*db.Query, er
 		if negate {
 			op = opposite[op]
 		}
-		if op == "ne" { // a row without a value is not equal to it either
-			return orNull(q, column, func(g *db.Query) *db.Query { return g.Where(column, "!=", value) }), nil
+		// A row without a value is not equal to it either, and what "not
+		// lt" negates (lt) never matched it: both keep the row.
+		if op == "ne" || (negate && node.Op != "ne") {
+			return orNull(q, column, func(g *db.Query) *db.Query { return g.Where(column, sql[op], value) }), nil
 		}
 
 		return q.Where(column, sql[op], value), nil
@@ -290,8 +296,8 @@ func compare(q *db.Query, column string, node Where, negate bool) (*db.Query, er
 			return nil, refuse("[low, high]")
 		}
 		if negate {
-			return q.WhereGroup(func(g *db.Query) *db.Query {
-				return g.Where(column, "<", pair[0]).OrWhere(column, ">", pair[1])
+			return orNull(q, column, func(g *db.Query) *db.Query {
+				return g.WhereGroup(func(g *db.Query) *db.Query { return g.Where(column, "<", pair[0]).OrWhere(column, ">", pair[1]) })
 			}), nil
 		}
 
@@ -316,10 +322,10 @@ func compare(q *db.Query, column string, node Where, negate bool) (*db.Query, er
 			pattern = "%" + pattern
 		}
 		if negate {
-			return orNull(q, column, func(g *db.Query) *db.Query { return g.WhereNotLike(column, pattern, false) }), nil
+			return orNull(q, column, func(g *db.Query) *db.Query { return like(g, column, pattern, true) }), nil
 		}
 
-		return q.WhereLike(column, pattern, false), nil
+		return like(q, column, pattern, false), nil
 	}
 	// null
 	isNull, ok := value.(bool)
@@ -350,10 +356,32 @@ func scalar(v any) bool {
 	return false
 }
 
-// escapeLike keeps % and _ literal: the agent's text is text, not a pattern.
-// They become the nearest match-anything a LIKE without ESCAPE allows.
+// escapeLike keeps %, _ and the escape character literal, under like's
+// ESCAPE '!': the agent's text is text, not a pattern.
 func escapeLike(text string) string {
-	return strings.NewReplacer("%", "_", "\\", "_").Replace(text)
+	return strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(text)
+}
+
+// like is column (not) LIKE an escaped pattern, ignoring case as
+// db.Query.WhereLike does on each dialect; the db builder has no ESCAPE, so
+// this writes it. column is a Fields column, the package's, never the
+// agent's.
+func like(q *db.Query, column, pattern string, not bool) *db.Query {
+	op := " like "
+	if not {
+		op = " not like "
+	}
+
+	return q.WhereGroupOn(func(conn *db.DB, g *db.Query) *db.Query {
+		switch conn.Dialect() {
+		case db.Postgres:
+			return g.WhereRaw(column+"::text"+strings.Replace(op, "like", "ilike", 1)+"? escape '!'", pattern)
+		case db.MySQL, db.MariaDB:
+			return g.WhereRaw("lower("+column+")"+op+"lower(?) escape '!'", pattern)
+		}
+
+		return g.WhereRaw(column+op+"? escape '!'", pattern)
+	})
 }
 
 // Project is value as JSON with only the keys fields names; a dotted key

@@ -293,7 +293,7 @@ func registryGuide(reg *registry, readOnly bool, maxResult int, opsOnly bool) st
 		return ""
 	}
 	roots := []string{}
-	for _, root := range reg.roots() {
+	for _, root := range reg.roots(readOnly) {
 		if len(reg.children(root, readOnly)) == 0 {
 			continue
 		}
@@ -609,11 +609,12 @@ func (c *Codemode) registryGlobals(vm *moejs.Runtime, r *web.Request, ops *scrip
 // describe(path) prints a level.
 const registrySetup = `(() => {
 	const call = __op, describe = __describe, unknown = __unknown, paths = JSON.parse(__opPaths);
-	const tree = {};
+	if (paths.length === 0) { delete globalThis.__op; delete globalThis.__describe; delete globalThis.__unknown; delete globalThis.__opPaths; return; }
+	const tree = Object.create(null);
 	for (const path of paths) {
 		const parts = path.split(".");
 		let node = tree;
-		for (const part of parts.slice(0, -1)) node = node[part] ??= {};
+		for (const part of parts.slice(0, -1)) node = node[part] ??= Object.create(null);
 		const name = parts[parts.length - 1];
 		node[name] = (args) => {
 			if (args !== undefined && (args === null || typeof args !== "object" || Array.isArray(args))) throw new TypeError(path + "() takes an object of arguments.");

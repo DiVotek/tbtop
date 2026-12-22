@@ -19,7 +19,7 @@ import (
 type post struct {
 	ID    int                           `db:"id" json:"id"`
 	Title *string                       `db:"title" json:"title" desc:"The headline."`
-	Views int                           `db:"views" json:"views"`
+	Views *int                          `db:"views" json:"views"`
 	Tags  []tag                         `db:"-" json:"tags"`
 	Meta  jsonColumn[map[string]string] `db:"-" json:"meta,omitempty"`
 	Score decimal                       `db:"-" json:"score"`
@@ -65,7 +65,7 @@ var postFields = mcp.Fields{
 	{Name: "id", Type: "id", Column: "posts.id"},
 	{Name: "title", Column: "posts.title"},
 	{Name: "views", Type: "number", Column: "posts.views"},
-	{Name: "tags.name", Related: &mcp.Related{Table: "post_tags", Key: "post_id", Outer: "posts.id",
+	{Name: "tags.name", Column: "post_tags.name", Related: &mcp.Related{Table: "post_tags", Key: "post_id", Outer: "posts.id",
 		Scope: func(q *db.Query) *db.Query { return q.WhereNe("post_tags.name", "hidden") }}},
 }
 
@@ -89,6 +89,9 @@ func blogOps(published *[]int, calls *[]string) func(o *mcp.Ops) {
 	return func(o *mcp.Ops) {
 		o.Prefix("blog").Describe("The blog. Posts and their tags.").Middleware(logCalls).Group(func(o *mcp.Ops) {
 			o.Prefix("posts").Describe("Posts.").Middleware(editorsOnly).Group(func(o *mcp.Ops) { posts(o, published) })
+			o.Prefix("trash").Describe("Deleted posts.").Group(func(o *mcp.Ops) {
+				o.Write("empty", "Delete the trashed posts for good.", func(_ *web.Request, _ struct{}) (bool, error) { return true, nil })
+			})
 		})
 	}
 }
@@ -189,6 +192,32 @@ func TestOpsAreCalledByPathAndFilteredByWhere(t *testing.T) {
 	}
 }
 
+// Text is text in contains (a % or _ matches only itself), and not keeps a
+// row without a value whatever it negates.
+func TestWhereTakesTextAsTextAndNotKeepsARowWithoutAValue(t *testing.T) {
+	client := blogClient(t, &[]int{})
+	if _, err := db.Exec(client.Context(), "insert into posts values (6, '100x cotton', null), (7, 'a_b!', null), (8, 'axb', null)"); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct{ name, args, want string }{
+		{"a percent", `{where: {field: "title", op: "contains", value: "100%"}}`, `[4]`},
+		{"an underscore", `{where: {field: "title", op: "starts_with", value: "a_"}}`, `[7]`},
+		{"the escape character", `{where: {field: "title", op: "contains", value: "b!"}}`, `[7]`},
+		{"not an underscore", `{where: {not: {field: "title", op: "contains", value: "_"}}}`, `[1,2,3,4,5,6,8]`},
+		{"not gt", `{where: {not: {field: "views", op: "gt", value: 10}}}`, `[1,4,5,6,7,8]`},
+		{"not between", `{where: {not: {field: "views", op: "between", value: [5, 50]}}}`, `[3,5,6,7,8]`},
+		{"not ne", `{where: {not: {field: "views", op: "ne", value: 10}}}`, `[1]`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := run(t, client, "editor", "return blog.posts.list("+c.args+").items.map(p => p.id)")
+			if got.isError || toJSON(got.body["result"]) != c.want {
+				t.Fatalf("want %s, got %s", c.want, got.text)
+			}
+		})
+	}
+}
+
 func TestAListKeepsTheFieldsAskedForAndSaysWhenMoreFollow(t *testing.T) {
 	client := blogClient(t, &[]int{})
 	got := run(t, client, "editor", `return blog.posts.list({fields: ["title", "tags.name"], sort: ["id"], limit: 3})`)
@@ -226,7 +255,7 @@ func TestDescribePrintsOneLevelAtATime(t *testing.T) {
 			t.Fatalf("describe(\"blog.posts\") lacks %q:\n%s", want, posts)
 		}
 	}
-	if strings.Count(posts, "  views: number;") != 1 || strings.Contains(posts, "views: string") {
+	if strings.Count(posts, "  views: number | null;") != 1 || strings.Contains(posts, "views: string") {
 		t.Fatalf("the embedded views key is not post's own:\n%s", posts)
 	}
 	one := run(t, client, "editor", `return describe("blog.posts.publish")`).body["result"].(string)
@@ -244,6 +273,8 @@ func TestAWrongNameThrowsWithTheNearestNames(t *testing.T) {
 		`return blog.posts.list({limt: 2})`:                                       `takes no key \\\"limt\\\"; it takes: where, sort, fields, limit, offset.`,
 		`return blog.posts.publish({})`:                                           `blog.posts.publish needs id.`,
 		`return blog.posts.list({where: {field: "body", op: "eq", value: 1}})`:    `the fields are: id, title, views, tags.name.`,
+		`return blog.posts.list({fields: ["titel"]})`:                             `fields: an item has no titel; it has: id, title, views, tags,`,
+		`return blog.posts.list({fields: ["tags.nam"]})`:                          `fields: an item has no nam; it has: name.`,
 		`return blog.posts.list({where: {field: "title", op: "like", value: 1}})`: `the operators are: eq, ne,`,
 	} {
 		got := run(t, client, "editor", code)
@@ -259,12 +290,22 @@ func TestAReadOnlyCallerNeitherSeesNorCallsAWriteOp(t *testing.T) {
 	if text := run(t, client, "reader", `return describe("blog.posts")`).text; strings.Contains(text, "publish") {
 		t.Fatalf("a reader sees publish: %s", text)
 	}
+	// A namespace of writes only is not there for a reader: not in describe,
+	// not as a nearest name, not as a level to describe.
+	for _, code := range []string{`return describe("blog")`, `return blog.tras`, `return describe("blog.trash")`} {
+		if text := run(t, client, "reader", code).text; strings.Contains(text, "trash") && !strings.Contains(text, "no blog.trash") && !strings.Contains(text, "blog.trash is not") {
+			t.Fatalf("%s: a reader sees trash: %s", code, text)
+		}
+	}
+	if text := run(t, client, "editor", `return describe("blog")`).text; !strings.Contains(text, "trash") {
+		t.Fatalf("an editor misses trash: %s", text)
+	}
 	got := run(t, client, "reader", `return blog.posts.publish({id: 1})`)
-	if !got.isError || len(published) != 0 {
+	if !got.isError || !strings.Contains(got.text, "not in the registry") || len(published) != 0 {
 		t.Fatalf("a reader published: %s", got.text)
 	}
 	res := client.WithHeader("X-User", "reader").PostJSON("/api/blog/posts/publish", map[string]any{"id": 1})
-	res.AssertStatus(403)
+	res.AssertStatus(404)
 	if len(published) != 0 {
 		t.Fatal("a reader published over HTTP")
 	}
@@ -351,6 +392,8 @@ func TestARegistryThatCannotServeDoesNotStart(t *testing.T) {
 		"snake case":   {Ops: ops("blog.posts.make_draft")},
 		"op and level": {Ops: ops("blog.posts", "blog.posts.list")},
 		"no call":      {Ops: func(o *mcp.Ops) { o.Prefix("blog").Add(mcp.Op{Path: "list"}) }},
+		"a JS global":  {Ops: ops("parseInt.list")},
+		"a JS name":    {Ops: ops("constructor.list")},
 		"top describe": {Ops: func(o *mcp.Ops) { o.Describe("Everything.").Add(mcp.Op{Path: "blog.list", Call: call}) }},
 	} {
 		config.Authenticate = func(*web.Request) any { return "u" }

@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -24,6 +25,9 @@ func (s *Server) serveOp(path string) web.Handler {
 		args, refused := s.opRequest(&r)
 		if refused != nil {
 			return refused
+		}
+		if s.reg.ops[path].Writes && readOnly(r) { // as a path that is not there
+			return plainRefusal(0, "Not Found", http.StatusNotFound)
 		}
 		value, err := s.reg.call(r, path, args)
 
@@ -62,8 +66,12 @@ func (s *Server) opRequest(r **web.Request) (map[string]any, *web.Response) {
 		return nil, plainRefusal(0, "The body could not be read.", http.StatusBadRequest)
 	}
 	args := map[string]any{}
-	if strings.TrimSpace(string(raw)) != "" && json.Unmarshal(raw, &args) != nil {
-		return nil, plainRefusal(0, "The body must be a JSON object of arguments.", http.StatusBadRequest)
+	if strings.TrimSpace(string(raw)) != "" {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber() // a 64-bit id stays exact
+		if decoder.Decode(&args) != nil {
+			return nil, plainRefusal(0, "The body must be a JSON object of arguments.", http.StatusBadRequest)
+		}
 	}
 
 	return args, nil

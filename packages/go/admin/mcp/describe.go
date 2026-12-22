@@ -14,7 +14,7 @@ func (reg *registry) describe(path string, readOnly bool) (string, error) {
 	if op, ok := reg.ops[path]; ok && !(readOnly && op.Writes) {
 		return reg.render(path, []Op{op}, nil), nil
 	}
-	if _, ok := reg.levels[path]; !ok && path != "" {
+	if !reg.shown(readOnly)[path] && path != "" {
 		return "", argsRefusal{reg.unknown(path, readOnly)}
 	}
 	var ops []Op
