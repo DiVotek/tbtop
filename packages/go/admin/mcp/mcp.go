@@ -20,7 +20,7 @@
 // Config.Codemode (experimental) adds a run tool: the agent sends the body of
 // a JavaScript function that calls the other tools as admin.search(args),
 // admin.query(args), admin.execute(args) and each host Tool by its camelCase
-// name, in a fresh goja sandbox, with the same auth and refusals. One script
+// name, in a fresh moejs sandbox, with the same auth and refusals. One script
 // does the work of many round trips; see Codemode for its limits.
 package mcp
 

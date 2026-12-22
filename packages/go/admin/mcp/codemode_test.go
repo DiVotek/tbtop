@@ -354,11 +354,16 @@ func TestArgumentsThatAreNotAnObjectAreRefused(t *testing.T) {
 	}
 }
 
-func TestTheMemoryGuardStopsAScriptThatAllocates(t *testing.T) {
+func TestTheMemoryLimitStopsAScriptThatAllocates(t *testing.T) {
 	var saved []any
 	got := run(t, codemodeClient(t, &mcp.Codemode{MemoryBytes: 32 << 20}, &saved), "ada",
 		`const a = []; while (true) a.push("x".repeat(1e5) + a.length);`)
-	if !got.isError || got.body["message"] != "The script stopped after 0 calls: The server's heap grew by more than 32 MiB while the script ran." {
+	if !got.isError || got.body["message"] != "The script stopped after 0 calls: RangeError: Invalid string length" {
+		t.Fatalf("got %s", toJSON(got.body))
+	}
+	got = run(t, codemodeClient(t, &mcp.Codemode{MemoryBytes: 32 << 20}, &saved), "ada",
+		`const a = []; try { for (let i = 0; ; i++) a.push({ i, s: "v" + i }); } catch (e) { return "caught"; }`)
+	if !got.isError || got.body["message"] != "The script stopped after 0 calls: The script's heap grew past 32 MiB." {
 		t.Fatalf("got %s", toJSON(got.body))
 	}
 }

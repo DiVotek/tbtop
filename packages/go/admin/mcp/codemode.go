@@ -7,24 +7,21 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"runtime"
-	"runtime/metrics"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
-	"github.com/dop251/goja"
+	"github.com/MoeForge/moejs"
+	"github.com/MoeForge/moejs/engine"
 	"go.laravel.com/web"
 )
 
 // Codemode turns on the experimental run tool: the agent sends the body of a
 // JavaScript function, and the script calls the other tools as
 // admin.search(args), admin.query(args), admin.execute(args) (and each host
-// Tool by its camelCase name) in a fresh goja sandbox, behind the same auth
+// Tool by its camelCase name) in a fresh moejs sandbox, behind the same auth
 // and refusals as a direct call. The sandbox has no network, files or
-// timers. goja has no heap of its own, so MemoryBytes guards the process
-// heap instead: a script that grows it past the limit is interrupted.
+// timers, and its heap is capped by MemoryBytes.
 //
 // Experimental: the tool's name, arguments and answer may change in a minor.
 type Codemode struct {
@@ -34,16 +31,10 @@ type Codemode struct {
 	Timeout time.Duration
 	// MaxCalls is how many tool calls one script may make; default 500.
 	MaxCalls int
-	// MemoryBytes is how far the process heap may grow while a script runs
-	// before it is interrupted; default 64 MiB. goja has no heap of its own,
-	// so this is a heuristic guard sampled every 20ms, not a hard cap: it
-	// reads the whole process heap, so heavy concurrent load counts too, and
-	// a script can overshoot it between two samples. One builtin call (a huge
-	// "x".repeat(n), new Array(n), a big JSON.parse) allocates in a single step
-	// the guard cannot interrupt, so it stops runaway loops of a trusted agent
-	// (one acting with its user's rights), not a hostile script. Raise it for a
-	// busy server rather than turning it off; for a hard heap cap use the Node
-	// or Rust runtime, whose QuickJS heap is bounded.
+	// MemoryBytes caps what one script's heap may keep and allocate; default
+	// 64 MiB. A script past it is interrupted, and cannot catch that; a single
+	// builtin call that would pass it ("x".repeat(n), new Array(n)) throws a
+	// RangeError the script can catch instead.
 	MemoryBytes uint64
 }
 
@@ -67,54 +58,6 @@ func (c *Codemode) memoryBytes() uint64 {
 	}
 
 	return 64 << 20
-}
-
-func heapBytes() uint64 {
-	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
-	metrics.Read(sample)
-	if sample[0].Value.Kind() != metrics.KindUint64 {
-		return 0
-	}
-
-	return sample[0].Value.Uint64()
-}
-
-// guardMemory interrupts vm once the heap grows past limit from where it
-// started; the returned stop ends the watch. A reading over the limit is
-// checked again after a collection (at most once a second), so garbage not
-// yet swept does not stop a script.
-func guardMemory(vm *goja.Runtime, limit uint64, tripped *atomic.Bool) (stop func()) {
-	done := make(chan struct{})
-	start := heapBytes()
-	over := func() bool { heap := heapBytes(); return heap > start && heap-start > limit }
-	go func() {
-		ticker := time.NewTicker(20 * time.Millisecond)
-		defer ticker.Stop()
-		var collected time.Time
-		for {
-			select {
-			case <-done:
-				return
-			case <-ticker.C:
-				if !over() {
-					continue
-				}
-				if time.Since(collected) >= time.Second {
-					runtime.GC()
-					collected = time.Now()
-					if !over() {
-						continue
-					}
-				}
-				tripped.Store(true)
-				vm.Interrupt("memory")
-
-				return
-			}
-		}
-	}()
-
-	return func() { close(done) }
 }
 
 func (c *Codemode) maxCalls() int {
@@ -330,10 +273,11 @@ type budget struct {
 	deadline   time.Time
 	timeout    time.Duration
 	stopped    string
-	vm         *goja.Runtime
+	vm         *moejs.Runtime
 }
 
-func (b *budget) spend() {
+// spend counts one call; past a limit it returns the interrupt a host function hands back.
+func (b *budget) spend() error {
 	if b.stopped == "" && b.calls >= b.max {
 		b.stop(fmt.Sprintf("The script made more than %d calls.", b.max))
 	}
@@ -341,22 +285,24 @@ func (b *budget) spend() {
 		b.stop(fmt.Sprintf("The script ran past %gs.", b.timeout.Seconds()))
 	}
 	if b.stopped != "" {
-		panic(b.vm.ToValue(b.stopped))
+		return &moejs.InterruptedError{Value: b.stopped}
 	}
 	b.calls++
+
+	return nil
 }
 
-// wait runs one tool call, or stops the script once the clock runs out first: a tool
-// that never answers must not hold the request past the deadline (the call itself
-// runs on, unseen).
-func (b *budget) wait(call func() map[string]any) map[string]any {
+// hostPanic carries a tool's panic out of the engine, which recovers host panics.
+type hostPanic struct{ value any }
+
+// wait runs one tool call, or stops the script once the clock runs out first.
+func (b *budget) wait(call func() map[string]any) (map[string]any, error) {
 	type outcome struct {
 		answer   map[string]any
 		panicked any
 	}
 	answered := make(chan outcome, 1)
 	go func() {
-		// A panic goes back to the request goroutine, where it would have been raised anyway.
 		defer func() {
 			if p := recover(); p != nil {
 				answered <- outcome{panicked: p}
@@ -369,13 +315,14 @@ func (b *budget) wait(call func() map[string]any) map[string]any {
 	select {
 	case got := <-answered:
 		if got.panicked != nil {
-			panic(got.panicked)
+			return nil, &moejs.InterruptedError{Value: hostPanic{got.panicked}}
 		}
 
-		return got.answer
+		return got.answer, nil
 	case <-late.C:
 		b.stop(fmt.Sprintf("The script ran past %gs while its last call was still running; that call may still complete.", b.timeout.Seconds()))
-		panic(b.vm.ToValue(b.stopped))
+
+		return nil, &moejs.InterruptedError{Value: b.stopped}
 	}
 }
 
@@ -389,22 +336,27 @@ type toolAnswer func(r *web.Request, name string, args map[string]any) map[strin
 
 // run executes one script: the tools are tools, answered through call.
 func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call toolAnswer) map[string]any {
-	vm := goja.New()
-	vm.SetMaxCallStackSize(1024)
+	vm := moejs.NewRuntime(moejs.Options{MemoryLimit: int64(c.memoryBytes())})
 	b := &budget{max: c.maxCalls(), timeout: c.timeout(), deadline: time.Now().Add(c.timeout()), vm: vm}
-	// Tools see the script's deadline: one still running past it is cancelled through
-	// r.Context() rather than writing on after the answer.
 	ctx, cancel := context.WithDeadline(r.Context(), b.deadline)
 	defer cancel()
 	r = r.WithContext(ctx)
 	timer := time.AfterFunc(c.timeout(), func() { vm.Interrupt("timeout") })
 	defer timer.Stop()
-	var tripped atomic.Bool
-	defer guardMemory(vm, c.memoryBytes(), &tripped)()
 	logs := []string{}
 	value, err := c.script(vm, r, code, tools, call, b, &logs)
-	if tripped.Load() && b.stopped == "" {
-		b.stopped = fmt.Sprintf("The server's heap grew by more than %d MiB while the script ran.", c.memoryBytes()>>20)
+	var interrupted *moejs.InterruptedError
+	if errors.As(err, &interrupted) {
+		if p, ok := interrupted.Value.(hostPanic); ok {
+			panic(p.value)
+		}
+		if errors.Is(err, moejs.ErrMemoryLimit) && b.stopped == "" {
+			b.stopped = fmt.Sprintf("The script's heap grew past %d MiB.", c.memoryBytes()>>20)
+		}
+	}
+	var internal *moejs.InternalError
+	if errors.As(err, &internal) {
+		panic(internal.Value)
 	}
 	if b.stopped != "" && err == nil {
 		err = errors.New(b.stopped)
@@ -412,7 +364,7 @@ func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call
 	if err != nil {
 		reason := b.stopped
 		if reason == "" {
-			reason = scriptMessage(err)
+			reason = scriptMessage(vm, err)
 		}
 		plural := "s"
 		if b.calls == 1 {
@@ -428,43 +380,59 @@ func (c *Codemode) run(r *web.Request, code string, tools []map[string]any, call
 	return codeAnswer(runResult{Result: value, Logs: logs, Calls: b.calls}, false)
 }
 
-func (c *Codemode) script(vm *goja.Runtime, r *web.Request, code string, tools []map[string]any, call toolAnswer, b *budget, logs *[]string) (any, error) {
-	// The intrinsic Error, taken before the script can replace the global.
-	errorCtor := vm.Get("Error")
-	raw := vm.NewObject()
+func (c *Codemode) script(vm *moejs.Runtime, r *web.Request, code string, tools []map[string]any, call toolAnswer, b *budget, logs *[]string) (any, error) {
+	raw := map[string]any{}
 	for _, tool := range tools {
 		name, _ := tool["name"].(string)
-		_ = raw.Set(camel(name), func(fc goja.FunctionCall) goja.Value {
-			b.spend()
+		raw[camel(name)] = moejs.NativeFunc(func(realm *moejs.Realm, _ moejs.Value, in []moejs.Value) (moejs.Value, error) {
+			if err := b.spend(); err != nil {
+				return moejs.Undefined(), err
+			}
 			args := map[string]any{}
-			if text := fc.Argument(0); !goja.IsUndefined(text) {
+			if text := moejs.Arg(in, 0); !text.IsUndefined() {
 				_ = json.Unmarshal([]byte(text.String()), &args)
 			}
-			answer := b.wait(func() map[string]any { return call(r, name, args) })
+			answer, err := b.wait(func() map[string]any { return call(r, name, args) })
+			if err != nil {
+				return moejs.Undefined(), err
+			}
 			text := answerText(answer)
 			if answer["isError"] == true {
-				refused, _ := vm.New(errorCtor, vm.ToValue(text))
-				panic(refused)
+				// The intrinsic Error, whatever the script did to the global.
+				return moejs.Undefined(), realm.Throw(engine.ObjectValue(realm.NewError(engine.KindError, "%s", text)))
 			}
 
-			return vm.ToValue(text)
+			return moejs.String(text), nil
 		})
 	}
-	_ = vm.Set("__admin", raw)
-	_ = vm.Set("__log", func(line string) {
-		if len(*logs) < maxLogLines {
-			*logs = append(*logs, truncate(line, maxLogLine))
-		}
-	})
-	if _, err := vm.RunString(codemodeSetup); err != nil {
+	if err := vm.SetGlobal("__admin", raw); err != nil {
 		return nil, err
 	}
-	result, err := vm.RunScript("run.js", "JSON.stringify((function () {\n"+code+"\n})() ?? null)")
+	if err := vm.SetGlobal("__log", moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, in []moejs.Value) (moejs.Value, error) {
+		if len(*logs) < maxLogLines {
+			*logs = append(*logs, truncate(moejs.Arg(in, 0).String(), maxLogLine))
+		}
+
+		return moejs.Undefined(), nil
+	})); err != nil {
+		return nil, err
+	}
+	setup, err := moejs.CompileScript("setup.js", codemodeSetup)
 	if err != nil {
 		return nil, err
 	}
-	// The script's own JSON, kept as written: its key order survives.
-	if goja.IsUndefined(result) || !json.Valid([]byte(result.String())) {
+	if _, err := vm.RunScript(setup); err != nil {
+		return nil, err
+	}
+	script, err := moejs.CompileScript("run.js", "JSON.stringify((function () {\n"+code+"\n})() ?? null)")
+	if err != nil {
+		return nil, err
+	}
+	result, err := vm.RunScript(script)
+	if err != nil {
+		return nil, err
+	}
+	if !result.IsString() || !json.Valid([]byte(result.String())) {
 		return nil, nil
 	}
 
@@ -528,24 +496,29 @@ func codeAnswer(body any, isError bool) map[string]any {
 }
 
 // scriptMessage is what a failed script says: "TypeError: …" or a plain Error's message.
-func scriptMessage(err error) string {
-	var interrupted *goja.InterruptedError
+func scriptMessage(vm *moejs.Runtime, err error) string {
+	var interrupted *moejs.InterruptedError
 	if errors.As(err, &interrupted) {
 		return "The script ran out of time."
 	}
-	var exception *goja.Exception
+	var syntax *moejs.SyntaxError
+	if errors.As(err, &syntax) {
+		return "SyntaxError: " + syntax.Message
+	}
+	var exception *moejs.Exception
 	if !errors.As(err, &exception) {
 		return err.Error()
 	}
-	obj, ok := exception.Value().(*goja.Object)
-	if !ok {
-		return exception.Value().String()
+	v := exception.Value
+	if !v.IsObject() {
+		return v.String()
 	}
-	name, message := obj.Get("name"), obj.Get("message")
-	if message == nil || goja.IsUndefined(message) {
-		return obj.String()
+	name, _ := vm.Get(v, "name")
+	message, _ := vm.Get(v, "message")
+	if message.IsUndefined() {
+		return v.String()
 	}
-	if name != nil && !goja.IsUndefined(name) && name.String() != "Error" {
+	if !name.IsUndefined() && name.String() != "Error" {
 		return name.String() + ": " + message.String()
 	}
 
