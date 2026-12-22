@@ -1,3 +1,4 @@
+import type { AuthConfig } from "../auth/config";
 import type { AdminContext } from "../dsl";
 import type { NotificationStore } from "../notifications/store";
 import type { ServerOptions } from "./endpoints";
@@ -17,6 +18,11 @@ export interface AdminConfig extends ServerOptions, LocaleConfig, PanelLook {
 	brand?: string;
 	/** The host's session; default: in-process, keyed by a cookie (one server only). */
 	session?: SessionResolver;
+	/**
+	 * The package's auth pages: login, password reset, profile, email
+	 * verification and two-factor sign-in over the host's users table.
+	 */
+	auth?: AuthConfig;
 	/** The host owns auth; by default the admin reads the user its login put in the session. */
 	user?: (request: Request, session: SessionStore) => unknown;
 	/** Guests visiting a non-public page are sent here (a page with `public: true`). */

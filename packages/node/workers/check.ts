@@ -68,6 +68,33 @@ const PROBES: Probe[] = [
 		status: 200,
 		contains: "Bun and TanStack",
 	},
+	{
+		name: "auth sign-in (rate limiter, session, remember cookie)",
+		path: "/auth/login/forms/login",
+		init: {
+			method: "POST",
+			body: JSON.stringify({ email: "check@x.dev", password: "pw", remember: true }),
+			headers: { "content-type": "application/json", "x-inertia": "true" },
+			redirect: "manual",
+		},
+		status: 303,
+	},
+	{
+		name: "auth reset link (HMAC token)",
+		path: "/auth/forgot-password/forms/forgot",
+		init: {
+			method: "POST",
+			body: JSON.stringify({ email: "check@x.dev" }),
+			headers: {
+				"content-type": "application/json",
+				"x-inertia": "true",
+				referer: "/auth/forgot-password",
+			},
+			redirect: "manual",
+		},
+		status: 303,
+		contains: "",
+	},
 ];
 
 function uploadBody(): FormData {
