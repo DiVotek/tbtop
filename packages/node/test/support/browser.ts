@@ -2,12 +2,13 @@ import type { Admin, InertiaPage } from "../../src";
 
 export type Visit = (url: string, init?: RequestInit & { inertia?: boolean }) => Promise<Response>;
 
-/** A browser over admin.handle: keeps the session cookie, speaks Inertia when asked, follows nothing. */
+/** A browser over admin.handle: keeps its cookies, speaks Inertia when asked, follows nothing. */
 export function browser(admin: Admin, version = "v1"): Visit {
-	let cookie = "";
+	const jar = new Map<string, string>();
 	return async (url, init = {}) => {
 		const headers = new Headers(init.headers);
-		headers.set("cookie", cookie);
+		const own = [...jar].map(([name, value]) => `${name}=${value}`);
+		headers.set("cookie", [headers.get("cookie"), ...own].filter(Boolean).join("; "));
 		if (typeof init.body === "string" && !headers.has("content-type")) {
 			headers.set("content-type", "application/json");
 		}
@@ -19,7 +20,15 @@ export function browser(admin: Admin, version = "v1"): Visit {
 		if (res === null) {
 			throw new TypeError(`${url} fell through`);
 		}
-		cookie = res.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+		for (const line of res.headers.getSetCookie()) {
+			const [pair = ""] = line.split(";");
+			const [name = "", ...value] = pair.split("=");
+			if (/Max-Age=0\b/.test(line)) {
+				jar.delete(name);
+			} else {
+				jar.set(name, value.join("="));
+			}
+		}
 		return res;
 	};
 }

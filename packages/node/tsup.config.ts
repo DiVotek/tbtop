@@ -20,7 +20,7 @@ export default defineConfig({
 	clean: true,
 	treeshake: true,
 	// Runtime deps and peers stay external.
-	external: ["markdown-it", "kysely", /^node:/],
+	external: ["markdown-it", "kysely", "uqr", /^node:/],
 	// Keep `node:` specifiers: Workers (nodejs_compat) and Deno resolve only those.
 	removeNodeProtocol: false,
 });
