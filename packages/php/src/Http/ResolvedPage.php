@@ -52,7 +52,10 @@ final class ResolvedPage
 
         // Calling headerActions() is also what registers the handlers declared
         // there: POST controllers resolve them from $s->collectedActions().
-        return new self($page, $s, $tree, S::normalizeChildren($page->headerActions($s)));
+        $headerActions = S::normalizeChildren($page->headerActions($s));
+        $s->assertUniqueNames();
+
+        return new self($page, $s, $tree, $headerActions);
     }
 
     /** Route params excluding tbtop internals. @return array<string, string> */

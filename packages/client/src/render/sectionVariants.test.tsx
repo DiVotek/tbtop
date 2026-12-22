@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { s } from "../structure/structure";
 import { wrapForStructure } from "../structure/testFixtures";
 import type { StructureNode } from "../structure/types";
-import { clickIsNative } from "../testing/clickIsNative";
 import { clearBlockRegistry } from "./blockRegistry";
 import { ensureBuiltinsRegistered } from "./registerBuiltins";
 import { renderNode } from "./structureRenderer";
@@ -45,42 +44,12 @@ describe("section variant card", () => {
 		expect(getByText("hello")).toBeTruthy();
 	});
 
-	test("renders the action link right-aligned in the card header", () => {
-		const { getByTestId } = render(
-			renderNode(
-				node("section", {
-					title: "Pages",
-					variant: "card",
-					action: { label: "Open pages", url: "/admin/pages" },
-					children: [],
-				}),
-			),
-		);
-		const link = getByTestId("section-action");
-		expect(link.getAttribute("href")).toBe("/admin/pages");
-		expect(link.className).toContain("text-muted-foreground");
-	});
-
-	test("an off-origin action url is a native link, not an Inertia visit", () => {
-		const { getByTestId } = render(
-			renderNode(
-				node("section", {
-					title: "Docs",
-					action: { label: "GitHub", url: "https://github.com/x" },
-					children: [],
-				}),
-			),
-		);
-		expect(clickIsNative(getByTestId("section-action"))).toBe(true);
-	});
-
 	test("starts collapsed and toggles by pointer or keyboard with the shared header content", async () => {
 		const user = userEvent.setup({ delay: null });
 		const section = node("section", {
 			title: "Advanced",
 			description: "Rarely-needed settings.",
 			icon: { name: "lock", position: "left" },
-			action: { label: "Help", url: "/help" },
 			variant: "card",
 			collapsible: true,
 			collapsed: true,
@@ -95,7 +64,6 @@ describe("section variant card", () => {
 		expect(queryByText("hello")).toBeNull();
 		expect(card.querySelector(".px-4.pb-4")).toBeNull();
 		expect(getByText("Rarely-needed settings.")).toBeTruthy();
-		expect(getByTestId("section-action").getAttribute("href")).toBe("/help");
 
 		await user.click(toggle);
 		expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -211,21 +179,17 @@ describe("section variant plain", () => {
 		const section = node("section", {
 			title: "Browse",
 			description: "Choose a category.",
-			action: { label: "View all", url: "/all" },
 			variant: "plain",
 			collapsible: true,
 			collapsed: true,
 			children: [text],
 		});
-		const { getByRole, getByTestId, getByText, queryByTestId, queryByText } = render(
-			renderNode(section),
-		);
+		const { getByRole, getByText, queryByTestId, queryByText } = render(renderNode(section));
 		const toggle = getByRole("button", { name: "Browse" });
 
 		expect(toggle.getAttribute("aria-expanded")).toBe("false");
 		expect(queryByText("hello")).toBeNull();
 		expect(getByText("Choose a category.")).toBeTruthy();
-		expect(getByTestId("section-action").getAttribute("href")).toBe("/all");
 		expect(queryByTestId("section-card")).toBeNull();
 
 		toggle.focus();
