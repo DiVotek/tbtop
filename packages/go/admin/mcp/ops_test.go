@@ -481,11 +481,17 @@ func TestAnOpFromASchemaIsDescribedAndCheckedFromIt(t *testing.T) {
 						"name": map[string]any{"type": []string{"string", "null"}},
 					}},
 					Call: func(_ *web.Request, args map[string]any) (any, error) { return args, nil }})
+				o.Prefix("blog.tags").AddRead(mcp.Op{Path: "get", Description: "One tag.",
+					Input: map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "integer"}}},
+					Call:  func(_ *web.Request, args map[string]any) (any, error) { return args, nil }}).Returns[struct {
+					ID   int64  `json:"id"`
+					Name string `json:"name" desc:"Its label."`
+				}]()
 			},
 		}),
 	}})
 	text := run(t, client, "u", `return describe("blog.tags")`).body["result"].(string)
-	if !strings.Contains(text, "function rename(args: {\n    /** The tag. */\n    id: number;\n    name?: string | null;\n  }): any;") {
+	if !strings.Contains(text, "function rename(args: {\n    /** The tag. */\n    id: number;\n    name?: string | null;\n  }): any;") || !strings.Contains(text, "/** Its label. */\n  name: string;") {
 		t.Fatalf("got %s", text)
 	}
 	for code, want := range map[string]string{

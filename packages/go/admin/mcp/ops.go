@@ -74,6 +74,17 @@ func newOp[In, Out any](path, description string, writes bool, fn func(r *web.Re
 	}
 }
 
+// Returns sets the type of op's answer, for an operation added with
+// Ops.AddRead or Ops.AddWrite: describe prints T as its answer's TypeScript
+// type instead of any, so a script knows the keys it reads next. The answer
+// itself is not checked against T; a host test that compares a real answer
+// with T keeps the two together.
+func (op *Op) Returns[T any]() *Op {
+	op.out = reflect.TypeFor[T]()
+
+	return op
+}
+
 // WithFields sets the fields op's Where and Sort may name.
 func (op *Op) WithFields(fields Fields) *Op {
 	op.Fields = fields
