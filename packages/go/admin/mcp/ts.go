@@ -143,6 +143,9 @@ func (d *tsDefs) of(t reflect.Type, input bool) string {
 	case reflect.Map:
 		return "Record<string, " + d.of(t.Elem(), input) + ">"
 	case reflect.Struct:
+		if f, ok := t.FieldByName("V"); ok && t.NumField() == 1 && f.IsExported() {
+			return d.of(f.Type, input) // a JSON column wrapper (db.JSON[T]) writes its V
+		}
 		if !t.Implements(byFieldsType) && (t.Implements(marshaler) || reflect.PointerTo(t).Implements(marshaler)) {
 			return "any"
 		}

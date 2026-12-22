@@ -16,15 +16,21 @@ import (
 )
 
 type post struct {
-	ID    int    `db:"id" json:"id"`
-	Title string `db:"title" json:"title" desc:"The headline."`
-	Views int    `db:"views" json:"views"`
-	Tags  []tag  `db:"-" json:"tags"`
+	ID    int                           `db:"id" json:"id"`
+	Title string                        `db:"title" json:"title" desc:"The headline."`
+	Views int                           `db:"views" json:"views"`
+	Tags  []tag                         `db:"-" json:"tags"`
+	Meta  jsonColumn[map[string]string] `db:"-" json:"meta,omitempty"`
 }
 
 type tag struct {
 	Name string `db:"name" json:"name"`
 }
+
+// jsonColumn writes its V, as a JSON column wrapper does.
+type jsonColumn[T any] struct{ V T }
+
+func (j jsonColumn[T]) MarshalJSON() ([]byte, error) { return json.Marshal(j.V) }
 
 type listPosts struct {
 	mcp.List
@@ -161,6 +167,7 @@ func TestDescribePrintsOneLevelAtATime(t *testing.T) {
 		"Publish a post.\n   * Its readers are notified. Changes data.",
 		"  /** The post to publish. */\n  id: number;\n  note?: string;",
 		"/** The headline. */\n  title: string;",
+		"meta?: Record<string, string>;",
 		"*   tags.name (string, related: matches when any related row does; does not sort)",
 		"type Where =",
 	} {
