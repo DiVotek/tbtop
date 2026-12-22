@@ -1,6 +1,6 @@
 import { collectRules, type Field, type FormBuilder, type Rules } from "../../dsl";
 import { fieldsByKey } from "../../dsl/ruleWalker";
-import { describeFields } from "./formFields";
+import { describeFields, type FileKinds } from "./formFields";
 
 const ALL_EXCLUDED =
 	"every field of its form is a file field MCP cannot fill (see its excludedFields)";
@@ -8,7 +8,7 @@ const ALL_EXCLUDED =
 /** How a surface is described: form `values` on request, upload fields when the host fetches URLs. */
 export interface SurfaceOptions {
 	withValues?: boolean;
-	files?: boolean;
+	files?: FileKinds;
 }
 
 export interface FormDescription {
@@ -28,7 +28,7 @@ export function formShape(form: FormBuilder): { fields: Record<string, Field>; r
 
 async function analyse(form: FormBuilder, at: SurfaceOptions) {
 	const { fields, rules } = formShape(form);
-	const described = await describeFields(fields, rules, at.files === true);
+	const described = await describeFields(fields, rules, at.files ?? []);
 	const values = at.withValues === true ? shownValues(form, described.fields) : {};
 	const out: FormDescription = {
 		form: form.name,
@@ -64,7 +64,7 @@ export async function describeForm(
 export async function unfillableReason(
 	form: FormBuilder | null,
 	validated: boolean,
-	files = false,
+	files: FileKinds = [],
 ): Promise<string | null> {
 	if (form === null) {
 		return null;

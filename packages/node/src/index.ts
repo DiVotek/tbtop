@@ -25,6 +25,33 @@ export { HttpError, type Json } from "./server/http";
 export * from "./server/inertia";
 export type { McpConfig } from "./server/mcp";
 export {
+	DEFAULT_MEDIA_ACCEPT,
+	DEFAULT_MEDIA_PROFILES,
+	type MediaConfig,
+	type MediaFormat,
+	type MediaProfile,
+	type MediaProfileInput,
+} from "./server/media/config";
+export { NonPublicAddressError, publicFetch } from "./server/media/fetch";
+export type { EncodedImage, MediaImages } from "./server/media/images";
+export { type Incoming, MediaRefusal, type RefusalReason } from "./server/media/ingest";
+export { type MediaAddOptions, MediaLibrary } from "./server/media/library";
+export { mediaLibraryPage } from "./server/media/page";
+export type { RegenerateResult } from "./server/media/regenerate";
+export type { MediaItem } from "./server/media/resource";
+export {
+	type FolderRow,
+	MEDIA_LINK_DISK,
+	type MediaListQuery,
+	type MediaRow,
+	type MediaStore,
+	type MediaValues,
+	type MediaVariant,
+	MemoryMedia,
+	memoryMedia,
+} from "./server/media/store";
+export { InvalidSvgError, sanitizeSvg } from "./server/media/svg";
+export {
 	type Crumb,
 	definePage,
 	type NavEntry,
