@@ -133,5 +133,6 @@ func TestMakeResourceFallsBackToTheModel(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "panel", "articles.go")); err == nil {
 		t.Error("the pages were written before the refusal")
 	}
-	client.CommandArgs([]string{"make:tbtop-resource", "func"}).AssertFailed()
+	client.CommandArgs([]string{"make:tbtop-resource", "func"}).AssertFailed().AssertErrorOutputContains("is not a Go type name")
+	client.CommandArgs([]string{"make:tbtop-resource", "Tag", "--dir", "my-panel"}).AssertFailed().AssertErrorOutputContains("is not a Go package name")
 }

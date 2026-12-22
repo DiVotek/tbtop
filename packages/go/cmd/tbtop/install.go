@@ -128,7 +128,7 @@ func install(dir string, opts installOptions) (*report, error) {
 	data := installData{installOptions: opts, Module: module, UserModel: hasUserModel(filepath.Join(dir, "models"))}
 	rep := &report{}
 	if !data.UserModel {
-		rep.warns = append(rep.warns, "No models.User with CurrentUser in models/: panel/panel.go (Panel.User and the sign-in package) and commands/admin_user.go use models.User, so the app won't build until they use your own user type.")
+		rep.warns = append(rep.warns, "No models.User (with Name, Email, Password and EmailVerifiedAt) and CurrentUser in models/: panel/panel.go (Panel.User and the sign-in package) and commands/admin_user.go use them, so the app won't build until they use your own user type.")
 	}
 
 	files := map[string]*template.Template{
@@ -280,6 +280,30 @@ func importName(src []byte, path, fallback string) string {
 
 // hasUserModel reports whether models/ declares a User type and the
 // CurrentUser helper the Laravel for Go skeleton ships.
+// userFields are the User fields the generated admin:user command sets.
+var userFields = []string{"Name", "Email", "Password", "EmailVerifiedAt"}
+
+// hasFields reports whether t is a struct declaring every one of names.
+func hasFields(t *ast.TypeSpec, names []string) bool {
+	st, ok := t.Type.(*ast.StructType)
+	if !ok {
+		return false
+	}
+	found := map[string]bool{}
+	for _, f := range st.Fields.List {
+		for _, n := range f.Names {
+			found[n.Name] = true
+		}
+	}
+	for _, name := range names {
+		if !found[name] {
+			return false
+		}
+	}
+
+	return true
+}
+
 func hasUserModel(dir string) bool {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -299,7 +323,7 @@ func hasUserModel(dir string) bool {
 			case *ast.GenDecl:
 				for _, spec := range d.Specs {
 					if t, ok := spec.(*ast.TypeSpec); ok && t.Name.Name == "User" {
-						user = true
+						user = hasFields(t, userFields)
 					}
 				}
 			case *ast.FuncDecl:

@@ -48,8 +48,9 @@ func (c *makeResourceCommand) Flags(flags *goflag.FlagSet) {
 }
 
 func (c *makeResourceCommand) Run(ctx context.Context, out *console.Console) error {
+	// The raw argument too: Pascal turns the keyword func into the legal Func.
 	name := scaffold.Pascal(out.Args[0])
-	if name == "" || !token.IsIdentifier(name) || token.IsKeyword(name) {
+	if name == "" || !token.IsIdentifier(name) || token.IsKeyword(name) || token.IsKeyword(out.Args[0]) {
 		return console.Usagef("%q is not a Go type name; pass the model's type, such as Post", out.Args[0])
 	}
 	root := cmp.Or(config.From(ctx).App.BasePath, ".")
@@ -86,6 +87,9 @@ func (c *makeResourceCommand) Run(ctx context.Context, out *console.Console) err
 
 	dir := filepath.Join(root, c.dir)
 	pkg := filepath.Base(dir)
+	if !token.IsIdentifier(pkg) || token.IsKeyword(pkg) {
+		return console.Usagef("--dir %q: its last folder, %q, is not a Go package name; pass a folder such as panel", c.dir, pkg)
+	}
 	names := res.Names()
 	pagesPath := filepath.Join(dir, names.File)
 	modelPath := filepath.Join(root, "models", names.ModelFile)
@@ -173,7 +177,9 @@ func tableColumns(ctx context.Context, table string, models map[string]*scaffold
 		}
 		for _, key := range keys {
 			if len(key.Columns) == 1 && key.Columns[0] == info.Name && len(key.ForeignColumns) == 1 {
-				col.Foreign = foreign(ctx, key.ForeignTable, key.ForeignColumns[0], models)
+				if col.Foreign, err = foreign(ctx, key.ForeignTable, key.ForeignColumns[0], models); err != nil {
+					return nil, err
+				}
 			}
 		}
 		columns = append(columns, col)
@@ -182,12 +188,15 @@ func tableColumns(ctx context.Context, table string, models map[string]*scaffold
 	return columns, nil
 }
 
-func foreign(ctx context.Context, table, column string, models map[string]*scaffold.Model) *scaffold.Foreign {
+func foreign(ctx context.Context, table, column string, models map[string]*scaffold.Model) (*scaffold.Foreign, error) {
 	f := &scaffold.Foreign{Table: table, Column: column, Label: column}
 	if m := models[table]; m != nil {
 		f.Model = m.Name
 	}
-	infos, _ := db.From(ctx).Schema().Columns(ctx, table)
+	infos, err := db.From(ctx).Schema().Columns(ctx, table)
+	if err != nil {
+		return nil, fmt.Errorf("reading the columns of %s: %w", table, err)
+	}
 	for _, candidate := range []string{"name", "title", "email", "label", "slug"} {
 		if slices.ContainsFunc(infos, func(i db.ColumnInfo) bool { return i.Name == candidate }) {
 			f.Label = candidate
@@ -196,7 +205,7 @@ func foreign(ctx context.Context, table, column string, models map[string]*scaff
 		}
 	}
 
-	return f
+	return f, nil
 }
 
 // linkRelations names the belongs_to field each key column shows through:
