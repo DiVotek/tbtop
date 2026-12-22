@@ -95,12 +95,10 @@ type Config struct {
 	// describe(path). Operations turn the run tool on; a nil Codemode takes
 	// its defaults.
 	Ops func(o *Ops)
-	// Routes also serves each operation as the host's HTTP API: POST
-	// /api/{path with slashes} (/api/blog/posts/list), authenticated as
-	// this server is. The API is one per host while a host may have several
-	// MCP servers (one per panel, a public one with fewer operations), so
-	// one server turns it on; two serving one path do not start.
-	Routes bool
+	// Middleware wraps every operation call of this server, outside the
+	// operations' own group middleware. The HTTP API of the operations is
+	// a package of its own (NewAPI), with its own sign-in and middleware.
+	Middleware []Middleware
 	// Instructions replace the server's instructions to the agent. Empty
 	// keeps the default: the panel tools' guide, or with NoPanelTools a
 	// neutral line that names none of them.
@@ -156,16 +154,12 @@ func (s *Server) Register(app *laravel.Registrar) error {
 	if s.config.Authenticate == nil {
 		return errors.New("mcp: Config.Authenticate is required: without it the panel would be served to anyone")
 	}
-	ops, namespaces, err := collectOps(s.config.Ops)
-	if err != nil {
-		return err
-	}
-	reg, err := newRegistry(ops, namespaces)
+	reg, err := buildRegistry(s.config.Ops, s.config.Middleware)
 	if err != nil {
 		return err
 	}
 	s.reg = reg
-	if len(ops) > 0 && s.config.Codemode == nil {
+	if len(reg.ops) > 0 && s.config.Codemode == nil {
 		s.config.Codemode = &Codemode{}
 	}
 	builtIn := []string{"search", "query", "execute"}
@@ -197,15 +191,6 @@ func (s *Server) Register(app *laravel.Registrar) error {
 	}
 	app.API(func(route *routing.Router, _ *config.Config) {
 		route.Any(prefix+"/"+s.path(), s.serve)
-		if len(s.reg.ops) > 0 {
-			route.Post(prefix+"/"+s.path()+"/describe", s.serveDescribe)
-		}
-		for _, op := range s.reg.visible(false) {
-			if !s.config.Routes {
-				break
-			}
-			route.Post("/"+strings.ReplaceAll(op.Path, ".", "/"), s.serveOp(op.Path))
-		}
 	})
 
 	return nil

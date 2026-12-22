@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,22 +137,21 @@ func blogClient(t *testing.T, published *[]int) *laraveltest.Client {
 func blogClientLogging(t *testing.T, published *[]int, calls *[]string) *laraveltest.Client {
 	t.Helper()
 	p := panel("posts")
+	user := func(r *web.Request) any {
+		if user := r.Header.Get("X-User"); user != "" {
+			return user
+		}
+
+		return nil
+	}
+	reader := func(_ *web.Request, user any) bool { return user == "reader" }
+	ops := blogOps(published, calls)
 	client := laraveltest.New(t, laravel.Options{
 		Drivers: []db.Driver{sqlite.Driver},
 		Packages: []laravel.Package{
 			admin.New(p),
-			mcp.New(p, mcp.Config{
-				Authenticate: func(r *web.Request) any {
-					if user := r.Header.Get("X-User"); user != "" {
-						return user
-					}
-
-					return nil
-				},
-				ReadOnly: func(_ *web.Request, user any) bool { return user == "reader" },
-				Ops:      blogOps(published, calls),
-				Routes:   true,
-			}),
+			mcp.New(p, mcp.Config{Authenticate: user, ReadOnly: reader, Ops: ops}),
+			mcp.NewAPI(mcp.APIConfig{Authenticate: user, ReadOnly: reader, Ops: ops}),
 		},
 	}, laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite://" + filepath.Join(t.TempDir(), "app.sqlite")}))
 	for _, sql := range []string{
@@ -351,7 +351,7 @@ func TestEachOpIsAnHTTPRouteAtItsPath(t *testing.T) {
 	}
 	client.WithHeader("X-User", "editor").PostJSON("/api/blog/posts/publish", map[string]any{"id": "two"}).AssertStatus(422)
 	client.PostJSON("/api/blog/posts/list", map[string]any{}).AssertStatus(401)
-	described := client.WithHeader("X-User", "editor").PostJSON("/api/admin/mcp/describe", map[string]any{"path": "blog.posts"}).AssertOK()
+	described := client.WithHeader("X-User", "editor").PostJSON("/api/describe", map[string]any{"path": "blog.posts"}).AssertOK()
 	if !strings.Contains(described.Body, "function publish(") {
 		t.Fatalf("describe over HTTP: %s", described.Body)
 	}
@@ -378,27 +378,55 @@ func TestRunWithOnlyOpsDescribesNoAdminObject(t *testing.T) {
 	}
 }
 
-// The HTTP API is the host's, one per host: the server with Routes serves
-// it, another MCP server with the same operations serves only MCP, and two
-// with Routes do not start.
-func TestOneServerServesTheOperationsOverHTTP(t *testing.T) {
-	admins, public := panel("posts"), &admin.Panel{ID: "shop", Prefix: "/shop", AllowGuests: true}
-	options := func(routes bool) laravel.Options {
-		return laravel.Options{Packages: []laravel.Package{
-			admin.New(admins, public),
-			mcp.New(admins, mcp.Config{Authenticate: func(*web.Request) any { return "u" }, Ops: blogOps(&[]int{}, &[]string{}), Routes: true}),
-			mcp.New(public, mcp.Config{Authenticate: func(*web.Request) any { return "guest" }, ReadOnly: func(*web.Request, any) bool { return true },
-				Ops: blogOps(&[]int{}, &[]string{}), Routes: routes}),
-		}}
+// The API is a package of its own: one API for two MCP servers, a public
+// MCP server beside a public API under a prefix with its own sign-in and
+// middleware, and two APIs on one path do not start.
+func TestAnAPIServesOperationsApartFromTheMCPServers(t *testing.T) {
+	admins, crm, public := panel("posts"), &admin.Panel{ID: "crm", Prefix: "/crm", AllowGuests: true}, &admin.Panel{ID: "shop", Prefix: "/shop", AllowGuests: true}
+	staff := func(*web.Request) any { return "u" }
+	guest := func(*web.Request) any { return "guest" }
+	everyoneReads := func(*web.Request, any) bool { return true }
+	stamped := mcp.MiddlewareFunc(func(c *mcp.Call, next mcp.Next) (any, error) {
+		value, err := next(c)
+
+		return map[string]any{"via": "shop", "value": value}, err
+	})
+	blog := blogOps(&[]int{}, &[]string{})
+	packages := []laravel.Package{
+		admin.New(admins, crm, public),
+		mcp.New(admins, mcp.Config{Authenticate: staff, Ops: blog}),
+		mcp.New(crm, mcp.Config{Authenticate: staff, Ops: blog}),
+		mcp.NewAPI(mcp.APIConfig{Authenticate: staff, Ops: blog}),
+		mcp.New(public, mcp.Config{Authenticate: guest, ReadOnly: everyoneReads, Ops: blog}),
+		mcp.NewAPI(mcp.APIConfig{Prefix: "shop", Authenticate: guest, ReadOnly: everyoneReads, Middleware: []mcp.Middleware{stamped}, Ops: blog}),
 	}
-	client := laraveltest.New(t, options(false))
-	client.PostJSON("/api/blog/posts/publish", map[string]any{"id": 1}).AssertOK() // as the admins' server, which serves it
-	res := client.PostJSON("/api/shop/mcp", rpc("tools/call", map[string]any{"name": "run", "arguments": map[string]any{"code": `return describe("blog.posts")`}})).AssertOK()
-	if !strings.Contains(res.Body, "function list(") || strings.Contains(res.Body, "function publish(") {
-		t.Fatalf("the public server's describe: %s", res.Body)
+	client := laraveltest.New(t, laravel.Options{Packages: packages})
+	client.PostJSON("/api/blog/posts/publish", map[string]any{"id": 1}).AssertOK()
+	client.PostJSON("/api/shop/blog/posts/publish", map[string]any{"id": 1}).AssertStatus(404) // the public API only reads
+	if res := client.PostJSON("/api/shop/describe", map[string]any{"path": "blog.posts"}).AssertOK(); !strings.Contains(res.Body, "function list(") || strings.Contains(res.Body, "function publish(") {
+		t.Fatalf("the public API's describe: %s", res.Body)
 	}
-	if _, err := laravel.New(laravel.Options{Config: laraveltest.Config(), Env: config.NewEnv(nil), Packages: options(true).Packages}); err == nil {
-		t.Fatal("two servers serving /api/blog/posts/list started")
+	for _, endpoint := range []string{"/api/admin/mcp", "/api/crm/mcp", "/api/shop/mcp"} {
+		client.PostJSON(endpoint, rpc("tools/list", nil)).AssertOK()
+	}
+	twice := append(slices.Clone(packages), mcp.NewAPI(mcp.APIConfig{Authenticate: staff, Ops: blog}))
+	if _, err := laravel.New(laravel.Options{Config: laraveltest.Config(), Env: config.NewEnv(nil), Packages: twice}); err == nil {
+		t.Fatal("two APIs serving /api/blog/posts/list started")
+	}
+}
+
+// An API's own middleware wraps each call, outside the groups'.
+func TestAnAPIsMiddlewareWrapsItsCalls(t *testing.T) {
+	stamped := mcp.MiddlewareFunc(func(c *mcp.Call, next mcp.Next) (any, error) {
+		value, err := next(c)
+
+		return map[string]any{"path": c.Path, "value": value}, err
+	})
+	client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{
+		mcp.NewAPI(mcp.APIConfig{Authenticate: func(*web.Request) any { return "u" }, Middleware: []mcp.Middleware{stamped}, Ops: blogOps(&[]int{}, &[]string{})}),
+	}})
+	if res := client.PostJSON("/api/blog/posts/publish", map[string]any{"id": 3}).AssertOK(); res.Body != `{"path":"blog.posts.publish","value":{"published":3}}` {
+		t.Fatalf("got %s", res.Body)
 	}
 }
 

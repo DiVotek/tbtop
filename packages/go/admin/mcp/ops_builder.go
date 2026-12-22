@@ -186,3 +186,21 @@ func collectOps(declare func(o *Ops)) ([]Op, []Namespace, error) {
 
 	return ops, set.namespaces, nil
 }
+
+// buildRegistry is declare's operations, each call wrapped in middleware
+// (outside the groups' own), as one registry.
+func buildRegistry(declare func(o *Ops), middleware []Middleware) (*registry, error) {
+	ops, namespaces, err := collectOps(declare)
+	if err != nil {
+		return nil, err
+	}
+	for i := range ops {
+		if call, path, writes, chain := ops[i].Call, ops[i].Path, ops[i].writes, slices.Clone(middleware); len(chain) > 0 && call != nil {
+			ops[i].Call = func(r *web.Request, args map[string]any) (any, error) {
+				return runChain(&Call{Request: r, Path: path, Writes: writes, Args: args}, chain, call)
+			}
+		}
+	}
+
+	return newRegistry(ops, namespaces)
+}
