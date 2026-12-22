@@ -86,7 +86,21 @@ func postsPage() *admin.Page {
 }
 ```
 
-The host app owns auth: a real panel also sets `User`, `LoginPath` and `Logout`. See
+The host app owns auth: a real panel also sets `User`, `LoginPath` and `Logout`. Or let the
+`adminauth` package set them and serve the pages PHP's `admin:install --auth` scaffolds:
+sign-in, password reset, email verification (when the user type implements
+`auth.MustVerifyEmail`), a profile page and, with `TwoFactor`, TOTP two-factor with recovery
+codes:
+
+```go
+admin.Panel{
+	// ...
+	Packages: []admin.Package{&adminauth.Auth[models.User]{TwoFactor: true}},
+}
+```
+
+Two-factor needs four columns on `users`: add `adminauth.TwoFactorMigration` to the app's
+migrations. `ProfileOnly` keeps the host's own sign-in and adds only the profile page. See
 [`apps/go-demo/panel`](../../apps/go-demo/panel) for that, and for forms, actions, media and
 the MCP server.
 
