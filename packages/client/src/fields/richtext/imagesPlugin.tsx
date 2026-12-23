@@ -82,7 +82,9 @@ function ActiveImages({ disabled, children }: { disabled: boolean; children: Rea
 				);
 				return next;
 			} catch (err) {
-				toast.error(`${t("field.richtext.image_upload_failed")}: ${extractMessage(err)}`);
+				toast.error(
+					`${t("field.richtext.image_upload_failed")}: ${extractMessage(err, t("state.error"))}`,
+				);
 				return target;
 			} finally {
 				if (mounted.current) {

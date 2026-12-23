@@ -1,4 +1,5 @@
 // oxlint-disable max-lines -- DSL builder: fluent method lists are exempt (CLAUDE.md)
+import { trans } from "../../i18n";
 import { type AffixContent, affixNode } from "../fields/affix";
 import { type BadgeMap, type BooleanStyle, badgeMeta, booleanMeta } from "../kindMeta";
 import { type Choice, choicesOf, type EnumSource, normalizeOptions } from "../options";
@@ -276,7 +277,7 @@ export class Column {
 	}
 
 	/** Copy-to-clipboard button next to the value. */
-	copyable(message = "Copied", duration = 2000): this {
+	copyable(message = trans("field.copyable.copied"), duration = 2000): this {
 		return this.with({ copyable: { message, duration } });
 	}
 

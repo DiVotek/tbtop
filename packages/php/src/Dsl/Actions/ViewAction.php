@@ -26,7 +26,7 @@ final class ViewAction
         Closure $loadUsing,
         Closure $render,
         string $name = 'view',
-        string $title = 'View record',
+        ?string $title = null,
     ): ActionBuilder {
         $body = $s->stack([
             $render(),
@@ -34,15 +34,15 @@ final class ViewAction
         ]);
 
         return $s->action($name)
-            ->label('View')
-            ->modal($title, $body)
+            ->label(__('tbtop-admin::admin.action.view'))
+            ->modal($title ?? __('tbtop-admin::admin.view.title'), $body)
             ->query($loadUsing, needs: ['row']);
     }
 
     /** The Close button — a server round-trip that only closes the modal. */
     private static function closeAction(S $s, string $name): ActionBuilder
     {
-        return $s->action($name.'Close')->label('Close')
+        return $s->action($name.'Close')->label(__('tbtop-admin::admin.action.close'))
             ->handle(static fn (): Effects => Effects::make()->closeModal());
     }
 }

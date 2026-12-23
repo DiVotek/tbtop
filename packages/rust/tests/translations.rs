@@ -39,9 +39,110 @@ impl Page for AccountPage {
     }
 }
 
+/// The texts the DSL writes itself: the view and create modals, Yes/No options, the copy toast.
+struct DefaultsPage;
+
+#[async_trait]
+impl Page for DefaultsPage {
+    fn path(&self) -> &str {
+        "defaults"
+    }
+
+    fn title(&self) -> &str {
+        "Defaults"
+    }
+
+    async fn structure(&self, s: &S) -> Result<Node, AdminError> {
+        let form = s.form("defaults", (s.radio("published").boolean_options(),));
+        let view = s.view_action(
+            s.display_value(Value::Null).field("title").into_node(),
+            |_: RowCtx| async { Ok(json!({})) },
+        );
+        let create = s.create_action(
+            s.form("createPost", (s.text("title"),)),
+            |_: ActionCtx| async { Ok(Effects::new()) },
+        );
+        let code = s.display_value("A-1").copyable(None);
+        Ok(s.stack((form, code, s.actions_row([view, create]))))
+    }
+}
+
 fn app() -> laravel::Application {
     let config = PanelConfig::new("admin", "/admin").locales(["en", "uk"]);
-    support::app([TabletopAdmin::in_memory(config).page(AccountPage)])
+    support::app([TabletopAdmin::in_memory(config)
+        .page(AccountPage)
+        .page(DefaultsPage)])
+}
+
+/// The first node of `kind` named `name` in a serialized tree.
+fn named<'a>(tree: &'a Value, kind: &str, name: &str) -> Option<&'a Value> {
+    match tree {
+        Value::Object(map)
+            if map.get("kind").and_then(Value::as_str) == Some(kind)
+                && map.get("name").and_then(Value::as_str) == Some(name) =>
+        {
+            Some(tree)
+        }
+        Value::Object(map) => map.values().find_map(|v| named(v, kind, name)),
+        Value::Array(items) => items.iter().find_map(|v| named(v, kind, name)),
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn the_dsls_own_texts_follow_the_users_language() {
+    let app = app();
+    let user = User::new(1, "Admin", "admin@example.com");
+    for (locale, want) in [
+        (
+            "uk",
+            [
+                "Так",
+                "Ні",
+                "Скопійовано",
+                "Переглянути",
+                "Перегляд запису",
+                "Закрити",
+                "Створити запис",
+            ],
+        ),
+        (
+            "en",
+            [
+                "Yes",
+                "No",
+                "Copied",
+                "View",
+                "View record",
+                "Close",
+                "Create record",
+            ],
+        ),
+    ] {
+        let res = app
+            .get(format!("/admin/defaults?locale={locale}"))
+            .inertia()
+            .acting_as(&user)
+            .await;
+        res.assert_ok();
+        let tree = res.json()["props"]["structure"].clone();
+        let radio = &find(&tree, "radio").unwrap()["options"]["options"];
+        let view = named(&tree, "action", "view").unwrap();
+        let got = [
+            &radio[0]["label"],
+            &radio[1]["label"],
+            &find(&tree, "displayValue").unwrap()["options"]["copyable"]["message"],
+            &view["options"]["label"],
+            &view["options"]["spec"]["title"],
+            &named(&tree, "action", "viewClose").unwrap()["options"]["label"],
+            &named(&tree, "action", "create").unwrap()["options"]["spec"]["title"],
+        ];
+        assert_eq!(
+            got.map(|v| v.as_str().unwrap_or_default()),
+            want,
+            "{locale}"
+        );
+    }
 }
 
 /// The first node of `kind` in a serialized tree.

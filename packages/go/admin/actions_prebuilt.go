@@ -115,9 +115,9 @@ type ViewOpts struct {
 // ViewAction is a read-only detail modal; DisplayValue(nil).Field(...) nodes read the loaded data.
 func (s *S) ViewAction(opts ViewOpts) *ActionBuilder {
 	name := orDefault([]string{opts.Name}, "view")
-	body := s.Stack(opts.Body, s.ActionsRow(s.CloseButton(name+"Close", "Close")))
+	body := s.Stack(opts.Body, s.ActionsRow(s.CloseButton(name+"Close", s.trans("action.close"))))
 
-	return s.Action(name).Label("View").Modal(orDefault([]string{opts.Title}, "View record"), body).Query(opts.Load, NeedRow)
+	return s.Action(name).Label(s.trans("action.view")).Modal(orDefault([]string{opts.Title}, s.trans("view.title")), body).Query(opts.Load, NeedRow)
 }
 
 // DeleteAction is a confirmed, danger-styled delete of the clicked row.
@@ -147,14 +147,14 @@ func (s *S) ReplicateAction(using RecordFunc, name ...string) *ActionBuilder {
 
 // SaveAction is a form footer Save (mod+s) that submits the enclosing form.
 func (s *S) SaveAction(label ...string) *ActionBuilder {
-	return s.Action("save").Label(orDefault(label, "Save")).Color("primary").Keybinding("mod+s").Submit()
+	return s.Action("save").Label(orDefault(label, s.trans("action.save"))).Color("primary").Keybinding("mod+s").Submit()
 }
 
 // SaveCancel is a Save/…/Cancel footer row.
 func (s *S) SaveCancel(cancelURL string, extra ...*ActionBuilder) *RawNode {
 	actions := append([]*ActionBuilder{s.SaveAction()}, extra...)
 
-	return s.ActionsRow(append(actions, s.Action("cancel").Label("Cancel").URL(cancelURL))...)
+	return s.ActionsRow(append(actions, s.Action("cancel").Label(s.trans("action.cancel")).URL(cancelURL))...)
 }
 
 // Export formats.

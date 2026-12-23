@@ -54,7 +54,7 @@ export function useAsyncSearch({
 			onError: (err) =>
 				setState({
 					kind: "error",
-					message: err instanceof Error ? err.message : "Query failed",
+					message: err instanceof Error ? err.message : ctxRef.current.t("state.error"),
 				}),
 		});
 		return () => {

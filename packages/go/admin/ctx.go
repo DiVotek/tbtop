@@ -100,10 +100,20 @@ func loadCatalogs() {
 	}
 }
 
+// builtinTexts are the English labels the DSL writes itself into a static
+// option list (Radio Boolean and Ternary), by their catalog keys.
+var builtinTexts = map[string]string{
+	"Yes": "field.boolean.yes",
+	"No":  "field.boolean.no",
+	"Any": "field.boolean.any",
+}
+
 // Text is the host's text in the request's UI locale: the entry of the host
 // dictionary (Strings) when text is one of its keys, else lang.Get of text,
 // so a label written in English reads from the host's lang/*.json like any
-// other text of a Laravel application; text as written when neither has it.
+// other text of a Laravel application; one of the panel's own builtinTexts
+// the host doesn't translate reads from the panel's catalog; text as written
+// when none has it.
 func (c *Ctx) Text(text string) string {
 	if c == nil {
 		return text
@@ -115,8 +125,12 @@ func (c *Ctx) Text(text string) string {
 		// NewCtx outside a panel request (a test, a script): no application to ask.
 		return text
 	}
+	translated := translate(c.Context, c.Locale, text)
+	if key, ok := builtinTexts[text]; ok && translated == text {
+		return c.Trans(key)
+	}
 
-	return translate(c.Context, c.Locale, text)
+	return translated
 }
 
 // Trans translates a server string by key in the request's locale, with

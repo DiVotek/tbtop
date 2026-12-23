@@ -185,10 +185,10 @@ async function runHandlerWithValidation(input: RunInput): Promise<void> {
 
 function reportActionError(err: unknown, ctx: ClientActionContext): void {
 	console.error("[action] handler error", err);
-	ctx.notify({ kind: "error", message: extractMessage(err) });
+	ctx.notify({ kind: "error", message: extractMessage(err, ctx.t("state.error")) });
 }
 
-function extractMessage(err: unknown): string {
+function extractMessage(err: unknown, fallback: string): string {
 	// A refusal the data client threw (403, 409…) carries the server's message.
 	if (isTabletopError(err) && err.message) {
 		return err.message;
@@ -199,7 +199,7 @@ function extractMessage(err: unknown): string {
 	if (typeof err === "string" && err.length > 0) {
 		return err;
 	}
-	return "Action failed";
+	return fallback;
 }
 
 function preFlightSchemaParse(handle: FormControllerInternal, ctx: ClientActionContext): boolean {

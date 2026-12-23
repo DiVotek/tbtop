@@ -734,7 +734,7 @@ func (c *Column) Wire(ctx *Ctx) (any, error) {
 		}
 	}
 	if c.copyable != nil {
-		out["copyable"] = c.copyable
+		out["copyable"] = copyableOut(ctx, c.copyable)
 	}
 	for k, v := range c.kindMeta {
 		out[k] = v

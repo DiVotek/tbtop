@@ -1,3 +1,4 @@
+import { trans } from "../../i18n";
 import { Cond, type CondOp } from "../cond";
 import { WhenGate } from "../inclusion";
 import { type Columns, resolvedMeta, validateColumns } from "../meta";
@@ -139,7 +140,7 @@ export abstract class Field<N extends string = string, V = unknown> {
 	}
 
 	/** Copy-to-clipboard button next to the value. */
-	copyable(message = "Copied", duration = 2000): this {
+	copyable(message = trans("field.copyable.copied"), duration = 2000): this {
 		this.copyableDef = { message, duration };
 		return this;
 	}

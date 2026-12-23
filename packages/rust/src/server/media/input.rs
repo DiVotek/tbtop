@@ -154,7 +154,9 @@ async fn not_own_ancestor(
         if folder == id {
             return Err(invalid(
                 "parentId",
-                "The folder cannot be moved into itself or one of its subfolders.".into(),
+                crate::server::translate::text(
+                    "The folder cannot be moved into itself or one of its subfolders.",
+                ),
             ));
         }
         current = media.folder(folder).await?.and_then(|f| f.parent_id);

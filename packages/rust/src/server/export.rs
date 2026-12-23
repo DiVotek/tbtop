@@ -55,7 +55,11 @@ impl Cell {
     pub fn from_value(value: &Value) -> Self {
         match value {
             Value::Null => Self::Text(String::new()),
-            Value::Bool(b) => Self::Text(if *b { "Yes" } else { "No" }.into()),
+            Value::Bool(b) => Self::Text(crate::server::translate::text(if *b {
+                "Yes"
+            } else {
+                "No"
+            })),
             Value::Number(n) => n
                 .as_f64()
                 .filter(|f| f.is_finite())
