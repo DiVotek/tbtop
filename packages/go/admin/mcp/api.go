@@ -116,14 +116,31 @@ func (s *API) serveOp(path string) web.Handler {
 	}
 }
 
-// serveDescribe is POST /api/{prefix}/describe: {path} in, the level's
-// TypeScript text out, as the run tool's describe(path) prints it.
+// serveDescribe is POST /api/{prefix}/describe: {path} in (a level, or a
+// list of operation paths), its TypeScript text out, as the run tool's
+// describe(path) prints it.
 func (s *API) serveDescribe(r *web.Request) *web.Response {
 	args, refused := s.opRequest(&r)
 	if refused != nil {
 		return refused
 	}
 	path, _ := args["path"].(string)
+	if list, ok := args["path"].([]any); ok {
+		paths := make([]string, 0, len(list))
+		for _, p := range list {
+			text, ok := p.(string)
+			if !ok || text == "" || strings.Contains(text, ",") {
+				return s.httpAnswer(nil, argsRefusal{"path is an operation's name or a list of them: [\"blog.posts.get\"]."})
+			}
+			paths = append(paths, text)
+		}
+		text, err := s.reg.describeOps(paths, readOnly(r))
+		if err != nil {
+			return s.httpAnswer(nil, err)
+		}
+
+		return web.Text(text)
+	}
 	text, err := s.reg.describe(path, readOnly(r))
 	if err != nil {
 		return s.httpAnswer(nil, err)

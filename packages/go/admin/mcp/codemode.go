@@ -311,10 +311,10 @@ func registryGuide(reg *registry, readOnly bool, maxResult int, opsOnly bool) st
 	}
 
 	return lead + " `blog.posts.list({ limit: 10 })` returns the answer, a refusal throws as above. " +
-		"`describe(path)` returns one level as TypeScript text: `describe()` the namespaces, `describe(\"<namespace>\")` the namespaces and operations under it with their argument and answer types, " +
-		"`describe(\"<operation path>\")` one operation. Read the level you need before calling into it; a wrong name throws with the names nearest it. " +
+		"`describe(path)` returns one level as TypeScript text: `describe()` the namespaces, `describe(\"<namespace>\")` the namespaces and a line per operation under it, " +
+		"`describe(\"<operation path>\")` one operation with its argument and answer types, `describe([\"<path>\", \"<path>\"])` several at once. Read the operations you will call before calling them; a wrong name throws with the names nearest it. " +
 		fmt.Sprintf("A result over %d KiB comes back cut, as {truncated, bytes, head}: return only what you need.\n\n", maxResult>>10) +
-		strings.Join(roots, "\n") + "\n\ndeclare function describe(path?: string): string;\n"
+		strings.Join(roots, "\n") + "\n\ndeclare function describe(path?: string | string[]): string;\n"
 }
 
 // entry is the run tool's entry in tools/list.

@@ -151,6 +151,10 @@ domain: mcp
   An operation from a JSON schema names its answer's Go type with `Op.Returns`, so describe
   types every answer a script reads next instead of `any`; the answer is not checked against
   it at run time, a host test that compares real answers with describe holds the two together.
+  A namespace's describe is its index, a line per operation with its type names; an
+  operation's (or a list's: `describe(["blog.posts.get", "blog.posts.update"])`) declares it
+  whole, the types once. A namespace of 11 operations printed whole was 13 KB the agent
+  read to call one of them.
 
 ## Why
 
