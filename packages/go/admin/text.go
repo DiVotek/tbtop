@@ -1,6 +1,6 @@
 package admin
 
-/* Host texts (Panel.Strings) are translated as a node is serialized, so a
+/* Host texts (Panel.Strings, then the host's lang/*.json) are translated as a node is serialized, so a
 builder made without a request (NewS(nil)) still shows the request's
 language. Only the display texts of the node itself are looked at, never its
 data: a form value or a record that equals a key stays as stored. */
@@ -13,7 +13,7 @@ var textKeys = []string{"label", "helperText", "placeholder", "searchPlaceholder
 var textMaps = []string{"confirm", "spec", "emptyState"}
 
 func translateTexts(ctx *Ctx, options map[string]any) {
-	if ctx == nil || len(ctx.Strings) == 0 {
+	if ctx == nil {
 		return
 	}
 	translateKeys(ctx, options)

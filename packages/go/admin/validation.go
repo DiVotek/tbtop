@@ -364,7 +364,7 @@ func ruleMessage(ctx *Ctx, in ruleInput, t target, opts ValidateOptions) string 
 			return label
 		}
 
-		return humanizeKey(key)
+		return ctx.Text(humanizeKey(key))
 	}
 	first, second := "", ""
 	if len(in.params) > 0 {
@@ -395,6 +395,9 @@ func ruleMessage(ctx *Ctx, in ruleInput, t target, opts ValidateOptions) string 
 	return formatMessage(messageTemplate(ctx, in, opts), replacements)
 }
 
+// messageTemplate is the rule's message: the caller's or the panel's override
+// as written, else Laravel's English template translated by the host's
+// lang/*.json (laravel lang:publish uk writes every one of them).
 func messageTemplate(ctx *Ctx, in ruleInput, opts ValidateOptions) string {
 	custom := opts.Messages
 	if custom == nil && ctx != nil {
@@ -407,14 +410,14 @@ func messageTemplate(ctx *Ctx, in ruleInput, opts ValidateOptions) string {
 	}
 	for _, key := range []string{in.name + "." + in.sizeKind, in.name} {
 		if text, ok := validationMessages[key]; ok {
-			return text
+			return ctx.Text(text)
 		}
 	}
 	if host, ok := opts.HostRules[in.name]; ok && host.Message != "" {
-		return host.Message
+		return ctx.Text(host.Message)
 	}
 
-	return "The :attribute field is invalid."
+	return ctx.Text("The :attribute field is invalid.")
 }
 
 func valuesReplacement(name string, params []string, attribute func(string) string) string {

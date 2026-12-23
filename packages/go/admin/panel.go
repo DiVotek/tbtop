@@ -201,19 +201,29 @@ type Panel struct {
 	Locales []string
 	// Locale is the default UI locale: the one used when neither the user
 	// (UserLocale) nor the session picked one; the first of Locales when empty.
+	// Every panel request runs in the UI locale it picked (lang.WithLocale):
+	// lang.Get, the framework's own messages and the mails a request sends
+	// (password reset, email verification) follow the panel's language.
 	Locale string
 	// Messages override the bundled UI strings by locale and key, and are sent
 	// to the client: Messages["uk"]["actions.save"] = "Зберегти".
 	Messages map[string]map[string]string
 	// ValidationMessages override validation messages by locale and rule
-	// ("required", "max.string").
+	// ("required", "max.string"). Without one, a rule's message is Laravel's
+	// English template translated by the app's lang/*.json, which
+	// `laravel lang:publish uk` fills with every template.
 	ValidationMessages map[string]map[string]string
 	// Strings are the host's own texts by UI locale: a label, helper text,
 	// placeholder, title or static option label that equals a key here is
-	// shown translated (Strings["uk"]["blocks.hero"] = "Банер"); any other
-	// text is shown as written. The request's locale is used, else Locale's
-	// dictionary. Unlike Messages they never override package strings and
-	// are not sent to the client.
+	// shown translated (Strings["uk"]["blocks.hero"] = "Банер"). The request's
+	// locale is used, else Locale's dictionary. Unlike Messages they never
+	// override package strings and are not sent to the client.
+	//
+	// A text that is no key here goes through lang.Get in the panel's UI
+	// locale, so a label written in English ("Title") reads from the app's
+	// lang/uk.json like every other text of a Laravel for Go application, and
+	// stays as written without a translation. Prefer the lang files; Strings
+	// is for keyed texts ("blocks.hero") a package ships with its own words.
 	Strings map[string]map[string]string
 	// ContentLocales are the locales translatable fields hold, the first (or
 	// DefaultContentLocale) the default.
