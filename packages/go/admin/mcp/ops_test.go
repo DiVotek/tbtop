@@ -293,7 +293,7 @@ func TestAWrongNameThrowsWithTheNearestNames(t *testing.T) {
 		`return blog.posts.lst()`:                                                 `blog.posts.lst is not in the registry. blog.posts has: blog.posts.list, blog.posts.publish`,
 		`return blog.post.list()`:                                                 `blog.post is not in the registry. blog has: blog.posts`,
 		`return describe("blog.pots")`:                                            `blog.pots is not in the registry. blog has: blog.posts`,
-		`return blog.posts.list({limt: 2})`:                                       `takes no key \\\"limt\\\"; it takes: where, sort, fields, limit, offset.`,
+		`return blog.posts.list({limt: 2})`:                                       `takes no key \\\"limt\\\"; it takes: where, sort, fields, limit, offset, total.`,
 		`return blog.posts.publish({})`:                                           `blog.posts.publish needs id.`,
 		`return blog.posts.list({where: {field: "body", op: "eq", value: 1}})`:    `the fields are: id, title, views, tags.name.`,
 		`return blog.posts.list({fields: ["titel"]})`:                             `fields: an item has no titel; it has: id, title, views, tags,`,

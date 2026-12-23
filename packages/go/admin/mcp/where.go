@@ -50,6 +50,7 @@ type List struct {
 	Fields []string `json:"fields,omitempty" desc:"Keys to keep in each item (\"variants.sku\" keeps sku in each variant); all when empty."`
 	Limit  int      `json:"limit,omitempty" desc:"Items per answer: default 50, at most 500."`
 	Offset int      `json:"offset,omitempty" desc:"Items to skip."`
+	Total  bool     `json:"total,omitempty" desc:"Count every match too, in the answer's total."`
 }
 
 // Page is a list operation's answer: the items, and whether more follow.
@@ -57,7 +58,17 @@ type List struct {
 type Page[T any] struct {
 	Items []T  `json:"items"`
 	More  bool `json:"more" desc:"More items follow: ask again with offset + limit."`
+	// Total is how many match in all, when the caller asked (List.Total) and
+	// the operation counts: see WithTotal.
+	Total *int `json:"total,omitempty" desc:"Matches in all, when asked with total: true."`
 	keep  []string
+}
+
+// WithTotal is p with the number of matches on all pages.
+func (p Page[T]) WithTotal(n int) Page[T] {
+	p.Total = &n
+
+	return p
 }
 
 func (Page[T]) tsByFields() {}
@@ -79,7 +90,8 @@ func (p Page[T]) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Items []any `json:"items"`
 		More  bool  `json:"more"`
-	}{items, p.More})
+		Total *int  `json:"total,omitempty"`
+	}{items, p.More, p.Total})
 }
 
 // Field is one field a list operation's Where and Sort may name.
@@ -122,6 +134,16 @@ func (fs Fields) find(name string) (Field, error) {
 	}
 
 	return fs[i], nil
+}
+
+// Filter is q narrowed by where, without an order or a page: for a count or a
+// sum over what a list with the same where answers. nil is all of q.
+func (fs Fields) Filter(q *db.Query, where *Where) (*db.Query, error) {
+	if where == nil {
+		return q, nil
+	}
+
+	return fs.where(q, *where, false, 0)
 }
 
 // Apply is q filtered by list.Where, ordered by list.Sort (then by
