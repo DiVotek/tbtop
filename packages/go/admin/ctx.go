@@ -25,7 +25,8 @@ type Ctx struct {
 	User any
 	// Locale is the UI locale of this request.
 	Locale string
-	// Messages override translated server strings by key ("action.save").
+	// Messages override translated server strings by key ("action.save"),
+	// above the host's lang files (Panel.Messages of the request's locale).
 	Messages map[string]string
 	// Strings is the host dictionary of this request's locale (Panel.Strings):
 	// Text translates a string equal to one of its keys.
@@ -134,18 +135,18 @@ func (c *Ctx) Text(text string) string {
 }
 
 // Trans translates a server string by key in the request's locale, with
-// :placeholder replacements; English is the fallback, then the key itself.
+// :placeholder replacements. Panel.Messages win; then the application's
+// translations (lang.Get), where the host's lang/<locale>.json overrides the
+// package's own catalog, which admin.New registers with the framework; outside
+// an application the embedded catalog. English is the fallback, then the key
+// itself.
 func (c *Ctx) Trans(key string, replace ...string) string {
-	catalogsOnce.Do(loadCatalogs)
 	if c == nil {
 		c = &Ctx{Locale: "en"}
 	}
 	text, ok := c.Messages[key]
 	if !ok {
-		text, ok = catalogs[c.Locale][key]
-	}
-	if !ok {
-		text, ok = catalogs["en"][key]
+		text, ok = c.catalogText(key)
 	}
 	if !ok {
 		text = key
@@ -155,4 +156,23 @@ func (c *Ctx) Trans(key string, replace ...string) string {
 	}
 
 	return text
+}
+
+// catalogText is the package string for key: lang.Get in a panel request (the
+// host's lang files over the registered catalog, then APP_FALLBACK_LOCALE),
+// else, or when the application has none, the embedded catalog of the locale,
+// then of English.
+func (c *Ctx) catalogText(key string) (string, bool) {
+	if c.panel != nil {
+		if text := translate(c.Context, c.Locale, key); text != key {
+			return text, true
+		}
+	}
+	catalogsOnce.Do(loadCatalogs)
+	if text, ok := catalogs[c.Locale][key]; ok {
+		return text, true
+	}
+	text, ok := catalogs["en"][key]
+
+	return text, ok
 }

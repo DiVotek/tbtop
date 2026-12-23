@@ -2,8 +2,10 @@ package admin
 
 import (
 	"context"
+	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"strings"
 	"time"
@@ -98,6 +100,9 @@ func (a *Admin) Register(app *laravel.Registrar) error {
 	if err := registerClients(a.panels, app.Assets, app.Views); err != nil {
 		return err
 	}
+	if err := registerTranslations(app); err != nil {
+		return err
+	}
 	app.Services(a)
 	app.Commands(&skillsInstallCommand{admin: a}, &makeResourceCommand{})
 	app.Web(func(route *routing.Router, _ *config.Config) {
@@ -105,6 +110,28 @@ func (a *Admin) Register(app *laravel.Registrar) error {
 			p.routes(route)
 		}
 	})
+
+	return nil
+}
+
+//go:embed lang/laravel/*.json
+var laravelLangFiles embed.FS
+
+// registerTranslations adds the package's catalog (lang/*.json, keyed like
+// "action.save") and its translations of Laravel's own messages
+// (lang/laravel/*.json: validation templates, auth and mail texts, keyed by
+// their English text as `laravel lang:publish` writes them) to the
+// application's translations. A host overrides any of them in its own
+// lang/<locale>.json and adds a language with a new file. The Laravel messages
+// apply app-wide, outside the panel too.
+func registerTranslations(app *laravel.Registrar) error {
+	for dir, files := range map[string]fs.FS{"lang": langFiles, "lang/laravel": laravelLangFiles} {
+		sub, err := fs.Sub(files, dir)
+		if err != nil {
+			return err
+		}
+		app.Translations(sub)
+	}
 
 	return nil
 }

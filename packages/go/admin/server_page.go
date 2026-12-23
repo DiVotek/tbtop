@@ -134,14 +134,20 @@ func (p *Panel) currentLocale(r *web.Request, user any) string {
 	return available[0]
 }
 
-// clientMessages are the bundled strings of the locale under the host's own.
-func (p *Panel) clientMessages(locale string) map[string]string {
+// clientMessages are the package's strings in the request's locale as Trans
+// reads them (Panel.Messages, the host's lang files, the catalog), and the
+// host's extra Messages keys.
+func (p *Panel) clientMessages(ctx *Ctx) map[string]string {
 	catalogsOnce.Do(loadCatalogs)
 	out := map[string]string{}
-	for k, v := range catalogs[locale] {
-		out[k] = v
+	for _, locale := range []string{"en", ctx.Locale} {
+		for k := range catalogs[locale] {
+			if _, done := out[k]; !done {
+				out[k] = ctx.Trans(k)
+			}
+		}
 	}
-	for k, v := range p.Messages[locale] {
+	for k, v := range p.Messages[ctx.Locale] {
 		out[k] = v
 	}
 
@@ -198,7 +204,7 @@ func (p *Panel) sharedProps(r *web.Request, ctx *Ctx) (map[string]any, error) {
 		"apiBase":              p.prefix() + "/api",
 		"locale":               ctx.Locale,
 		"locales":              p.uiLocales(),
-		"messages":             p.clientMessages(ctx.Locale),
+		"messages":             p.clientMessages(ctx),
 		"contentLocales":       ctx.ContentLocales,
 		"defaultContentLocale": ctx.DefaultLocale(),
 		"timezone":             ctx.location().String(),
