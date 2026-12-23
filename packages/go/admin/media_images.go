@@ -48,9 +48,12 @@ func decodeImage(data []byte) image.Image {
 	if !ok || w*h > maxDecodePixels {
 		return nil
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
+	img, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil
+	}
+	if format == "webp" {
+		img = webpToRGB(img)
 	}
 
 	return orient(img, exifOrientation(data))
