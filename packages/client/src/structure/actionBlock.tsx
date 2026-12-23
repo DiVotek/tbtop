@@ -18,6 +18,7 @@ import {
 import { useClientActionContext } from "./actionContext";
 import { useNearestFormHandle } from "./formContext";
 import type { FormControllerInternal } from "./formController";
+import { lookupForm } from "./formRegistry";
 import { parseKeybinding, registerKeybinding } from "./keybinding";
 import { ModalActionBlock } from "./modalActionBlock";
 import { useNearestRow } from "./rowContext";
@@ -120,11 +121,13 @@ function PlainActionBlock({
 			return;
 		}
 		setPending(true);
+		// submit(name) outside that form: gate on, read from and show errors in the target.
+		const target = opts.targetForm ? (lookupForm(opts.targetForm)?.handle ?? null) : formHandle;
 		try {
 			await runHandlerWithValidation({
 				handler: opts.handler,
-				ctx,
-				formHandle,
+				ctx: opts.targetForm && target ? { ...ctx, form: target } : ctx,
+				formHandle: target,
 				// Explicit false = the handler never reads the form (Cancel, close,
 				// row actions) — it must run even when required fields are empty.
 				preflight: opts.consumesForm !== false,

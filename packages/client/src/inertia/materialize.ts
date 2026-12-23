@@ -203,6 +203,7 @@ function materializeForm(node: StructureNode, ctx: WalkCtx): StructureNode {
 		...node,
 		options: {
 			...options,
+			formName: name,
 			query: () => Promise.resolve(record),
 			schema: compileFormSchema(fields),
 		},

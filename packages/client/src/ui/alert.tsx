@@ -45,7 +45,7 @@ export function Alert({ className, variant, icon, children, ...props }: AlertPro
 			{...props}
 		>
 			{icon}
-			<div className="min-w-0 flex-1">{children}</div>
+			<div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</div>
 		</div>
 	);
 }

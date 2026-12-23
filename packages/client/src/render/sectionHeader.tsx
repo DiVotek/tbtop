@@ -64,9 +64,12 @@ export function SectionHeader({
 	return (
 		<div className="flex flex-col gap-1">
 			{actions !== undefined ? (
-				<div className="flex items-center justify-between gap-2">
+				<div className="flex flex-wrap items-center justify-between gap-2">
 					{titleRow}
-					<div className="flex shrink-0 items-center gap-2" data-testid="section-actions">
+					<div
+						className="flex flex-wrap items-center gap-2"
+						data-testid="section-actions"
+					>
 						{actions}
 					</div>
 				</div>

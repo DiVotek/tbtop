@@ -9,8 +9,10 @@ interface AsideOptions {
 }
 
 export function AsideBlock({ options, children, renderChild }: RenderProps<AsideOptions>) {
+	// Full width when stacked below md. A consumer width class wins everywhere.
+	const width = options.class && /(^|\s)w-\S+/.test(options.class) ? "" : "md:w-80";
 	return (
-		<div className={cn("w-80 shrink-0", options.class)} data-testid="aside-block">
+		<div className={cn("w-full shrink-0", width, options.class)} data-testid="aside-block">
 			{mapChildren(children, renderChild)}
 		</div>
 	);

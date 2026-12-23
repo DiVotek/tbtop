@@ -98,16 +98,32 @@ function handlerBag({ base, node, spec, ctx, confirm }: HandlerBagInput): Bag {
 	const handler = buildHandler(node, spec, ctx);
 	const consumesForm =
 		spec.type === "submit" || ((spec.needs ?? []).includes("form") && spec.validate !== false);
-	const bag = { ...base, consumesForm };
+	const targetForm = remoteSubmitTarget(spec, ctx);
+	const bag = { ...base, consumesForm, ...(targetForm ? { targetForm } : {}) };
 	if (confirm) {
 		return { ...bag, modal: confirmModal({ base: bag, confirm, handler }, ctx.t) };
 	}
-	return spec.type === "submit" ? { ...bag, handler, isSubmit: true } : { ...bag, handler };
+	// A button aimed at another form must not also submit the one it sits in.
+	return spec.type === "submit" && !targetForm
+		? { ...bag, handler, isSubmit: true }
+		: { ...bag, handler };
+}
+
+/** The form a submit(name) action targets when that is not the form it sits in. */
+function remoteSubmitTarget(spec: ActionSpec, ctx: ActionMaterializeCtx): string | undefined {
+	return spec.type === "submit" && spec.form && spec.form !== ctx.formName
+		? spec.form
+		: undefined;
 }
 
 function buildHandler(node: StructureNode, spec: ActionSpec, ctx: ActionMaterializeCtx): Handler {
 	if (spec.type === "submit") {
-		return submitHandler(ctx.basePath, spec.form ?? ctx.formName ?? "", ctx.formNode);
+		const target = remoteSubmitTarget(spec, ctx);
+		return target
+			? submitHandler(ctx.basePath, target, { remote: true })
+			: submitHandler(ctx.basePath, spec.form ?? ctx.formName ?? "", {
+					formNode: ctx.formNode,
+				});
 	}
 	if (spec.type === "custom") {
 		return async (actionCtx) => {

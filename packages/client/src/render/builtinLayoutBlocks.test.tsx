@@ -571,3 +571,30 @@ test("RowBlock variant:grid merges options.class onto the root alongside the gri
 	expect(grid.className).toContain("grid-cols-2");
 	expect(grid.className).toContain("custom-row-grid");
 });
+
+// row([tabs, aside]) is the documented detail shape: on a phone it stacks
+// (a w-80 aside beside the main column overlapped it), and on wide screens
+// the main column takes the free width instead of hugging its content.
+test("RowBlock with an aside stacks below md and lets the main column grow", () => {
+	const aside = { kind: "aside", options: { children: [] }, meta: {} } as never;
+	const node = s.row([textNode("main"), aside]);
+	const { container, getByTestId } = render(renderNode(node));
+	const el = container.firstElementChild as HTMLElement;
+	expect(el.className).toContain("flex-col");
+	expect(el.className).toContain("md:flex-row");
+	expect(el.className).toContain("md:[&>*:not([data-testid=aside-block])]:flex-1");
+	expect(getByTestId("aside-block").className).toContain("md:w-80");
+	expect(getByTestId("aside-block").className).toContain("w-full");
+});
+
+// actionsRow() is a row of buttons: on a narrow screen they wrap instead of
+// running off the edge. Rows of other content keep their single line.
+test("RowBlock wraps when every child is an action", () => {
+	const action = (name: string) =>
+		({ kind: "action", name, options: { label: name }, meta: {} }) as never;
+	const Wrap = wrapForStructure(() => new Response("{}"));
+	const { container } = render(<Wrap>{renderNode(s.row([action("a"), action("b")]))}</Wrap>);
+	expect(container.querySelector(".flex-row")?.className).toContain("flex-wrap");
+	const mixed = render(<Wrap>{renderNode(s.row([textNode("x"), action("c")]))}</Wrap>);
+	expect(mixed.container.querySelector(".flex-row")?.className).not.toContain("flex-wrap");
+});
