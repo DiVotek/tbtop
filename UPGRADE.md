@@ -46,8 +46,25 @@ Every panel request now runs in the panel's UI locale, so the framework's own te
 the reset and verification mails, framework validation, and `lang.Get` / `lang::get!` in your
 pages. Panel labels, titles, option labels and validation messages are translated through the
 app's `lang/*.json` (text without a translation is shown as written); `laravel lang:publish uk`
-writes Laravel's validation templates for you to translate. Go's `Panel.Strings` and
-`Panel.ValidationMessages` keep working and win over the lang files.
+writes Laravel's validation templates for you to translate; the Go module already ships them in
+Ukrainian.
+
+### Go: `Panel.Strings`, `Panel.Messages` and `Panel.ValidationMessages` are removed
+
+The panel reads every text from the app's lang files, as any Laravel for Go package does. Move
+each dictionary into `lang/<locale>.json` (create the file with `laravel lang:publish <locale>`):
+
+- `Panel.Strings["en"]["blocks.hero"] = "Hero"` becomes `"blocks.hero": "Hero"` in
+  `lang/en.json`. A locale without the key falls back to `APP_FALLBACK_LOCALE`, not to
+  `Panel.Locale`'s dictionary.
+- `Panel.Messages["uk"]["action.save"] = "…"` becomes `"tbtop-admin::action.save": "…"`: the panel's own
+  keys sit under the `tbtop-admin::` prefix there, so they can't collide with the app's keys. A key
+  outside the package's catalog no longer reaches the client's `tbtop.messages`.
+- `Panel.ValidationMessages["uk"]["required"] = "…"` becomes a translation of Laravel's English
+  template, `"The :attribute field is required.": "…"`. `ValidateOptions.Messages` still overrides
+  one form's messages by rule.
+
+`Ctx.Messages`, `Ctx.Strings`, `Ctx.ValidationMessages` and `Panel.StringsFor` are gone with them.
 
 ### Deprecated link and pagination aliases are removed
 

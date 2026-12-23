@@ -3,12 +3,34 @@ package admin_test
 import (
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
+	"go.laravel.com/inertia"
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/web"
 
 	"github.com/DiVotek/tbtop/packages/go/admin"
 	"github.com/DiVotek/tbtop/packages/go/admin/admintest"
 )
+
+// stringsLang is a host's lang files with keyed texts ("post.title"), as a
+// package shipping its own words would write them.
+var stringsLang = fstest.MapFS{
+	"en.json": {Data: []byte(`{"post.title": "Title", "post.help": "Shown in the menu", "post.main": "Main", "post.draft": "Draft", "post.status": "Status", "post.page": "Post", "post.group": "Content", "post.group_help": "What visitors read", "post.section": "Posts", "post.tab": "Writing", "post.publish": "Publish", "post.confirm": "Publish now?", "post.placeholder": "Say it short"}`)},
+	"uk.json": {Data: []byte(`{"post.title": "Заголовок", "post.help": "Видно в меню", "post.main": "Основне", "post.draft": "Чернетка", "post.status": "Статус", "post.page": "Допис", "post.group": "Вміст", "post.group_help": "Що читають відвідувачі", "post.section": "Дописи", "post.tab": "Текст", "post.publish": "Опублікувати", "post.confirm": "Опублікувати зараз?", "post.placeholder": "Коротко"}`)},
+}
+
+func installStrings(t *testing.T) *laraveltest.Client {
+	t.Helper()
+
+	return laraveltest.New(t, laravel.Options{
+		Packages:     []laravel.Package{admin.New(stringsPanel())},
+		Translations: stringsLang,
+		Middleware:   func(m *laravel.Middleware, _ *config.Config) { m.Web.Append(inertia.Middleware{}) },
+	}, laraveltest.Env(map[string]string{"SESSION_DRIVER": "memory", "INERTIA_SSR": "false"}))
+}
 
 // stringsPanel serves one page at labels/{lang}: the path picks the user's UI
 // locale, so requests in two languages hit the same panel side by side.
@@ -28,10 +50,6 @@ func stringsPanel() *admin.Panel {
 		UserLocale:     func(user any) string { return user.(string) },
 		OnLocaleChange: func(*web.Request, any, string) error { return nil },
 		Abilities:      admin.Abilities{},
-		Strings: map[string]map[string]string{
-			"en": {"post.title": "Title", "post.help": "Shown in the menu", "post.main": "Main", "post.draft": "Draft", "post.status": "Status", "post.page": "Post", "post.group": "Content", "post.group_help": "What visitors read", "post.section": "Posts", "post.tab": "Writing", "post.publish": "Publish", "post.confirm": "Publish now?", "post.placeholder": "Say it short"},
-			"uk": {"post.title": "Заголовок", "post.help": "Видно в меню", "post.main": "Основне", "post.draft": "Чернетка", "post.status": "Статус", "post.page": "Допис", "post.group": "Вміст", "post.group_help": "Що читають відвідувачі", "post.section": "Дописи", "post.tab": "Текст", "post.publish": "Опублікувати", "post.confirm": "Опублікувати зараз?", "post.placeholder": "Коротко"},
-		},
 		Pages: []*admin.Page{{
 			// a page in the sidebar, under a group with a section
 			Path: "posts", Title: "post.page", Nav: &admin.NavEntry{Group: "content", Section: "posts"},
@@ -82,15 +100,14 @@ func node(tree any, kind, name string) map[string]any {
 func options(n map[string]any) map[string]any { o, _ := n["options"].(map[string]any); return o }
 
 func TestHostStringsShowInTheRequestsLanguage(t *testing.T) {
-	client := install(t, stringsPanel())
+	client := installStrings(t)
 	for _, tc := range []struct {
 		lang, page, title, help, main, draft string
 		rest                                 []string
 	}{
 		{"uk", "Допис", "Заголовок", "Видно в меню", "Основне", "Чернетка", []string{"Коротко", "Текст", "Опублікувати", "Опублікувати зараз?", "Вміст", "Що читають відвідувачі", "Дописи"}},
 		{"en", "Post", "Title", "Shown in the menu", "Main", "Draft", []string{"Say it short", "Writing", "Publish", "Publish now?", "Content", "What visitors read", "Posts"}},
-		// a UI locale without a dictionary falls back to Panel.Locale's (en),
-		// not to the first UI locale (uk)
+		// a UI locale without a lang file falls back to APP_FALLBACK_LOCALE (en)
 		{"de", "Post", "Title", "Shown in the menu", "Main", "Draft", []string{"Say it short", "Writing", "Publish now?", "Content", "Posts"}},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
@@ -136,7 +153,7 @@ func TestHostStringsShowInTheRequestsLanguage(t *testing.T) {
 // A validation error names the field by its translated label. The errors
 // travel through the session, which the test client shares, so one at a time.
 func TestAValidationErrorNamesTheFieldInTheRequestsLanguage(t *testing.T) {
-	client := install(t, stringsPanel())
+	client := installStrings(t)
 	for lang, want := range map[string]string{"uk": "Заголовок", "en": "Title"} {
 		page := admintest.New(t, client.Client, "/admin").Page("labels/{lang}", admintest.Params{"lang": lang})
 		errs := page.Form("post").Fill(admintest.Bag{"title": ""}).Submit().Errors()

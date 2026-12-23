@@ -142,15 +142,17 @@ framework's messages and the reset and verification mails follow it. Write label
 option labels in English and translate them in the app's `lang/uk.json`, like any other text of
 the app; validation messages read the same files. The package ships Ukrainian for Laravel's own
 messages (validation templates, login and reset texts, the mails), so a Ukrainian panel shows its
-errors in Ukrainian out of the box; they apply app-wide, and a line in the app's `lang/uk.json`
-(which `laravel lang:publish uk` fills with every template) wins over the package's. Text without
-a translation is shown as written.
+errors in Ukrainian out of the box; they apply app-wide, and a line you fill in the app's
+`lang/uk.json` wins over the package's (`laravel lang:publish uk` writes every template with an
+empty value, which counts as missing, so the package's text stays). Text without a translation is
+shown as written.
 
-The panel's own words ("Save", "Delete", the table's texts) are keys such as `action.save`, which
-the package registers with the framework from its `lang/{en,uk}.json`. Override any key in the
-app's lang file for that language (`"action.save": "Store"` in `lang/en.json`), or add a language
-with a new file holding the keys; a key the file leaves out keeps the package's text, English for
-a language the package doesn't ship. `Panel.Messages` still wins over the lang files.
+The panel's own words ("Save", "Delete", the table's texts) are catalog keys such as
+`action.save`, which the package registers with the framework under the `tbtop-admin::` prefix, like a
+Laravel package's translations. Override any of them in the app's lang file for that language
+(`"tbtop-admin::action.save": "Store"` in `lang/en.json`), on the server and in the client alike, or add
+a language with a new file holding the keys; a key the file leaves out keeps the package's text,
+English for a language the package doesn't ship.
 
 The module needs laravel-go v0.5.0 or newer, for its `lang` package. The host's user type implements
 `auth.Authenticatable` (`AuthIdentifier`, `AuthPassword`, `AuthRememberToken`, value

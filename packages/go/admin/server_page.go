@@ -31,9 +31,6 @@ func (p *Panel) buildCtx(r *web.Request, locales func(*web.Request) ([]string, s
 	ctx.panel = p
 	ctx.User = p.user(r)
 	ctx.Locale = p.currentLocale(r, ctx.User)
-	ctx.Messages = p.Messages[ctx.Locale]
-	ctx.ValidationMessages = p.ValidationMessages[ctx.Locale]
-	ctx.Strings = p.StringsFor(ctx.Locale)
 	contentLocales, def, err := locales(r)
 	if err != nil {
 		return nil, err
@@ -92,20 +89,6 @@ func (p *Panel) staticContentLocales(*web.Request) ([]string, string, error) {
 	return p.ContentLocales, def, nil
 }
 
-// StringsFor is the host dictionary of locale (Panel.Strings), else the one of
-// the panel's default Locale; nil when neither has one.
-func (p *Panel) StringsFor(locale string) map[string]string {
-	if strings, ok := p.Strings[locale]; ok {
-		return strings
-	}
-
-	if p.Locale != "" {
-		return p.Strings[p.Locale]
-	}
-
-	return p.Strings[p.uiLocales()[0]]
-}
-
 func (p *Panel) uiLocales() []string {
 	if len(p.Locales) == 0 {
 		return []string{"en"}
@@ -135,8 +118,7 @@ func (p *Panel) currentLocale(r *web.Request, user any) string {
 }
 
 // clientMessages are the package's strings in the request's locale as Trans
-// reads them (Panel.Messages, the host's lang files, the catalog), and the
-// host's extra Messages keys.
+// reads them: the host's lang files ("tbtop-admin::" keys) over the catalog.
 func (p *Panel) clientMessages(ctx *Ctx) map[string]string {
 	catalogsOnce.Do(loadCatalogs)
 	out := map[string]string{}
@@ -146,9 +128,6 @@ func (p *Panel) clientMessages(ctx *Ctx) map[string]string {
 				out[k] = ctx.Trans(k)
 			}
 		}
-	}
-	for k, v := range p.Messages[ctx.Locale] {
-		out[k] = v
 	}
 
 	return out
