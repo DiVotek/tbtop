@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"maps"
+	"slices"
 	"time"
 
 	laravel "go.laravel.com"
@@ -80,8 +82,8 @@ func (m memFS) ReadDir(name string) ([]fs.DirEntry, error) {
 		return nil, &fs.PathError{Op: "readdir", Path: name, Err: fs.ErrNotExist}
 	}
 	entries := make([]fs.DirEntry, 0, len(m))
-	for file, data := range m {
-		entries = append(entries, fs.FileInfoToDirEntry(memInfo{name: file, size: int64(len(data))}))
+	for _, file := range slices.Sorted(maps.Keys(m)) {
+		entries = append(entries, fs.FileInfoToDirEntry(memInfo{name: file, size: int64(len(m[file]))}))
 	}
 
 	return entries, nil
@@ -104,13 +106,31 @@ type memFile struct {
 func (f *memFile) Stat() (fs.FileInfo, error) { return f.info, nil }
 func (f *memFile) Close() error               { return nil }
 
-type memDir struct{ fs memFS }
+// memDir is the open root; ReadDir pages through its entries like an
+// os.File: n > 0 returns at most n and io.EOF at the end.
+type memDir struct {
+	fs   memFS
+	read int
+}
 
 func (d *memDir) Stat() (fs.FileInfo, error) { return memInfo{name: ".", dir: true}, nil }
 func (d *memDir) Read([]byte) (int, error)   { return 0, io.EOF }
 func (d *memDir) Close() error               { return nil }
-func (d *memDir) ReadDir(int) ([]fs.DirEntry, error) {
-	return d.fs.ReadDir(".")
+func (d *memDir) ReadDir(n int) ([]fs.DirEntry, error) {
+	entries, _ := d.fs.ReadDir(".")
+	rest := entries[d.read:]
+	if n <= 0 {
+		d.read = len(entries)
+
+		return rest, nil
+	}
+	if len(rest) == 0 {
+		return nil, io.EOF
+	}
+	rest = rest[:min(n, len(rest))]
+	d.read += len(rest)
+
+	return rest, nil
 }
 
 type memInfo struct {
