@@ -148,9 +148,9 @@ empty value, which counts as missing, so the package's text stays). Text without
 shown as written.
 
 The panel's own words ("Save", "Delete", the table's texts) are catalog keys such as
-`action.save`, which the package registers with the framework under the `tbtop::` prefix, like a
+`action.save`, which the package registers with the framework under the `tbtop-admin::` prefix, like a
 Laravel package's translations. Override any of them in the app's lang file for that language
-(`"tbtop::action.save": "Store"` in `lang/en.json`), on the server and in the client alike, or add
+(`"tbtop-admin::action.save": "Store"` in `lang/en.json`), on the server and in the client alike, or add
 a language with a new file holding the keys; a key the file leaves out keeps the package's text,
 English for a language the package doesn't ship.
 

@@ -14,9 +14,9 @@ import (
 )
 
 // langPrefix namespaces the panel's catalog keys in the app's translations,
-// like a Laravel package's translations: "tbtop::action.save" in lang/uk.json
+// like a Laravel package's translations: "tbtop-admin::action.save" in lang/uk.json
 // overrides the panel's "action.save" and can't collide with the host's keys.
-const langPrefix = "tbtop::"
+const langPrefix = "tbtop-admin::"
 
 //go:embed lang/laravel/*.json
 var laravelLangFiles embed.FS

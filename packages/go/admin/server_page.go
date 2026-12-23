@@ -118,7 +118,7 @@ func (p *Panel) currentLocale(r *web.Request, user any) string {
 }
 
 // clientMessages are the package's strings in the request's locale as Trans
-// reads them: the host's lang files ("tbtop::" keys) over the catalog.
+// reads them: the host's lang files ("tbtop-admin::" keys) over the catalog.
 func (p *Panel) clientMessages(ctx *Ctx) map[string]string {
 	catalogsOnce.Do(loadCatalogs)
 	out := map[string]string{}

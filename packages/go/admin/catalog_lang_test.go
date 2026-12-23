@@ -20,12 +20,12 @@ import (
 )
 
 // catalogLang is a host's lang files overriding the panel's own keys under
-// the tbtop:: prefix: one in Ukrainian, and German, a language the package
+// the tbtop-admin:: prefix: one in Ukrainian, and German, a language the package
 // ships no catalog for. The unprefixed "action.delete" is a host key of its
 // own, which the panel never reads.
 var catalogLang = fstest.MapFS{
-	"uk.json": {Data: []byte(`{"tbtop::action.save": "Записати", "action.delete": "Host's own"}`)},
-	"de.json": {Data: []byte(`{"tbtop::action.save": "Speichern"}`)},
+	"uk.json": {Data: []byte(`{"tbtop-admin::action.save": "Записати", "action.delete": "Host's own"}`)},
+	"de.json": {Data: []byte(`{"tbtop-admin::action.save": "Speichern"}`)},
 }
 
 // catalogPanel picks the UI locale from the path and renders the package's
@@ -78,7 +78,7 @@ func sharedMessages(page *admintest.Page) map[string]any {
 }
 
 // The package's catalog is registered with the framework: a key in the host's
-// lang/<locale>.json overrides it under tbtop:: on the server and in the
+// lang/<locale>.json overrides it under tbtop-admin:: on the server and in the
 // client's messages, a new lang file adds a language, and a key the host
 // leaves alone keeps the package's text (English for a language the package
 // doesn't ship), whatever the host's unprefixed keys say.

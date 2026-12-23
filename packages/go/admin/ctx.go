@@ -124,7 +124,7 @@ func (c *Ctx) Text(text string) string {
 
 // Trans translates a server string by key in the request's locale, with
 // :placeholder replacements: the application's translations of
-// "tbtop::"+key (lang.Get), where the host's lang/<locale>.json overrides the
+// "tbtop-admin::"+key (lang.Get), where the host's lang/<locale>.json overrides the
 // package's own catalog, which admin.New registers with the framework; outside
 // an application the embedded catalog. English is the fallback, then the key
 // itself.

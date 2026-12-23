@@ -57,8 +57,8 @@ each dictionary into `lang/<locale>.json` (create the file with `laravel lang:pu
 - `Panel.Strings["en"]["blocks.hero"] = "Hero"` becomes `"blocks.hero": "Hero"` in
   `lang/en.json`. A locale without the key falls back to `APP_FALLBACK_LOCALE`, not to
   `Panel.Locale`'s dictionary.
-- `Panel.Messages["uk"]["action.save"] = "…"` becomes `"tbtop::action.save": "…"`: the panel's own
-  keys sit under the `tbtop::` prefix there, so they can't collide with the app's keys. A key
+- `Panel.Messages["uk"]["action.save"] = "…"` becomes `"tbtop-admin::action.save": "…"`: the panel's own
+  keys sit under the `tbtop-admin::` prefix there, so they can't collide with the app's keys. A key
   outside the package's catalog no longer reaches the client's `tbtop.messages`.
 - `Panel.ValidationMessages["uk"]["required"] = "…"` becomes a translation of Laravel's English
   template, `"The :attribute field is required.": "…"`. `ValidateOptions.Messages` still overrides

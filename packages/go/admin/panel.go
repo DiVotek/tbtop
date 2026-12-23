@@ -207,8 +207,8 @@ type Panel struct {
 	//
 	// Texts follow the app's lang files: a label, title or option written in
 	// English ("Title") reads from lang/uk.json in the panel's UI locale, and
-	// the panel's own words are keys under the "tbtop::" prefix there
-	// ("tbtop::action.save": "Store" in lang/en.json).
+	// the panel's own words are keys under the "tbtop-admin::" prefix there
+	// ("tbtop-admin::action.save": "Store" in lang/en.json).
 	Locale string
 	// ContentLocales are the locales translatable fields hold, the first (or
 	// DefaultContentLocale) the default.
