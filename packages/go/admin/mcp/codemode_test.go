@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/DiVotek/tbtop/packages/go/admin"
 	"github.com/DiVotek/tbtop/packages/go/admin/mcp"
@@ -230,6 +231,26 @@ func TestTheCallLimitStopsEvenAScriptThatCatches(t *testing.T) {
 		`let n = 0; while (true) { try { admin.siteDescribe(); n++; } catch (e) {} } return n;`)
 	if !got.isError || got.body["message"] != "The script stopped after 3 calls: The script made more than 3 calls." {
 		t.Fatalf("got %s", toJSON(got.body))
+	}
+}
+
+// With Ops a big result answers its head and size; without them run answers
+// as every stack does, whole.
+func TestABigResultAnswersItsHeadAndSize(t *testing.T) {
+	client := blogClient(t, &[]int{})
+	got := run(t, client, "editor", `return "ї".repeat(40000)`)
+	result, _ := got.body["result"].(map[string]any)
+	head, _ := result["head"].(string)
+	if got.isError || result["truncated"] != true || result["bytes"] != float64(80002) || len(head) > 64<<10 || !strings.HasPrefix(head, `"ї`) ||
+		!utf8.ValidString(head) || !strings.Contains(result["hint"].(string), "pick fields") {
+		t.Fatalf("got %.300s", toJSON(got.body))
+	}
+	if small := run(t, client, "editor", `return [1, 2]`); toJSON(small.body["result"]) != "[1,2]" {
+		t.Fatalf("a small result changed: %s", toJSON(small.body))
+	}
+	var saved []any
+	if whole := run(t, codemodeClient(t, &mcp.Codemode{MaxResultBytes: 1024}, &saved), "ada", `return "ї".repeat(2000)`); whole.body["result"] != strings.Repeat("ї", 2000) {
+		t.Fatalf("a run without Ops was cut: %.300s", toJSON(whole.body))
 	}
 }
 

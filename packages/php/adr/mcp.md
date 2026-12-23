@@ -128,6 +128,33 @@ domain: mcp
   the box: FFI QuickJS needs `ffi.enable`, off outside preload and CLI, and V8Js is rare.
   An opt-in FFI engine or a host-plugged engine was set aside until after 1.0 (Max,
   2026-12-21); agents on PHP panels call the three tools directly.
+- **Operations registry behind `run` (Go first, experimental).** A package declares an
+  operation once, grouped as routes are (`o.Prefix("blog").Describe(…).Middleware(…).Group(…)`,
+  `o.Read("list", …)` / `o.Write`, typed input and answer; middleware runs per call, since one
+  script makes many calls in one request); the server
+  serves it as a function at its path in the `run` sandbox, as a level of the script's
+  `describe(path)` (TypeScript printed from the Go types by reflection), and as
+  `POST /api/blog/posts/list` by `NewAPI`, a package apart from the MCP server: each has its
+  own sign-in, prefix and middleware over the one registry, so a host serves one API for
+  several panels' MCP servers, or a public MCP server beside a public API of fewer operations; an API
+  belongs to no panel, so its Authenticate and middleware are its whole gate. No MCP tool per operation (tool-per-thing, see above) and one
+  discovery way: the `run` description, `describe` and the wrong-name errors come from the
+  same registry, so they cannot drift. Lists take one agent filter (`where`: all/any/not over
+  `{field, op, value}` on fields the operation declares, related rows as EXISTS), `sort`,
+  `fields` and `limit`, not the admin tables' filters: an agent filters by anything, a person
+  by a few controls. No server regex: the dialects differ and SQLite has none; the script
+  filters with JS. The `run` description changes only when operations are registered, so
+  stacks without them keep the same text and answers. With operations, a script's result
+  over `Codemode.MaxResultBytes` (64 KiB) answers `{truncated, bytes, head, hint}`, Go
+  first: an agent that lists too much
+  learns to project or sum in the script, and the answer stays within the model's context.
+  An operation from a JSON schema names its answer's Go type with `Op.Returns`, so describe
+  types every answer a script reads next instead of `any`; the answer is not checked against
+  it at run time, a host test that compares real answers with describe holds the two together.
+  A namespace's describe is its index, a line per operation with its type names; an
+  operation's (or a list's: `describe(["blog.posts.get", "blog.posts.update"])`) declares it
+  whole, the types once. A namespace of 11 operations printed whole was 13 KB the agent
+  read to call one of them.
 
 ## Why
 
