@@ -129,21 +129,29 @@ impl TabletopAdmin {
             "apiBase": format!("{}/api", config.prefix.trim_end_matches('/')),
             "locale": ctx.locale,
             "locales": config.locales,
-            "messages": {},
+            "messages": super::translate::client_messages(&ctx.locale, None),
             "contentLocales": config.content_locales,
             "defaultContentLocale": config.default_locale,
             "notifications": { "pollInterval": 30000 },
             "palette": { "hotkey": "mod+k" },
         });
+        let mut tbtop = tbtop;
+        super::translate::translate_keys_deep(&mut tbtop["nav"], NAV_TEXT);
+        super::translate::translate_tree(&mut tbtop["chrome"]);
+        let mut navigation = json!(navigation);
+        super::translate::translate_keys_deep(&mut navigation, &["label"]);
         let mut props = Map::new();
         props.insert("tbtop".into(), tbtop);
         props.insert("panel".into(), config.to_prop_value());
-        props.insert("navigation".into(), json!(navigation));
+        props.insert("navigation".into(), navigation);
         props.insert("auth".into(), json!({ "user": user }));
         props.insert("locale".into(), json!(ctx.locale));
         Ok(props)
     }
 }
+
+/// The display text of `tbtop.nav`: item labels and group headings (a group's `key` stays).
+const NAV_TEXT: &[&str] = &["label", "group"];
 
 fn nav_wire(item: NavItem, order: usize) -> Value {
     let mut wire = Map::new();

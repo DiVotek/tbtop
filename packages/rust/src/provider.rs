@@ -151,6 +151,8 @@ impl TabletopServiceProvider {
 impl ServiceProvider for TabletopServiceProvider {
     fn register(&self, app: &mut Registrar) {
         let registry = PanelRegistry::new(self.panels.clone());
+        // The panel's own words (`Save`, `Sign in`) by language; the app's lang files win.
+        app.translations(laravel::embed!("lang"));
         if let Some(admin) = self.panels.first().cloned() {
             app.singleton(move |_container| {
                 let admin = admin.clone();

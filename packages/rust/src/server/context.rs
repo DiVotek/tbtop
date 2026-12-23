@@ -289,6 +289,9 @@ impl<St: Send + Sync> FromRequestParts<St> for PanelRequest {
         let meta = RequestMeta::of(parts);
         let locale = meta.locale.as_deref().or(panel.session_locale.as_deref());
         let ctx = panel.admin.render_context(user, locale);
+        // The rest of the request runs in the panel's UI locale: `lang::get!`, validation
+        // messages and the mails it sends follow the panel's language.
+        super::translate::set_locale(&ctx.locale);
         // Only the path and query: an absolute-form request URI must not send the sign-in
         // off-site. deny_guest stores it for a page visit only, not a JSON fetch.
         let intended = match (
