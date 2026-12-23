@@ -273,7 +273,7 @@ final class RuleWalker
             }
         }
 
-        $rules = [$key => $fieldRules];
+        $rules = [$key => StaticOptionsRule::nullableUnlessDemanded($fieldRules)];
         if ($elementRules !== []) {
             $rules[$key.'.*'] = $elementRules;
         }
@@ -359,7 +359,7 @@ final class RuleWalker
         }
 
         return [
-            $key => $fieldRules,
+            $key => StaticOptionsRule::nullableUnlessDemanded($fieldRules),
             $key.'.*' => $elementRules,
         ];
     }

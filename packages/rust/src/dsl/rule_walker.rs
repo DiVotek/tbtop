@@ -183,15 +183,7 @@ pub(crate) fn with_options_rule(values: Option<Vec<String>>, mut rules: Vec<Rule
     if values.is_empty() || rules.iter().any(|r| matches!(r, Rule::In(_))) {
         return rules;
     }
-    let demands = rules.iter().any(|r| {
-        matches!(
-            r,
-            Rule::Nullable | Rule::Required | Rule::Filled | Rule::Present | Rule::Accepted
-        )
-    });
-    if !demands {
-        rules.push(Rule::Nullable);
-    }
+    rules = nullable_unless_demanded(rules);
     let mut unique: Vec<String> = Vec::with_capacity(values.len());
     for value in values {
         if !unique.contains(&value) {
@@ -202,10 +194,26 @@ pub(crate) fn with_options_rule(values: Option<Vec<String>>, mut rules: Vec<Rule
     rules
 }
 
+/// `rules` plus `nullable` unless one of nullable/required/filled/present/accepted is
+/// there, so an empty value stays legal. Every list value gets it too: the client
+/// submits null for a list it emptied (last file removed, dependent reset).
+fn nullable_unless_demanded(mut rules: Vec<Rule>) -> Vec<Rule> {
+    let demands = rules.iter().any(|r| {
+        matches!(
+            r,
+            Rule::Nullable | Rule::Required | Rule::Filled | Rule::Present | Rule::Accepted
+        )
+    });
+    if !demands {
+        rules.push(Rule::Nullable);
+    }
+    rules
+}
+
 /// `key` gets `array` and the field-level rules; `key.*` the rest, when there are any.
 fn multiple_select_rules(key: &str, entries: Vec<Rule>) -> Vec<(String, Vec<Rule>)> {
     let (field_level, element) = split(entries);
-    let mut out = vec![(key.to_string(), field_level)];
+    let mut out = vec![(key.to_string(), nullable_unless_demanded(field_level))];
     if !element.is_empty() {
         out.push((format!("{key}.*"), element));
     }
@@ -226,7 +234,7 @@ fn multiple_upload_rules(
     let mut element = vec![Rule::String];
     element.extend(rest);
     vec![
-        (key.to_string(), field_level),
+        (key.to_string(), nullable_unless_demanded(field_level)),
         (format!("{key}.*"), element),
     ]
 }
@@ -337,6 +345,30 @@ mod tests {
             .collect()
     }
 
+    /// The client submits null for a list it emptied (last file removed, dependent reset)
+    /// and for a record whose JSON column is NULL; that must save unless a rule demands
+    /// a value.
+    #[tokio::test]
+    async fn an_empty_list_value_passes_unless_required() {
+        let s = S::new();
+        let locales = ContentLocales::default();
+        let data: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(r#"{"tags": null, "gallery": null}"#).unwrap();
+        let optional = [
+            s.select("tags").multiple().erase(),
+            s.upload("gallery").multiple().erase(),
+        ];
+        let rules = rule_entries_of(optional.iter(), &locales);
+        assert!(crate::validation::validate(&data, &rules).await.is_ok());
+
+        let required = [
+            s.select("tags").multiple().required().erase(),
+            s.upload("gallery").multiple().required().erase(),
+        ];
+        let rules = rule_entries_of(required.iter(), &locales);
+        assert!(crate::validation::validate(&data, &rules).await.is_err());
+    }
+
     /// The rule sets PHP's `RuleWalker::collect` gives the same fields.
     #[test]
     fn the_rule_keys_match_php() {
@@ -372,11 +404,11 @@ mod tests {
                 ("body.uk", "max:5"),
                 ("tags", "array|required"),
                 ("tags.*", "in:a,b|distinct"),
-                ("flags", "array|max:2"),
+                ("flags", "array|max:2|nullable"),
                 ("cover", "nullable|string"),
                 ("gallery", "array|required|max:4"),
                 ("gallery.*", "string"),
-                ("docs", "array|max:9"),
+                ("docs", "array|max:9|nullable"),
                 ("docs.*", "string"),
             ])
         );

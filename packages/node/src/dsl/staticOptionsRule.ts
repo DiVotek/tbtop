@@ -57,9 +57,18 @@ function apply(values: unknown[] | null, entries: string[]): string[] {
 	if (values === null || values.length === 0 || hasRule(entries, ["in"])) {
 		return entries;
 	}
-	const out = hasRule(entries, DEMANDS_VALUE) ? [...entries] : [...entries, "nullable"];
+	const out = nullableUnlessDemanded(entries);
 	const list = [...new Set(values.map(phpString))];
 	return [...out, `in:${list.map((v) => `"${v.replaceAll('"', '""')}"`).join(",")}`];
+}
+
+/**
+ * `entries` plus `nullable` unless one of nullable/required/filled/present/
+ * accepted is there, so an empty value (null) stays legal. The rule walker
+ * uses it for every list value too: the client submits null for a list it emptied.
+ */
+export function nullableUnlessDemanded(entries: string[]): string[] {
+	return hasRule(entries, DEMANDS_VALUE) ? [...entries] : [...entries, "nullable"];
 }
 
 function hasRule(entries: string[], names: string[]): boolean {

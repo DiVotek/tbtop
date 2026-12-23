@@ -4,7 +4,11 @@ import { Field } from "./fields/field";
 import { Upload } from "./fields/files";
 import { isConditionMet } from "./inclusion";
 import { Node } from "./node";
-import { isListField, staticOptionsRuleForField } from "./staticOptionsRule";
+import {
+	isListField,
+	nullableUnlessDemanded,
+	staticOptionsRuleForField,
+} from "./staticOptionsRule";
 import { descendants } from "./walk";
 
 export type Rules = Record<string, string[]>;
@@ -161,9 +165,10 @@ function splitRules(key: string, entries: string[], element: string[]): Rules {
 			fieldRules.push(entry);
 		}
 	}
+	const listRules = nullableUnlessDemanded(fieldRules);
 	return elementRules.length > 0
-		? { [key]: fieldRules, [`${key}.*`]: elementRules }
-		: { [key]: fieldRules };
+		? { [key]: listRules, [`${key}.*`]: elementRules }
+		: { [key]: listRules };
 }
 
 function ruleName(entry: string): string {

@@ -197,6 +197,11 @@ func splitRules(key string, entries, element []string) map[string][]string {
 			fieldList = append(fieldList, entry)
 		}
 	}
+	// The client submits null for a list it emptied, so an empty list stays
+	// legal unless a rule demands a value — the same rule withOptionsRule adds.
+	if !slices.ContainsFunc(fieldList, demandsValue) {
+		fieldList = append(fieldList, "nullable")
+	}
 	out := map[string][]string{key: fieldList}
 	if len(elementList) > 0 {
 		out[key+".*"] = elementList
