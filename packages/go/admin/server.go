@@ -81,7 +81,7 @@ func (p *Panel) driver(table *TableBuilder) QueryDriver {
 			return d
 		}
 	}
-	if p.Driver != nil {
+	if p != nil && p.Driver != nil {
 		return p.Driver
 	}
 

@@ -82,21 +82,29 @@ func (s *S) BulkAction[T any](name string, fn func(ctx *ActionCtx, records *mode
 // row (or bulk) actions; a page without one has no such record to act on.
 func ownerTable[T any](s *S, ctx *Ctx, action *ActionBuilder, bulk bool) (*TableBuilder, error) {
 	typ := reflect.TypeFor[T]()
+	t := holdingTable(s, ctx, action, bulk, func(t *TableBuilder) bool { return t.model != nil && t.model.meta.typ == typ })
+	if t == nil {
+		return nil, notFound("Action \"" + action.name + "\" belongs to no " + typ.String() + " table on this page.")
+	}
+
+	return t, nil
+}
+
+// holdingTable is the first reachable table that fits and holds action among
+// its row (or bulk) actions; nil for none.
+func holdingTable(s *S, ctx *Ctx, action *ActionBuilder, bulk bool, fits func(*TableBuilder) bool) *TableBuilder {
 	key := "rowActions"
 	if bulk {
 		key = "bulkActions"
 	}
 	for _, name := range sortedKeys(s.tables) {
 		t, ok := s.ReachableTable(ctx, name)
-		if !ok || t.model == nil || t.model.meta.typ != typ {
-			continue
-		}
-		if holdsAction(ctx, asList(t.opts[key]), action) {
-			return t, nil
+		if ok && fits(t) && holdsAction(ctx, asList(t.opts[key]), action) {
+			return t
 		}
 	}
 
-	return nil, notFound("Action \"" + action.name + "\" belongs to no " + typ.String() + " table on this page.")
+	return nil
 }
 
 func holdsAction(ctx *Ctx, roots []any, action *ActionBuilder) bool {

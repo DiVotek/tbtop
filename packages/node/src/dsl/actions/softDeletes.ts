@@ -5,59 +5,64 @@ import type { S } from "../s";
 import { Tab } from "../table/tab";
 import type { TableBuilder } from "../table/table";
 import { RecordAction, type RecordFn } from "./record";
+import { forceDeleteRecord, restoreRecord } from "./softDeletesRecord";
+import { type SoftDeleteDriver, trashedKeys } from "./trashedKeys";
 
-/**
- * What PHP's SoftDeletes gives Eloquent, for the host's query type: the three
- * scopes plus restore/forceDelete by key.
- */
-export interface SoftDeleteDriver<Q> {
-	active(query: Q): Q;
-	trashed(query: Q): Q;
-	withTrashed(query: Q): Q;
-	restore(keys: (string | number)[]): unknown;
-	forceDelete(keys: (string | number)[]): unknown;
-}
+export type { SoftDeleteDriver } from "./trashedKeys";
 
-const keyOf: (fn: (keys: (string | number)[]) => unknown) => RecordFn = (fn) => async (ctx) => {
-	const key = ctx.key();
-	await fn(key === null ? [] : [key]);
-};
-const selectionOf: (fn: (keys: (string | number)[]) => unknown) => RecordFn =
-	(fn) => async (ctx) => {
-		await fn(ctx.selection);
+type ByKeys = (keys: (string | number)[]) => unknown;
+
+const keyOf =
+	(driver: SoftDeleteDriver<unknown>, fn: ByKeys): RecordFn =>
+	async (ctx) => {
+		const key = ctx.key();
+		await fn(await trashedKeys(ctx, driver, { keys: key === null ? [] : [key], bulk: false }));
+	};
+const selectionOf =
+	(driver: SoftDeleteDriver<unknown>, fn: ByKeys): RecordFn =>
+	async (ctx) => {
+		const keys = await trashedKeys(ctx, driver, { keys: ctx.selection, bulk: true });
+		if (keys.length > 0) {
+			await fn(keys);
+		}
 	};
 
-/** Restore a trashed row or selection (RestoreAction.php). */
+/** Restore a trashed row or selection inside the table holding it (RestoreAction.php). */
 export const RestoreAction = {
+	forRecord: restoreRecord,
 	make(s: S, driver: SoftDeleteDriver<unknown>, name = "restore"): ActionBuilder {
 		const tail = () => Effects.make().notify(trans("restore.notify.success")).refreshTable();
-		return RecordAction.server(s, name, { using: keyOf(driver.restore), tail })
+		return RecordAction.server(s, name, { using: keyOf(driver, driver.restore), tail })
 			.label(trans("action.restore"))
 			.color("gray");
 	},
 	bulk(s: S, driver: SoftDeleteDriver<unknown>, name = "restoreSelected"): ActionBuilder {
 		const tail = () =>
 			Effects.make().notify(trans("restore.notify.bulk_success")).refreshTable();
-		return RecordAction.bulk(s, name, { using: selectionOf(driver.restore), tail })
+		return RecordAction.bulk(s, name, { using: selectionOf(driver, driver.restore), tail })
 			.label(trans("action.restore"))
 			.color("gray");
 	},
 };
 
-/** Permanently delete a trashed row or selection (ForceDeleteAction.php). */
+/**
+ * Permanently delete a trashed row or selection inside the table holding it;
+ * a live row is never reached (ForceDeleteAction.php).
+ */
 export const ForceDeleteAction = {
+	forRecord: forceDeleteRecord,
 	make(s: S, driver: SoftDeleteDriver<unknown>, name = "forceDelete"): ActionBuilder {
 		const tail = () =>
 			Effects.make().notify(trans("force_delete.notify.success")).refreshTable();
 		return confirmForce(
-			RecordAction.server(s, name, { using: keyOf(driver.forceDelete), tail }),
+			RecordAction.server(s, name, { using: keyOf(driver, driver.forceDelete), tail }),
 		);
 	},
 	bulk(s: S, driver: SoftDeleteDriver<unknown>, name = "forceDeleteSelected"): ActionBuilder {
 		const tail = () =>
 			Effects.make().notify(trans("force_delete.notify.bulk_success")).refreshTable();
 		return confirmForce(
-			RecordAction.bulk(s, name, { using: selectionOf(driver.forceDelete), tail }),
+			RecordAction.bulk(s, name, { using: selectionOf(driver, driver.forceDelete), tail }),
 		);
 	},
 };
