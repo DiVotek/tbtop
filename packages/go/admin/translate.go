@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"strings"
 
 	"go.laravel.com/lang"
 	"go.laravel.com/web"
@@ -17,23 +16,13 @@ func (p *Panel) localize(r *web.Request, next web.Next) *web.Response {
 }
 
 // translate is lang.Get of text, written in English, in locale: the host's
-// lang/*.json and the packages' translations. Outside a Laravel application
-// (a plain context.Background in a unit test or a script) text is returned
-// as written.
-func translate(ctx context.Context, locale, text string) (out string) {
+// lang/*.json and the packages' translations. ctx must carry the Laravel
+// application (a request's context); Ctx.Text calls it only for a Ctx a panel
+// built from a request.
+func translate(ctx context.Context, locale, text string) string {
 	if ctx == nil || text == "" {
 		return text
 	}
-	defer func() {
-		// Only the panic of a context without an application is expected here;
-		// any other one is a real fault and goes on up.
-		if r := recover(); r != nil {
-			if msg, ok := r.(string); !ok || !strings.Contains(msg, "needs the application's context") {
-				panic(r)
-			}
-			out = text
-		}
-	}()
 	if locale != "" {
 		ctx = lang.WithLocale(ctx, locale)
 	}

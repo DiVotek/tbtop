@@ -122,16 +122,9 @@ static CLIENT_MESSAGES: LazyLock<HashMap<&'static str, Map<String, Value>>> = La
     .collect()
 });
 
-/// The client strings of `locale`, the host's own over the bundled ones.
-pub(crate) fn client_messages(
-    locale: &str,
-    host: Option<&HashMap<String, String>>,
-) -> Map<String, Value> {
-    let mut out = CLIENT_MESSAGES.get(locale).cloned().unwrap_or_default();
-    for (key, value) in host.into_iter().flatten() {
-        out.insert(key.clone(), Value::String(value.clone()));
-    }
-    out
+/// The bundled client strings of `locale`, empty for a locale the crate doesn't ship.
+pub(crate) fn client_messages(locale: &str) -> Map<String, Value> {
+    CLIENT_MESSAGES.get(locale).cloned().unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -149,11 +142,11 @@ mod tests {
 
     #[test]
     fn the_client_catalog_has_every_bundled_locale() {
-        let en = client_messages("en", None);
-        let uk = client_messages("uk", None);
+        let en = client_messages("en");
+        let uk = client_messages("uk");
         assert!(!en.is_empty());
         assert_eq!(en.keys().collect::<Vec<_>>(), uk.keys().collect::<Vec<_>>());
-        assert!(client_messages("de", None).is_empty());
+        assert!(client_messages("de").is_empty());
     }
 
     /// The bundled catalog is the Go stack's: one set of client strings for every stack.
@@ -167,7 +160,7 @@ mod tests {
             let raw = std::fs::read_to_string(go.join(format!("{locale}.json"))).unwrap();
             let theirs: Map<String, Value> = serde_json::from_str(&raw).unwrap();
             assert_eq!(
-                client_messages(locale, None),
+                client_messages(locale),
                 theirs,
                 "{locale}.json drifted from Go"
             );

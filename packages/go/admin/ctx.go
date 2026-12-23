@@ -111,6 +111,10 @@ func (c *Ctx) Text(text string) string {
 	if translated, ok := c.Strings[text]; ok {
 		return translated
 	}
+	if c.panel == nil {
+		// NewCtx outside a panel request (a test, a script): no application to ask.
+		return text
+	}
 
 	return translate(c.Context, c.Locale, text)
 }

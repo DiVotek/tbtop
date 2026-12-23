@@ -129,7 +129,7 @@ impl TabletopAdmin {
             "apiBase": format!("{}/api", config.prefix.trim_end_matches('/')),
             "locale": ctx.locale,
             "locales": config.locales,
-            "messages": super::translate::client_messages(&ctx.locale, None),
+            "messages": super::translate::client_messages(&ctx.locale),
             "contentLocales": config.content_locales,
             "defaultContentLocale": config.default_locale,
             "notifications": { "pollInterval": 30000 },
