@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -113,15 +114,24 @@ func (a *Admin) Register(app *laravel.Registrar) error {
 	return nil
 }
 
+//go:embed lang/laravel/*.json
+var laravelLangFiles embed.FS
+
 // registerTranslations adds the package's catalog (lang/*.json, keyed like
-// "action.save") to the application's translations, so a host overrides any
-// key in its own lang/<locale>.json and adds a language with a new file.
+// "action.save") and its translations of Laravel's own messages
+// (lang/laravel/*.json: validation templates, auth and mail texts, keyed by
+// their English text as `laravel lang:publish` writes them) to the
+// application's translations. A host overrides any of them in its own
+// lang/<locale>.json and adds a language with a new file. The Laravel messages
+// apply app-wide, outside the panel too.
 func registerTranslations(app *laravel.Registrar) error {
-	files, err := fs.Sub(langFiles, "lang")
-	if err != nil {
-		return err
+	for dir, files := range map[string]fs.FS{"lang": langFiles, "lang/laravel": laravelLangFiles} {
+		sub, err := fs.Sub(files, dir)
+		if err != nil {
+			return err
+		}
+		app.Translations(sub)
 	}
-	app.Translations(files)
 
 	return nil
 }

@@ -1,6 +1,10 @@
 package admin_test
 
 import (
+	"encoding/json"
+	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -114,5 +118,52 @@ func TestPanelMessagesWinOverTheHostsLangFiles(t *testing.T) {
 	}
 	if got := sharedMessages(page)["action.save"]; got != "Зберегти зміни" {
 		t.Fatalf("client action.save = %v, want Зберегти зміни", got)
+	}
+}
+
+// The package ships Ukrainian for Laravel's validation templates: a panel in
+// Ukrainian shows its errors in Ukrainian with no lang file of the host's.
+func TestThePackageTranslatesValidationMessages(t *testing.T) {
+	client := laraveltest.New(t, laravel.Options{
+		Packages:   []laravel.Package{admin.New(langPanel())},
+		Middleware: func(m *laravel.Middleware, _ *config.Config) { m.Web.Append(inertia.Middleware{}) },
+	}, laraveltest.Env(map[string]string{"SESSION_DRIVER": "memory", "INERTIA_SSR": "false"}))
+	for lang, want := range map[string]string{"uk": "Поле Title обов’язкове.", "en": "The Title field is required."} {
+		page := admintest.New(t, client.Client, "/admin").Page("posts/{lang}", admintest.Params{"lang": lang})
+		errs := page.Form("post").Fill(admintest.Bag{"title": ""}).Submit().Errors()
+		if len(errs["title"]) == 0 || errs["title"][0] != want {
+			t.Fatalf("%s: the error is %v, want %q", lang, errs["title"], want)
+		}
+	}
+}
+
+// Every translation of a Laravel message keeps the English text's
+// placeholders, or a value would go missing from the message.
+func TestTheLaravelMessagesKeepTheirPlaceholders(t *testing.T) {
+	raw, err := os.ReadFile("lang/laravel/uk.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines map[string]any
+	if err := json.Unmarshal(raw, &lines); err != nil {
+		t.Fatal(err)
+	}
+	placeholder := regexp.MustCompile(`:[a-z]+`)
+	set := func(text string) string {
+		found := placeholder.FindAllString(text, -1)
+		slices.Sort(found)
+
+		return strings.Join(slices.Compact(found), " ")
+	}
+	for english, value := range lines {
+		forms, plural := value.(map[string]any)
+		if !plural {
+			forms = map[string]any{"other": value}
+		}
+		for form, text := range forms {
+			if got, want := set(text.(string)), set(english); got != want {
+				t.Errorf("%q (%s): placeholders %q, want %q", english, form, got, want)
+			}
+		}
 	}
 }

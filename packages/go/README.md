@@ -140,8 +140,11 @@ the MCP server.
 runs in the language the user picked (`lang.WithLocale`), so `lang.Get` in your pages, the
 framework's messages and the reset and verification mails follow it. Write labels, titles and
 option labels in English and translate them in the app's `lang/uk.json`, like any other text of
-the app; validation messages read the same files, which `laravel lang:publish uk` fills with
-Laravel's templates. Text without a translation is shown as written.
+the app; validation messages read the same files. The package ships Ukrainian for Laravel's own
+messages (validation templates, login and reset texts, the mails), so a Ukrainian panel shows its
+errors in Ukrainian out of the box; they apply app-wide, and a line in the app's `lang/uk.json`
+(which `laravel lang:publish uk` fills with every template) wins over the package's. Text without
+a translation is shown as written.
 
 The panel's own words ("Save", "Delete", the table's texts) are keys such as `action.save`, which
 the package registers with the framework from its `lang/{en,uk}.json`. Override any key in the
