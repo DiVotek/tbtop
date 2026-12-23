@@ -65,7 +65,7 @@ const isKey = (value: unknown): value is string | number =>
  * which would re-scan the skipped rows on every page. Eager, unlike PHP's
  * first-access read, because `ctx.selection` is a synchronous getter.
  */
-async function pluckKeys<Q>(driver: QueryDriver<Q>, query: Q): Promise<(string | number)[]> {
+export async function pluckKeys<Q>(driver: QueryDriver<Q>, query: Q): Promise<(string | number)[]> {
 	const total = await driver.count(query);
 	if (total === 0) {
 		return [];

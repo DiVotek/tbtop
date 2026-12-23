@@ -5,7 +5,8 @@ namespace Tbtop\Admin\Commands\Resource;
 /**
  * Restore and force-delete actions for a soft-deleting resource under
  * --policy. The package's softDeletes() actions check no policy, so the
- * generated page writes its own, each authorizing the record it touches.
+ * generated page writes its own, each authorizing the record it touches and
+ * reaching only trashed rows.
  *
  * @internal
  */
@@ -29,10 +30,10 @@ final class TrashedActions
     {
         $p = self::PAD;
         $body = $kind === 'server'
-            ? "{$p}    \$record = {$model}::withTrashed()->whereKey({$keys})->firstOrFail();\n"
+            ? "{$p}    \$record = {$model}::onlyTrashed()->whereKey({$keys})->firstOrFail();\n"
                 ."{$p}    Gate::authorize('{$ability}', \$record);\n"
                 ."{$p}    \$record->{$ability}();\n"
-            : "{$p}    \$records = {$model}::withTrashed()->whereKey({$keys})->get();\n"
+            : "{$p}    \$records = {$model}::onlyTrashed()->whereKey({$keys})->get();\n"
                 ."{$p}    \$records->each(fn ({$model} \$record) => Gate::authorize('{$ability}', \$record));\n"
                 ."{$p}    \$records->each->{$ability}();\n";
 

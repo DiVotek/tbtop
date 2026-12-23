@@ -34,22 +34,27 @@ func viewer(ctx *admin.Ctx) *models.User {
 	return user
 }
 
-// postsTable: admins see every post, other users only their own. The scope
-// holds for every query of the table: rows, counts, tabs, export, actions.
-func postsTable(s *admin.S, user *models.User) *admin.TableBuilder {
-	return s.TableFor[models.Post]().
-		Scope(func(q *model.Builder[models.Post]) *model.Builder[models.Post] {
-			if user == nil || user.Role != "admin" {
-				var id int64
-				if user != nil {
-					id = user.ID
-				}
-
-				return q.WhereEq("author_id", id)
+// postScope: admins see every post, other users only their own.
+func postScope(user *models.User) func(q *model.Builder[models.Post]) *model.Builder[models.Post] {
+	return func(q *model.Builder[models.Post]) *model.Builder[models.Post] {
+		if user == nil || user.Role != "admin" {
+			var id int64
+			if user != nil {
+				id = user.ID
 			}
 
-			return q
-		}).
+			return q.WhereEq("author_id", id)
+		}
+
+		return q
+	}
+}
+
+// postsTable is scoped by postScope; the scope holds for every query of the
+// table: rows, counts, tabs, export, actions.
+func postsTable(s *admin.S, user *models.User) *admin.TableBuilder {
+	return s.TableFor[models.Post]().
+		Scope(postScope(user)).
 		Columns(
 			admin.Col("title").Label("Title").Translatable().Sortable().Searchable().
 				DescriptionUsing(func(post models.Post) string { return "/" + post.Slug }),

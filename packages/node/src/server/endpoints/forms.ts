@@ -15,6 +15,7 @@ import { bindEmbeds } from "../embeds/rule";
 import { enclosingForm, enclosingQueryAction } from "../enclosingForm";
 import { asJson, effectsBody, notFound } from "../http";
 import { back, redirectOrLocation } from "../inertia/protocol";
+import { tableKeysFor } from "../tableKeys";
 import { bindUploads } from "../uploads/bind";
 import { emptyToNull } from "../validation/data";
 import { validate } from "../validation/validator";
@@ -28,8 +29,9 @@ type Bag = Record<string, unknown>;
 const bag = (v: unknown): Bag =>
 	v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Bag) : {};
 
-function baseCtx(ctx: EndpointCtx, payload: Bag): ActionCtx {
+function baseCtx(ctx: EndpointCtx, payload: Bag, action?: string): ActionCtx {
 	return new ActionCtx(ctx.request, {
+		tableKeys: action === undefined ? undefined : tableKeysFor(ctx, action),
 		user: currentContext().user,
 		form: bag(payload.form),
 		row: bag(payload.row),
@@ -42,7 +44,7 @@ function baseCtx(ctx: EndpointCtx, payload: Bag): ActionCtx {
 
 /** An action's ctx: baseCtx() with the selection resolved against its table. */
 function actionCtx(ctx: EndpointCtx, name: string, payload: Bag): Promise<ActionCtx> {
-	return withBulkSelection(ctx, { name, payload }, baseCtx(ctx, payload));
+	return withBulkSelection(ctx, { name, payload }, baseCtx(ctx, payload, name));
 }
 
 /**
