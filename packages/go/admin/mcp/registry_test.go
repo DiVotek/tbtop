@@ -51,8 +51,12 @@ func TestGoCodeCallsAnOperationBehindItsMiddleware(t *testing.T) {
 
 func TestATotalCountsEveryMatchOfTheFilterOnce(t *testing.T) {
 	client := blogClient(t, &[]int{})
+	type countedPosts struct {
+		mcp.List
+		mcp.Counted
+	}
 	reg := registryOf(t, func(o *mcp.Ops) {
-		o.Prefix("posts").Read("list", "List posts.", func(_ *web.Request, in listPosts) (mcp.Page[post], error) {
+		o.Prefix("posts").Read("list", "List posts.", func(_ *web.Request, in countedPosts) (mcp.Page[post], error) {
 			q, err := postFields.Apply(db.Table("posts"), in.List, "posts.id")
 			if err != nil {
 				return mcp.Page[post]{}, err
@@ -111,11 +115,43 @@ func TestAnUpdateKeepsWhatIsLeftOutAndClearsWhatIsNull(t *testing.T) {
 		{map[string]any{}, `{"title":"Wool socks","views":10}`},
 		{map[string]any{"views": 0}, `{"title":"Wool socks","views":0}`},
 		{map[string]any{"title": nil}, `{"title":null,"views":10}`},
+		{map[string]any{"views": nil}, `posts.update: null is not a number: leave the key out to keep the stored value (it takes: title, views).`},
 		{map[string]any{"title": "42", "views": "42"}, `{"title":"42","views":42}`},
 	} {
 		got, err := reg.Call(requestAs("editor"), "posts.update", c.args)
-		if err != nil || toJSON(got) != c.want {
+		if err != nil {
+			got = err.Error()
+		}
+		if s, ok := got.(string); ok && s == c.want {
+			continue
+		}
+		if toJSON(got) != c.want {
 			t.Errorf("%v: got %s, %v; want %s", c.args, toJSON(got), err, c.want)
 		}
+	}
+}
+
+func TestOnlyAnOperationThatCountsOffersTotal(t *testing.T) {
+	type counted struct {
+		mcp.List
+		mcp.Counted
+	}
+	reg := registryOf(t, func(o *mcp.Ops) {
+		o.Prefix("posts").Read("list", "List posts.", func(_ *web.Request, in listPosts) (mcp.Page[int], error) {
+			return mcp.PageOf([]int{1}, in.List), nil
+		})
+		o.Prefix("posts").Read("count", "Count posts.", func(_ *web.Request, in counted) (mcp.Page[int], error) {
+			return mcp.PageOf([]int{1}, in.List).WithTotal(1), nil
+		})
+	})
+	if _, err := reg.Call(requestAs("editor"), "posts.list", map[string]any{"total": true}); err == nil || !strings.Contains(err.Error(), `takes no key "total"`) {
+		t.Fatalf("a list that does not count answered total with %v", err)
+	}
+	described, err := reg.Describe(requestAs("editor"), "posts.list", "posts.count")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(described, "total?: boolean") != 1 {
+		t.Fatalf("total is offered by other than the counting list:\n%s", described)
 	}
 }

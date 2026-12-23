@@ -130,7 +130,7 @@ func (d *tsDefs) of(t reflect.Type, input bool) string {
 	if o, ok := reflect.Zero(t).Interface().(interface{ optionalOf() reflect.Type }); ok {
 		inner := o.optionalOf()
 		ts := d.of(inner, input)
-		if inner.Kind() == reflect.Pointer {
+		if nullable(inner) && inner.Kind() != reflect.Interface {
 			ts += " | null" // null clears it
 		}
 

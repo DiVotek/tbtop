@@ -1,7 +1,9 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strconv"
 
@@ -15,7 +17,11 @@ import (
 // from a request that already passed them.
 type Registry struct{ reg *registry }
 
-// NewRegistry is the operations declare declares, each call wrapped in middleware.
+// NewRegistry is the operations declare declares, each call wrapped in
+// middleware. Pass the same declare as Config.Ops and APIConfig.Ops; the
+// middleware here is this registry's alone, as Config.Middleware and
+// APIConfig.Middleware are theirs, so a rule every caller must pass goes in
+// the declared Ops (Ops.Middleware) rather than in one of the three lists.
 func NewRegistry(declare func(o *Ops), middleware ...Middleware) (*Registry, error) {
 	reg, err := buildRegistry(declare, middleware)
 	if err != nil {
@@ -112,8 +118,10 @@ func numbers(value any, t reflect.Type) any {
 }
 
 // Optional is an argument that knows whether it was sent, for an update that
-// writes only what the caller names: left out keeps the stored value, null is
-// T's zero value (nil for a pointer T). Tag it `json:"name,omitzero"`.
+// writes only what the caller names: left out keeps the stored value. null
+// clears it only where T can hold nil (a pointer, slice, map or interface);
+// for any other T null is refused, so a caller cannot zero a number or a
+// string by accident. Tag it `json:"name,omitzero"`.
 type Optional[T any] struct {
 	Sent  bool
 	Value T
@@ -121,6 +129,9 @@ type Optional[T any] struct {
 
 // UnmarshalJSON marks o as sent.
 func (o *Optional[T]) UnmarshalJSON(raw []byte) error {
+	if string(bytes.TrimSpace(raw)) == "null" && !nullable(reflect.TypeFor[T]()) {
+		return fmt.Errorf("null is not a %s: leave the key out to keep the stored value", argType(reflect.TypeFor[T]()))
+	}
 	o.Sent = true
 
 	return json.Unmarshal(raw, &o.Value)
@@ -137,3 +148,24 @@ func (o Optional[T]) Into(target *T) {
 }
 
 func (Optional[T]) optionalOf() reflect.Type { return reflect.TypeFor[T]() }
+
+// nullable says whether t can hold JSON null.
+func nullable(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Map, reflect.Interface:
+		return true
+	}
+
+	return false
+}
+
+// argType is t's TypeScript, for a refusal.
+func argType(t reflect.Type) string { return newTSDefs().of(t, true) }
+
+// Counted is what a list operation that counts embeds next to List: the
+// caller's total asks for the number of matches on all pages, answered with
+// Page.WithTotal. An operation without it does not offer total, and refuses
+// the key, so a caller never waits for a count nobody runs.
+type Counted struct {
+	Total bool `json:"total,omitempty" desc:"Count every match too, in the answer's total."`
+}

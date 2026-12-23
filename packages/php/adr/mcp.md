@@ -160,7 +160,10 @@ domain: mcp
   for the page and once for the agent. The registry signs nobody in and runs no Gates: the
   page's request already passed them. It takes a number sent as text, since forms and table
   selections send keys so; the MCP and HTTP callers stay strict. A list counts all matches
-  only when asked (`total`), because the count is a second query.
+  only when asked (`total`), because the count is a second query, and only an operation that
+  embeds `Counted` offers the key: one that does not count refuses it instead of answering
+  without it. `Optional[T]` refuses `null` unless T can hold nil, so an agent cannot zero a
+  number by accident.
 
 ## Why
 

@@ -46,6 +46,8 @@ type APIConfig struct {
 	// which the API does not run (see ExampleNewAPI). POST
 	// /api/{prefix}/describe runs no middleware: it lists the operations a
 	// caller may see by ReadOnly, and a middleware refuses at the call.
+	// Config.Middleware and NewRegistry's middleware are separate lists: a
+	// rule for every caller goes in the declared Ops (Ops.Middleware).
 	Middleware []Middleware
 	// Report receives unexpected failures; default slog. The caller gets a
 	// generic message.

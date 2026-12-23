@@ -50,7 +50,6 @@ type List struct {
 	Fields []string `json:"fields,omitempty" desc:"Keys to keep in each item (\"variants.sku\" keeps sku in each variant); all when empty."`
 	Limit  int      `json:"limit,omitempty" desc:"Items per answer: default 50, at most 500."`
 	Offset int      `json:"offset,omitempty" desc:"Items to skip."`
-	Total  bool     `json:"total,omitempty" desc:"Count every match too, in the answer's total."`
 }
 
 // Page is a list operation's answer: the items, and whether more follow.
@@ -58,8 +57,8 @@ type List struct {
 type Page[T any] struct {
 	Items []T  `json:"items"`
 	More  bool `json:"more" desc:"More items follow: ask again with offset + limit."`
-	// Total is how many match in all, when the caller asked (List.Total) and
-	// the operation counts: see WithTotal.
+	// Total is how many match in all, when the operation counts (it embeds
+	// Counted) and the caller asked: see WithTotal.
 	Total *int `json:"total,omitempty" desc:"Matches in all, when asked with total: true."`
 	keep  []string
 }
