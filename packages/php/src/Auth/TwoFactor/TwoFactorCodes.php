@@ -93,7 +93,7 @@ final class TwoFactorCodes
     {
         // hit() is an atomic increment: deciding on its result, not on a separate read,
         // keeps a parallel burst from getting more than MAX_ATTEMPTS codes checked.
-        if (RateLimiter::hit(self::throttleKey($user)) > self::MAX_ATTEMPTS || ! $check()) {
+        if (RateLimiter::increment(self::throttleKey($user)) > self::MAX_ATTEMPTS || ! $check()) {
             return false;
         }
         RateLimiter::clear(self::throttleKey($user));
