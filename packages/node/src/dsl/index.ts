@@ -1,6 +1,12 @@
 /** The PHP DSL, ported: S plus the builders and helpers a page author touches. */
 export { ActionBuilder, type ModalQuery } from "./action";
-export { ActionCtx, type ActionHandler, type HandlerResult, type Need } from "./actionCtx";
+export {
+	ActionCtx,
+	type ActionHandler,
+	type HandlerResult,
+	type Need,
+	type TableKeys,
+} from "./actionCtx";
 export {
 	CreateAction,
 	DeleteAction,

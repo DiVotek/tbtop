@@ -2,6 +2,17 @@ import type { Effects } from "./effects";
 
 export type Need = "form" | "row" | "selection";
 
+/**
+ * Of `keys`, those that are rows of the table holding the action (among its
+ * row actions, or its bulk actions with `bulk`), read through the table's
+ * query narrowed by `narrow` (TrashedRecords.php). No such table, or a row
+ * action whose key is not there, answers 404.
+ */
+export type TableKeys = (
+	keys: (string | number)[],
+	options: { bulk: boolean; narrow: (query: never) => unknown },
+) => Promise<(string | number)[]>;
+
 /** What a server handler receives (ActionCtx.php). */
 export class ActionCtx<F = Record<string, unknown>> {
 	constructor(
@@ -16,6 +27,8 @@ export class ActionCtx<F = Record<string, unknown>> {
 			allMatching?: boolean;
 			/** Builds the query records() returns; set for a table's bulk actions. */
 			records?: () => unknown;
+			/** Set by the server: the keys acted on inside the table holding the action. */
+			tableKeys?: TableKeys;
 		},
 	) {}
 
