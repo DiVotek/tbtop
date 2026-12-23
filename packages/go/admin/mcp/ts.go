@@ -127,6 +127,15 @@ func (d *tsDefs) of(t reflect.Type, input bool) string {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
+	if o, ok := reflect.Zero(t).Interface().(interface{ optionalOf() reflect.Type }); ok {
+		inner := o.optionalOf()
+		ts := d.of(inner, input)
+		if nullable(inner) && inner.Kind() != reflect.Interface {
+			ts += " | null" // null clears it
+		}
+
+		return ts
+	}
 	if t.Implements(tsTyperType) {
 		return reflect.Zero(t).Interface().(TSTyper).TSType()
 	}
