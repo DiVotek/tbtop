@@ -84,3 +84,27 @@ it('answers 404 for a restore action that belongs to no table rows', function ()
 
     expect(SdPost::onlyTrashed()->find($this->mine->id))->not->toBeNull();
 });
+
+// On a record's own page the action acts on the page's record, never on an id
+// from the request, and only while that record is in the trash.
+
+it('restores the page record and ignores an id in the payload', function (): void {
+    $this->postJson("/admin/sdposts/{$this->mine->id}/actions/restore", ['payload' => ['row' => ['id' => $this->theirs->id]]])
+        ->assertOk();
+
+    expect(SdPost::find($this->mine->id))->not->toBeNull()
+        ->and(SdPost::onlyTrashed()->find($this->theirs->id))->not->toBeNull();
+});
+
+it('force-deletes the page record while it is trashed', function (): void {
+    $this->postJson("/admin/sdposts/{$this->mine->id}/actions/forceDelete", ['payload' => []])->assertOk();
+
+    expect(SdPost::withTrashed()->find($this->mine->id))->toBeNull();
+});
+
+it('answers 404 for a record page action on a live record', function (): void {
+    $this->postJson("/admin/sdposts/{$this->live->id}/actions/forceDelete", ['payload' => []])->assertNotFound();
+    $this->postJson("/admin/sdposts/{$this->live->id}/actions/restore", ['payload' => []])->assertNotFound();
+
+    expect(SdPost::find($this->live->id))->not->toBeNull();
+});

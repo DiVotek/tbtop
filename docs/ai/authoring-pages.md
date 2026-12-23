@@ -817,6 +817,21 @@ label/icon/color stay chainable. Put them among a table's `rowActions()` (`make`
 `bulkActions()` (`bulk`) whose `query()` is over that model: an action no such table
 holds answers 404.
 
+On a record's own page (no table), use `RestoreAction::forRecord($s, $record)` /
+`ForceDeleteAction::forRecord($s, $record)` with the record the page loaded under its own
+checks: the action acts on that record, never on an id from the request, and only while it
+is in the trash (404 otherwise). An optional `Effects $tail` replaces the default notify,
+e.g. a redirect back to the list after a force delete:
+
+```php
+$post = Post::withTrashed()->findOrFail(request()->route('post'));
+// ...
+$s->actionsRow([
+    RestoreAction::forRecord($s, $post),
+    ForceDeleteAction::forRecord($s, $post, tail: Effects::make()->redirect(PostsPage::url())),
+]),
+```
+
 ### Column
 
 Instantiate with `Column::make(string $name)`.

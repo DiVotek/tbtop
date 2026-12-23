@@ -49,6 +49,23 @@ final class TrashedRecords
         return $found;
     }
 
+    /**
+     * $record as it is now, when it is still in the trash: the record a page
+     * loaded under its own checks, so no key comes from the request. 404 when
+     * it was restored, deleted, or its model does not soft-delete.
+     */
+    public static function record(Model $record): Model
+    {
+        if (! method_exists($record, 'getQualifiedDeletedAtColumn')) {
+            throw new NotFoundHttpException($record::class.' does not use SoftDeletes.');
+        }
+
+        return $record->newQuery()->withoutGlobalScope(SoftDeletingScope::class)
+            ->whereNotNull($record->getQualifiedDeletedAtColumn())
+            ->whereKey($record->getKey())
+            ->first() ?? throw new NotFoundHttpException('The record is not in the trash.');
+    }
+
     /** @return Builder<Model> */
     private static function tableQuery(S $s, string $action, string $model, bool $bulk): Builder
     {
