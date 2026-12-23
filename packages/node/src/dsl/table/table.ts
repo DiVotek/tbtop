@@ -319,7 +319,20 @@ export class TableBuilder<Q = unknown> {
 	 * all rows matching this table's query.
 	 */
 	hasBulkAction(name: string): boolean {
-		const pending = ((this.opts.bulkActions as unknown[] | undefined) ?? []).filter(includes);
+		return this.runsAction("bulkActions", name);
+	}
+
+	/**
+	 * True when an action named `name` runs from this table's row actions: one
+	 * of them, inside a group or dropdown there, or a submit inside its modal
+	 * (TableBuilder::hasRowAction()).
+	 */
+	hasRowAction(name: string): boolean {
+		return this.runsAction("rowActions", name);
+	}
+
+	private runsAction(slot: "bulkActions" | "rowActions", name: string): boolean {
+		const pending = ((this.opts[slot] as unknown[] | undefined) ?? []).filter(includes);
 		while (pending.length > 0) {
 			const node = resolveActionNode(pending.pop());
 			if (node === null) {

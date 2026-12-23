@@ -62,18 +62,32 @@ func postEditPage() *admin.Page {
 		Path:  "posts/{post}/edit",
 		Title: "Edit post",
 		View: func(s *admin.S, page *admin.PageCtx) (admin.Node, error) {
-			post, err := model.Find[models.Post](page, page.Params["post"])
+			post, err := model.Query[models.Post]().Scope(postScope(viewer(page.Ctx))).Find(page, page.Params["post"])
 			if err != nil {
 				return nil, err
 			}
 
-			return postForm(s, post.ID).Record(post).OnSubmit(func(ctx *admin.ActionCtx, in PostInput) (admin.Outcome, error) {
+			form := postForm(s, post.ID).Record(post).OnSubmit(func(ctx *admin.ActionCtx, in PostInput) (admin.Outcome, error) {
 				if err := model.Update(ctx, &post, in.values()); err != nil {
 					return nil, err
 				}
 
 				return admin.NewEffects().Notify("Post saved."), nil
-			}), nil
+			})
+			if post.DeletedAt == nil {
+				return form, nil
+			}
+
+			// A trashed post: restore or delete it for good from its own page. The
+			// actions act on the post loaded above, inside the same scope as the table.
+			return s.Stack(s.ActionsRow(
+				s.RestoreRecordAction(softDeletes, post.ID, func() *admin.Effects {
+					return admin.NewEffects().Notify("Post restored.").Redirect(editURL(post.ID))
+				}),
+				s.ForceDeleteRecordAction(softDeletes, post.ID, func() *admin.Effects {
+					return admin.NewEffects().Notify("Post deleted permanently.").Redirect("/admin/posts")
+				}),
+			), form), nil
 		},
 	}
 }

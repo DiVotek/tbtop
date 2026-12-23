@@ -556,7 +556,21 @@ final class TableBuilder implements JsonSerializable
      */
     public function hasBulkAction(string $name): bool
     {
-        $pending = ChildInclusion::filter(array_values($this->opts['bulkActions'] ?? []));
+        return $this->runsAction('bulkActions', $name);
+    }
+
+    /**
+     * True when an action named $name runs from this table's row actions: one
+     * of them, inside a group or dropdown there, or a submit inside its modal.
+     */
+    public function hasRowAction(string $name): bool
+    {
+        return $this->runsAction('rowActions', $name);
+    }
+
+    private function runsAction(string $slot, string $name): bool
+    {
+        $pending = ChildInclusion::filter(array_values($this->opts[$slot] ?? []));
         while ($pending !== []) {
             $node = StructureWalk::resolveActionNode(array_pop($pending));
             if ($node === null) {

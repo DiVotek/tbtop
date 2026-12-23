@@ -110,6 +110,7 @@ it('bulk restore and forceDelete fire the same model events as the row actions',
     $id = SdPost::withTrashed()->where('title', 'Gone')->value('id');
 
     $this->postJson('/admin/soft-deletes/actions/restoreSelected', ['payload' => ['selection' => [$id]]])->assertOk();
+    SdPost::find($id)->delete(); // force delete reaches only trashed rows
     $this->postJson('/admin/soft-deletes/actions/forceDeleteSelected', ['payload' => ['selection' => [$id]]])->assertOk();
 
     expect($fired)->toBe(['restored:Gone', 'forceDeleted:Gone']);

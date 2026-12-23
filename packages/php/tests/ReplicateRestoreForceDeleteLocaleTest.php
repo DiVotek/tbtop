@@ -17,8 +17,9 @@ use Tbtop\Admin\Tests\Fixtures\SdPost;
  * same way RecordActionDefaultTailTest.php does for RecordAction's own
  * default tail — English by default, Ukrainian when the app locale is uk.
  *
- * Restore/ForceDelete's closures run withTrashed()->whereKey(...)->firstOrFail(),
- * so a real row must exist — schema mirrors SoftDeletesHttpTest.php's setup.
+ * Restore/ForceDelete act on trashed rows of the table that holds them, so
+ * each sits in an sdposts table and a real trashed row must exist — schema
+ * mirrors SoftDeletesHttpTest.php's setup.
  */
 beforeEach(function (): void {
     Schema::create('sdposts', function ($table): void {
@@ -38,6 +39,13 @@ function actionJsonOptions(ActionBuilder $action): array
 function runActionHandler(ActionBuilder $action, ActionCtx $ctx): array
 {
     return json_decode(json_encode(($action->handler())($ctx)), true);
+}
+
+/** Puts the action among an sdposts table's row or bulk actions. */
+function inSdPostsTable(S $s, ActionBuilder $action, bool $bulk): void
+{
+    $table = $s->table('sdposts')->query(fn () => SdPost::query());
+    $bulk ? $table->bulkActions([$action]) : $table->rowActions([$action]);
 }
 
 /** Creates and soft-deletes a row, returning its id. */
@@ -95,6 +103,7 @@ it('RestoreAction (single) label + notify are English by default', function (): 
     $id = trashedSdPostId();
     $s = new S;
     $restore = RestoreAction::make($s, SdPost::class);
+    inSdPostsTable($s, $restore, false);
 
     expect(actionJsonOptions($restore)['label'])->toBe('Restore');
 
@@ -107,6 +116,7 @@ it('RestoreAction (single) label + notify resolve to Ukrainian when the app loca
     app()->setLocale('uk');
     $s = new S;
     $restore = RestoreAction::make($s, SdPost::class);
+    inSdPostsTable($s, $restore, false);
 
     expect(actionJsonOptions($restore)['label'])->toBe('Відновити');
 
@@ -118,6 +128,7 @@ it('RestoreAction::bulk label + notify are English by default', function (): voi
     $ids = [trashedSdPostId(), trashedSdPostId()];
     $s = new S;
     $restore = RestoreAction::bulk($s, SdPost::class);
+    inSdPostsTable($s, $restore, true);
 
     expect(actionJsonOptions($restore)['label'])->toBe('Restore');
 
@@ -130,6 +141,7 @@ it('RestoreAction::bulk label + notify resolve to Ukrainian when the app locale 
     app()->setLocale('uk');
     $s = new S;
     $restore = RestoreAction::bulk($s, SdPost::class);
+    inSdPostsTable($s, $restore, true);
 
     expect(actionJsonOptions($restore)['label'])->toBe('Відновити');
 
@@ -145,6 +157,7 @@ it('ForceDeleteAction (single) label + confirm + notify are English by default',
     $id = trashedSdPostId();
     $s = new S;
     $forceDelete = ForceDeleteAction::make($s, SdPost::class);
+    inSdPostsTable($s, $forceDelete, false);
     $opts = actionJsonOptions($forceDelete);
 
     expect($opts['label'])->toBe('Delete permanently')
@@ -162,6 +175,7 @@ it('ForceDeleteAction (single) label + confirm + notify resolve to Ukrainian whe
     app()->setLocale('uk');
     $s = new S;
     $forceDelete = ForceDeleteAction::make($s, SdPost::class);
+    inSdPostsTable($s, $forceDelete, false);
     $opts = actionJsonOptions($forceDelete);
 
     expect($opts['label'])->toBe('Видалити назавжди')
@@ -178,6 +192,7 @@ it('ForceDeleteAction::bulk label + confirm + notify are English by default', fu
     $ids = [trashedSdPostId(), trashedSdPostId()];
     $s = new S;
     $forceDelete = ForceDeleteAction::bulk($s, SdPost::class);
+    inSdPostsTable($s, $forceDelete, true);
     $opts = actionJsonOptions($forceDelete);
 
     expect($opts['label'])->toBe('Delete permanently')
@@ -192,6 +207,7 @@ it('ForceDeleteAction::bulk label + confirm + notify resolve to Ukrainian when t
     app()->setLocale('uk');
     $s = new S;
     $forceDelete = ForceDeleteAction::bulk($s, SdPost::class);
+    inSdPostsTable($s, $forceDelete, true);
     $opts = actionJsonOptions($forceDelete);
 
     expect($opts['label'])->toBe('Видалити назавжди')
