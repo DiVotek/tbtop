@@ -34,6 +34,21 @@ an action no endpoint answers (no `handle()`, no `query()`: a `url()`, a `submit
 bulk `ExportAction` can both keep the name `export`; and a `when(false)` entry neither clashes
 with an included one nor hides it.
 
+### Go: laravel-go v0.5.0 and Rust: laravel-rust 0.5 are required
+
+`packages/go` now requires `go.laravel.com` v0.5.0 (was v0.3.0) and `tbtop-admin` requires
+`laravel-rust` 0.5 (was 0.4): both bring the frameworks' translations, which the panel now uses.
+Upgrade the framework first, following its own guide (`docs/upgrade.md` in the module or the
+crate; for Go from v0.3 that is the v0.4 and the v0.5 sections, such as `Mailable.Build` and
+`Notification.Messages` taking a `context.Context`), then the panel.
+
+Every panel request now runs in the panel's UI locale, so the framework's own text follows it:
+the reset and verification mails, framework validation, and `lang.Get` / `lang::get!` in your
+pages. Panel labels, titles, option labels and validation messages are translated through the
+app's `lang/*.json` (text without a translation is shown as written); `laravel lang:publish uk`
+writes Laravel's validation templates for you to translate. Go's `Panel.Strings` and
+`Panel.ValidationMessages` keep working and win over the lang files.
+
 ### Deprecated link and pagination aliases are removed
 
 Each of these raised an `E_USER_DEPRECATED` since 0.7 or 0.8; read the host's `deprecations`

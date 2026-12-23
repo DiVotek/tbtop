@@ -111,8 +111,8 @@ pub(crate) fn translate_keys_deep(value: &mut Value, keys: &[&str]) {
 /// `tbtop.messages`.
 static CLIENT_MESSAGES: LazyLock<HashMap<&'static str, Map<String, Value>>> = LazyLock::new(|| {
     [
-        ("en", include_str!("../../resources/messages/en.json")),
-        ("uk", include_str!("../../resources/messages/uk.json")),
+        ("en", include_str!("../../resources/lang/messages/en.json")),
+        ("uk", include_str!("../../resources/lang/messages/uk.json")),
     ]
     .into_iter()
     .map(|(locale, raw)| {
