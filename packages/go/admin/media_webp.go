@@ -48,10 +48,12 @@ func chromaAt(m *image.YCbCr, x, y int) (uint8, uint8) {
 
 		return m.Cb[ci], m.Cr[ci]
 	}
-	x, y = x-m.Rect.Min.X, y-m.Rect.Min.Y
-	cw, ch := (m.Rect.Dx()+1)/2, (m.Rect.Dy()+1)/2
-	cx, cy := x/2, y/2
-	nx, ny := min(max(cx+x%2*2-1, 0), cw-1), min(max(cy+y%2*2-1, 0), ch-1)
+	// Chroma indices as COffset counts them: absolute coordinates halved,
+	// relative to the halved origin.
+	r := m.Rect
+	cw, ch := (r.Max.X+1)/2-r.Min.X/2, (r.Max.Y+1)/2-r.Min.Y/2
+	cx, cy := x/2-r.Min.X/2, y/2-r.Min.Y/2
+	nx, ny := min(max(cx+x&1*2-1, 0), cw-1), min(max(cy+y&1*2-1, 0), ch-1)
 	at := func(p []byte, cx, cy int) int { return int(p[cy*m.CStride+cx]) }
 	mix := func(p []byte) uint8 {
 		return uint8((9*at(p, cx, cy) + 3*at(p, nx, cy) + 3*at(p, cx, ny) + at(p, nx, ny) + 8) >> 4)
