@@ -51,7 +51,10 @@ export interface SelectSingleOptionsBag
 		AsyncSingleOptionsBag,
 		DependencyConfig {}
 
-export interface SelectMultiOptionsBag extends CommonSelectBag, AsyncMultiOptionsBag {}
+export interface SelectMultiOptionsBag
+	extends CommonSelectBag,
+		AsyncMultiOptionsBag,
+		DependencyConfig {}
 
 export type SelectOptionsBag = SelectSingleOptionsBag | SelectMultiOptionsBag;
 

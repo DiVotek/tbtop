@@ -20,7 +20,7 @@ interface OptionsCall {
 	deps: Record<string, string> | undefined;
 }
 
-function pageStructure(): StructureNode {
+function pageStructure(multiple: boolean): StructureNode {
 	return {
 		kind: "form",
 		name: "rule",
@@ -37,7 +37,12 @@ function pageStructure(): StructureNode {
 							{
 								kind: "select",
 								name: "value",
-								options: { label: "Value", async: true, dependsOn: ["field"] },
+								options: {
+									label: "Value",
+									async: true,
+									multiple,
+									dependsOn: ["field"],
+								},
 								meta: {},
 							},
 						],
@@ -58,8 +63,8 @@ function optionsHandler(calls: OptionsCall[]): FetchHandler {
 	};
 }
 
-function mountPage(calls: OptionsCall[]) {
-	const materialized = materialize(pageStructure(), {
+function mountPage(calls: OptionsCall[], multiple = false) {
+	const materialized = materialize(pageStructure(multiple), {
 		basePath: "/admin/collections",
 		data: {
 			rule: {
@@ -108,5 +113,29 @@ describe("repeater sub-field dependsOn", () => {
 		// A field inside a repeater asks by its dotted path, row index left out (#499).
 		expect(last?.url).toContain("/admin/collections/select-options/rules.value");
 		expect(last?.deps).toEqual({ field: "sku" });
+	});
+
+	test("a multiple select posts its row's value too and is disabled without one", async () => {
+		const user = userEvent.setup();
+		const calls: OptionsCall[] = [];
+		const { container } = mountPage(calls, true);
+		const input = (row: number) =>
+			container.querySelector(
+				`[data-repeater-item="${row}"] [data-testid="select-value"] input`,
+			) as HTMLInputElement;
+		await waitFor(() => expect(input(1)).not.toBeNull());
+		expect(input(0).disabled).toBe(true);
+		expect(calls).toEqual([]);
+
+		await user.type(
+			container.querySelector(
+				'[data-repeater-item="0"] input[name="field"]',
+			) as HTMLInputElement,
+			"sku",
+		);
+
+		await waitFor(() => expect(calls.at(-1)?.deps).toEqual({ field: "sku" }));
+		await waitFor(() => expect(input(0).disabled).toBe(false));
+		expect(input(1).disabled).toBe(true);
 	});
 });

@@ -27,6 +27,28 @@ export interface AsyncMultiOptionsBag extends AsyncOptionsBase {
 	onLoad?: OptionsFetch<string[], unknown[]>;
 }
 
+/** The bag with the parents' values bound into query and onLoad. */
+export function bindDeps<TArg, TResult, TBag extends DepsFetches<TArg, TResult>>(
+	opts: TBag & DepsFetches<TArg, TResult>,
+	deps: Record<string, string>,
+): TBag {
+	const { query, onLoad } = opts;
+	return {
+		...opts,
+		query: query
+			? (ctx: ClientActionContext, search: string) => query(ctx, search, deps)
+			: undefined,
+		onLoad: onLoad
+			? (ctx: ClientActionContext, arg: TArg) => onLoad(ctx, arg, deps)
+			: undefined,
+	};
+}
+
+interface DepsFetches<TArg, TResult> {
+	query?: OptionsFetch<string, unknown[]>;
+	onLoad?: OptionsFetch<TArg, TResult>;
+}
+
 /** Keyed by option value; carries the whole option so display survives resolution. */
 export type OptionMap = Record<string, StaticOption>;
 
