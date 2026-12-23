@@ -3,6 +3,7 @@
 namespace Tbtop\Admin\Dsl\Actions;
 
 use Illuminate\Database\Eloquent\Model;
+use LogicException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tbtop\Admin\Actions\ActionCtx;
 use Tbtop\Admin\Actions\Effects;
@@ -57,9 +58,10 @@ final class RestoreAction
     {
         return $s->action($name)->handle(function () use ($record, $tail): Effects {
             $found = TrashedRecords::record($record);
-            if (method_exists($found, 'restore')) {
-                $found->restore();
+            if (! method_exists($found, 'restore')) {
+                throw new LogicException($found::class.' has no restore().');
             }
+            $found->restore();
 
             return $tail ?? Effects::make()->notify(__('tbtop-admin::admin.restore.notify.success'));
         })->label(__('tbtop-admin::admin.action.restore'))->color('gray');
