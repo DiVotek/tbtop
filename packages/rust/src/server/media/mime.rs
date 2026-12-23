@@ -82,11 +82,12 @@ pub(crate) enum Refused {
 }
 
 impl Refused {
-    pub(crate) fn message(self) -> &'static str {
-        match self {
+    /// The refusal in the request's language.
+    pub(crate) fn message(self) -> String {
+        crate::server::translate::text(match self {
             Self::NotAllowed => "This file type is not allowed.",
             Self::InvalidSvg => "This file is corrupted or is not a valid SVG.",
-        }
+        })
     }
 }
 

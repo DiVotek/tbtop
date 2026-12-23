@@ -15,6 +15,7 @@ use laravel::time::ToSpan;
 use url::{Host, Url};
 
 use super::mime;
+use crate::server::translate;
 
 /// Why an import was refused; [`ImportError::message`] is PHP's
 /// `admin.media.errors.{reason}` text.
@@ -28,12 +29,17 @@ pub(crate) enum ImportError {
 }
 
 impl ImportError {
-    pub(crate) fn message(self) -> &'static str {
+    /// The refusal in the request's language.
+    pub(crate) fn message(self) -> String {
         match self {
-            Self::BlockedUrl => "The URL is not allowed (blocked for security reasons).",
-            Self::DownloadFailed => "Could not download the file from the given URL.",
-            Self::FileTooLarge => "The file exceeds the maximum allowed size.",
-            Self::MimeNotAllowed => "This file type is not allowed.",
+            Self::BlockedUrl => {
+                translate::text("The URL is not allowed (blocked for security reasons).")
+            }
+            Self::DownloadFailed => {
+                translate::text("Could not download the file from the given URL.")
+            }
+            Self::FileTooLarge => translate::text("The file exceeds the maximum allowed size."),
+            Self::MimeNotAllowed => translate::text("This file type is not allowed."),
             Self::SvgInvalid => mime::Refused::InvalidSvg.message(),
         }
     }

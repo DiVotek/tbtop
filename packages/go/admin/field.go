@@ -158,7 +158,7 @@ func (c *fieldCore) Wire(ctx *Ctx) (any, error) {
 	}
 	options := copyMap(c.opts)
 	if c.copyable != nil {
-		options["copyable"] = c.copyable
+		options["copyable"] = copyableOut(ctx, c.copyable)
 	}
 	if constraints := toConstraints(c.RuleList()); len(constraints) > 0 {
 		options["constraints"] = constraints

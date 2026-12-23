@@ -713,7 +713,10 @@ impl Column {
 
     /// Renders a copy-to-clipboard button next to the cell value.
     pub fn copyable(mut self, message: Option<String>) -> Self {
-        self.copyable = Some((message.unwrap_or_else(|| "Copied".into()), 2000));
+        self.copyable = Some((
+            message.unwrap_or_else(|| crate::server::translate::text("Copied")),
+            2000,
+        ));
         self
     }
 

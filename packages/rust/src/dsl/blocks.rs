@@ -257,7 +257,7 @@ impl DisplayValueBlock {
         let mut cp = Map::new();
         cp.insert(
             "message".into(),
-            Value::String(message.unwrap_or("Copied").into()),
+            Value::String(crate::server::translate::text(message.unwrap_or("Copied"))),
         );
         cp.insert("duration".into(), Value::Number(2000_u64.into()));
         self.extra.insert("copyable".into(), Value::Object(cp));

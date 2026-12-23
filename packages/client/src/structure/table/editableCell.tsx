@@ -77,7 +77,7 @@ export function EditableCell({ col, row, saveCell }: EditableCellProps) {
 				setValue(confirmedValueRef.current);
 				valueRef.current = confirmedValueRef.current;
 				dirtyRef.current = false;
-				setError(extractCellError(err, col.name));
+				setError(extractCellError(err, col.name) ?? ctx.t("entity.save.failed"));
 			},
 		});
 	}
@@ -140,17 +140,15 @@ export function EditableCell({ col, row, saveCell }: EditableCellProps) {
 	);
 }
 
-function extractCellError(err: unknown, column: string): string {
-	// 422 JSON envelope: { errors: { [column]: string[] } }
+/** The column's message from a 422 envelope ({ errors: { [column]: string[] } }), else null. */
+function extractCellError(err: unknown, column: string): string | null {
 	if (!err || typeof err !== "object" || !("errors" in err)) {
-		return "Failed to save";
+		return null;
 	}
 	const errors = (err as Record<string, unknown>).errors;
 	if (!errors || typeof errors !== "object") {
-		return "Failed to save";
+		return null;
 	}
 	const msgs = (errors as Record<string, string[]>)[column];
-	return Array.isArray(msgs) && msgs.length > 0
-		? (msgs[0] ?? "Failed to save")
-		: "Failed to save";
+	return Array.isArray(msgs) ? (msgs[0] ?? null) : null;
 }
