@@ -62,7 +62,7 @@ func postEditPage() *admin.Page {
 		Path:  "posts/{post}/edit",
 		Title: "Edit post",
 		View: func(s *admin.S, page *admin.PageCtx) (admin.Node, error) {
-			post, err := model.Find[models.Post](page, page.Params["post"])
+			post, err := model.Query[models.Post]().Scope(postScope(viewer(page.Ctx))).Find(page, page.Params["post"])
 			if err != nil {
 				return nil, err
 			}

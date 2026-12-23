@@ -210,49 +210,112 @@ type SoftDeleteDriver interface {
 	ForceDelete(ctx *Ctx, keys []any) error
 }
 
-func keyOf(fn func(*Ctx, []any) error) RecordFunc {
+// trashedInScope narrows keys to the trashed rows of the table holding action,
+// read through that table's query: a key from the request outside its scope,
+// or a row that is not in the trash, never reaches the driver.
+func (s *S) trashedInScope(ctx *ActionCtx, action *ActionBuilder, driver SoftDeleteDriver, keys []any, bulk bool) ([]any, error) {
+	table := holdingTable(s, ctx.Ctx, action, bulk, func(t *TableBuilder) bool { return t.QueryClosure() != nil })
+	if table == nil {
+		return nil, notFound("Action \"" + action.name + "\" belongs to no table on this page.")
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	query, err := table.QueryClosure()(ctx.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	if query, err = driver.Trashed(ctx.Ctx, query); err != nil {
+		return nil, err
+	}
+	rows := ctx.panel.driver(table)
+	keyName := rows.KeyName()
+	if query, err = rows.Where(query, Clause{Target: Target{Field: keyName}, Op: "in", Value: keys}); err != nil {
+		return nil, err
+	}
+	found, err := rows.Rows(ctx.Ctx, query, Window{Select: []Target{{Field: keyName}}})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]any, 0, len(found))
+	for _, row := range found {
+		if isKeyValue(row[keyName]) {
+			out = append(out, row[keyName])
+		}
+	}
+
+	return out, nil
+}
+
+// trashedRow runs fn on the clicked row when it is a trashed row in scope, else 404.
+func (s *S) trashedRow(action **ActionBuilder, driver SoftDeleteDriver, fn func(*Ctx, []any) error) RecordFunc {
 	return func(ctx *ActionCtx) (*Effects, error) {
 		key := ctx.Key()
 		if key == nil {
 			return nil, errors.New("admin: no row key")
 		}
+		keys, err := s.trashedInScope(ctx, *action, driver, []any{key}, false)
+		if err != nil {
+			return nil, err
+		}
+		if len(keys) == 0 {
+			return nil, notFound("No trashed record with this key in the table.")
+		}
 
-		return nil, fn(ctx.Ctx, []any{key})
+		return nil, fn(ctx.Ctx, keys)
 	}
 }
 
-func selectionOf(fn func(*Ctx, []any) error) RecordFunc {
-	return func(ctx *ActionCtx) (*Effects, error) { return nil, fn(ctx.Ctx, ctx.Selection) }
+// trashedSelection runs fn on the selection's trashed rows in scope; the rest is skipped.
+func (s *S) trashedSelection(action **ActionBuilder, driver SoftDeleteDriver, fn func(*Ctx, []any) error) RecordFunc {
+	return func(ctx *ActionCtx) (*Effects, error) {
+		keys, err := s.trashedInScope(ctx, *action, driver, ctx.Selection, true)
+		if err != nil || len(keys) == 0 {
+			return nil, err
+		}
+
+		return nil, fn(ctx.Ctx, keys)
+	}
 }
 
-// RestoreAction restores a trashed row.
+// RestoreAction restores a trashed row of the table holding it, inside the table's scope.
 func (s *S) RestoreAction(driver SoftDeleteDriver) *ActionBuilder {
 	tail := func() *Effects { return NewEffects().Notify(s.trans("restore.notify.success")).RefreshTable() }
+	var a *ActionBuilder
+	a = s.RecordAction("restore", s.trashedRow(&a, driver, driver.Restore), tail).Label(s.trans("action.restore")).Color("gray")
 
-	return s.RecordAction("restore", keyOf(driver.Restore), tail).Label(s.trans("action.restore")).Color("gray")
+	return a
 }
 
-// BulkRestoreAction restores the trashed selection.
+// BulkRestoreAction restores the selection's trashed rows inside the table's scope.
 func (s *S) BulkRestoreAction(driver SoftDeleteDriver) *ActionBuilder {
 	tail := func() *Effects { return NewEffects().Notify(s.trans("restore.notify.bulk_success")).RefreshTable() }
+	var a *ActionBuilder
+	a = s.BulkRecordAction("restoreSelected", s.trashedSelection(&a, driver, driver.Restore), tail).Label(s.trans("action.restore")).Color("gray")
 
-	return s.BulkRecordAction("restoreSelected", selectionOf(driver.Restore), tail).Label(s.trans("action.restore")).Color("gray")
+	return a
 }
 
-// ForceDeleteAction permanently deletes a trashed row.
+// ForceDeleteAction permanently deletes a trashed row of the table holding it, inside
+// the table's scope; a live row is a 404.
 func (s *S) ForceDeleteAction(driver SoftDeleteDriver) *ActionBuilder {
 	tail := func() *Effects { return NewEffects().Notify(s.trans("force_delete.notify.success")).RefreshTable() }
+	var a *ActionBuilder
+	a = s.confirmForce(s.RecordAction("forceDelete", s.trashedRow(&a, driver, driver.ForceDelete), tail))
 
-	return s.confirmForce(s.RecordAction("forceDelete", keyOf(driver.ForceDelete), tail))
+	return a
 }
 
-// BulkForceDeleteAction permanently deletes the trashed selection.
+// BulkForceDeleteAction permanently deletes the selection's trashed rows inside the
+// table's scope; live rows are skipped.
 func (s *S) BulkForceDeleteAction(driver SoftDeleteDriver) *ActionBuilder {
 	tail := func() *Effects {
 		return NewEffects().Notify(s.trans("force_delete.notify.bulk_success")).RefreshTable()
 	}
+	var a *ActionBuilder
+	a = s.confirmForce(s.BulkRecordAction("forceDeleteSelected", s.trashedSelection(&a, driver, driver.ForceDelete), tail))
 
-	return s.confirmForce(s.BulkRecordAction("forceDeleteSelected", selectionOf(driver.ForceDelete), tail))
+	return a
 }
 
 func (s *S) confirmForce(a *ActionBuilder) *ActionBuilder {
