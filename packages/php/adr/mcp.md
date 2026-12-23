@@ -155,6 +155,15 @@ domain: mcp
   operation's (or a list's: `describe(["blog.posts.get", "blog.posts.update"])`) declares it
   whole, the types once. A namespace of 11 operations printed whole was 13 KB the agent
   read to call one of them.
+- **The host's Go code calls the same operations (`mcp.NewRegistry`, experimental).** A panel
+  page that calls an operation gets its checks and middleware, so a rule is not written once
+  for the page and once for the agent. The registry signs nobody in and runs no Gates: the
+  page's request already passed them. It takes a number sent as text, since forms and table
+  selections send keys so; the MCP and HTTP callers stay strict. A list counts all matches
+  only when asked (`total`), because the count is a second query, and only an operation that
+  embeds `Counted` offers the key: one that does not count refuses it instead of answering
+  without it. `Optional[T]` refuses `null` unless T can hold nil, so an agent cannot zero a
+  number by accident.
 
 ## Why
 

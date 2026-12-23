@@ -98,6 +98,10 @@ type Config struct {
 	// Middleware wraps every operation call of this server, outside the
 	// operations' own group middleware. The HTTP API of the operations is
 	// a package of its own (NewAPI), with its own sign-in and middleware.
+	// Middleware is set per caller, not per operation: a rule that must hold
+	// for the agent, the HTTP API and the host's Go code alike goes in the
+	// declared Ops (Ops.Middleware), or in each of Config.Middleware,
+	// APIConfig.Middleware and NewRegistry's middleware.
 	Middleware []Middleware
 	// Instructions replace the server's instructions to the agent. Empty
 	// keeps the default: the panel tools' guide, or with NoPanelTools a
