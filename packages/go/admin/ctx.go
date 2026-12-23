@@ -100,8 +100,10 @@ func loadCatalogs() {
 	}
 }
 
-// Text is text translated when it equals a key of the host dictionary
-// (Strings), else text as written.
+// Text is the host's text in the request's UI locale: the entry of the host
+// dictionary (Strings) when text is one of its keys, else lang.Get of text,
+// so a label written in English reads from the host's lang/*.json like any
+// other text of a Laravel application; text as written when neither has it.
 func (c *Ctx) Text(text string) string {
 	if c == nil {
 		return text
@@ -109,8 +111,12 @@ func (c *Ctx) Text(text string) string {
 	if translated, ok := c.Strings[text]; ok {
 		return translated
 	}
+	if c.panel == nil {
+		// NewCtx outside a panel request (a test, a script): no application to ask.
+		return text
+	}
 
-	return text
+	return translate(c.Context, c.Locale, text)
 }
 
 // Trans translates a server string by key in the request's locale, with

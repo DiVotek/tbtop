@@ -10,6 +10,7 @@ use super::host::{HostRuleInput, RuleOutcome};
 use super::messages::{self, SizeKind};
 use super::{RuleEntries, ValidationEngineError, ValidationErrors, ValidationFailure, Validator};
 use crate::dsl::rules::Rule;
+use crate::server::translate;
 use crate::server::{Clause, TableQuery, TableSource};
 
 type EngineResult<T> = Result<T, ValidationEngineError>;
@@ -307,9 +308,12 @@ fn template<'v>(validator: &'v Validator<'_>, rule: &Rule, kind: SizeKind) -> Co
             .host_rules
             .get(name)
             .map(|r| r.message().to_string());
-        return Cow::Owned(host.unwrap_or_else(|| FALLBACK.to_string()));
+        return Cow::Owned(translate::text(host.as_deref().unwrap_or(FALLBACK)));
     }
-    Cow::Borrowed(messages::template(name, kind).unwrap_or(FALLBACK))
+    // Laravel's English template, translated by the app's lang files (`lang:publish uk`).
+    Cow::Owned(translate::text(
+        messages::template(name, kind).unwrap_or(FALLBACK),
+    ))
 }
 
 fn message(
@@ -318,12 +322,10 @@ fn message(
     input: &Input<'_>,
     target: &Target<'_>,
 ) -> String {
+    // A label or the humanized key, translated by its English text like Laravel's.
     let attribute = |key: &str| {
-        validator
-            .attributes
-            .get(key)
-            .cloned()
-            .unwrap_or_else(|| humanize(key))
+        let label = validator.attributes.get(key).cloned();
+        translate::text(&label.unwrap_or_else(|| humanize(key)))
     };
     let params = rule.params();
     let first = params.first().cloned().unwrap_or_default();
@@ -334,7 +336,7 @@ fn message(
             "attribute" => validator
                 .attributes
                 .get(target.pattern)
-                .cloned()
+                .map(|label| translate::text(label))
                 .unwrap_or_else(|| attribute(&target.key)),
             "other" => attribute(&first),
             "value" => value_replacement(rule, input, &first),

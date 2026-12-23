@@ -227,6 +227,15 @@ s.table("drafts")                             // any name, any source
 - A `<=` day bound (`2024-01-31`) on a date-time column compares by date, like `whereDate`, so the
   whole end day is kept. Rows order by the key after the requested sort, so pages are stable.
 
+### Languages
+
+`PanelConfig::locales` are the panel's UI languages; the crate ships `en` and `uk` (its own
+words in `lang/uk.json`, the client's in `tbtop.messages`). Every panel request runs in the
+language the user picked (`lang::set_locale`), so `lang::get!` in your pages, validation and the
+mails a request sends follow it. Write labels, titles and option labels in English and translate
+them in the app's `lang/uk.json`; the app's translation wins over the crate's. Validation
+messages read the same files, which `laravel lang:publish uk` fills with Laravel's templates.
+
 See `apps/rust-demo` for a complete runnable Laravel for Rust application with Dashboard and Posts CRUD pages.
 
 ## MCP

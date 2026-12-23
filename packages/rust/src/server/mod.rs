@@ -24,6 +24,7 @@ pub(crate) mod routes;
 mod session;
 pub mod signing;
 pub mod source;
+pub(crate) mod translate;
 // Unit tests build it too: the dev-dependency enables laravel-rust's SQLite backend.
 #[cfg(any(feature = "database", test))]
 pub mod sql_driver;

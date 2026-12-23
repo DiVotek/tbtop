@@ -128,7 +128,7 @@ abstract class LoginPage extends AuthPage
         // With a challenge page, once() checks the password without signing in (it fires Attempting and Failed
         // as attempt() does): a user with a second factor is signed in once the code passes.
         if (! ($challenge === null ? $guard->attempt($this->credentials($ctx), $remember) : $guard->once($this->credentials($ctx)))) {
-            RateLimiter::hit($key);
+            RateLimiter::increment($key);
             throw ValidationException::withMessages(['email' => __('auth.failed')]);
         }
 
