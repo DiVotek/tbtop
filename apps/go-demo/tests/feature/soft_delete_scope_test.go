@@ -178,3 +178,45 @@ func TestTheEditPageOfAPostOutsideTheScopeIsNotFound(t *testing.T) {
 	}).AssertNotFound()
 	client.AssertDatabaseMissing("posts", db.Values{"slug": "hijacked"})
 }
+
+func editAction(client *laraveltest.Client, id int64, name string) *webtest.Response {
+	return client.PostJSON("/admin/posts/"+itoa(id)+"/edit/actions/"+name, map[string]any{"payload": map[string]any{}})
+}
+
+func TestATrashedPostIsRestoredAndForceDeletedFromItsPage(t *testing.T) {
+	client := signedIn(t)
+	restored, deleted := firstPostID(t, client, true), firstPostID(t, client, false)
+	trashPost(t, client, restored)
+	trashPost(t, client, deleted)
+
+	editAction(client, restored, "restore").AssertOK().AssertJSONPath("effects.1.kind", "redirect")
+	if deletedAt(t, client, restored) != nil {
+		t.Fatal("the post page did not restore its post")
+	}
+	editAction(client, deleted, "forceDelete").AssertOK()
+	if postExists(t, client, deleted) {
+		t.Fatal("the post page did not force-delete its post")
+	}
+}
+
+func TestALivePostHasNoRestoreOrForceDeleteOnItsPage(t *testing.T) {
+	client := signedIn(t)
+	id := firstPostID(t, client, true)
+
+	editAction(client, id, "forceDelete").AssertNotFound()
+	if !postExists(t, client, id) {
+		t.Fatal("a live post was force-deleted from its page")
+	}
+}
+
+func TestAPostPageOutsideTheScopeRestoresNothing(t *testing.T) {
+	client := signedInAsUser(t)
+	id := firstPostID(t, client, true)
+	trashPost(t, client, id)
+
+	editAction(client, id, "restore").AssertNotFound()
+	editAction(client, id, "forceDelete").AssertNotFound()
+	if !postExists(t, client, id) || deletedAt(t, client, id) == nil {
+		t.Fatal("a post outside the scope was changed from its page")
+	}
+}

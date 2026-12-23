@@ -225,22 +225,36 @@ func (s *S) trashedInScope(ctx *ActionCtx, action *ActionBuilder, driver SoftDel
 	if err != nil {
 		return nil, err
 	}
-	if query, err = driver.Trashed(ctx.Ctx, query); err != nil {
-		return nil, err
-	}
 	rows := ctx.panel.driver(table)
-	keyName := rows.KeyName()
-	if query, err = rows.Where(query, Clause{Target: Target{Field: keyName}, Op: "in", Value: keys}); err != nil {
+
+	return readTrashedKeys(ctx.Ctx, driver, trashedRead{rows: rows, query: query, key: rows.KeyName()}, keys)
+}
+
+// trashedRead is where readTrashedKeys looks: a base query, the driver that reads it
+// and the key column.
+type trashedRead struct {
+	rows  QueryDriver
+	query any
+	key   string
+}
+
+// readTrashedKeys is keys narrowed to the trashed rows of in.query.
+func readTrashedKeys(ctx *Ctx, driver SoftDeleteDriver, in trashedRead, keys []any) ([]any, error) {
+	query, err := driver.Trashed(ctx, in.query)
+	if err != nil {
 		return nil, err
 	}
-	found, err := rows.Rows(ctx.Ctx, query, Window{Select: []Target{{Field: keyName}}})
+	if query, err = in.rows.Where(query, Clause{Target: Target{Field: in.key}, Op: "in", Value: keys}); err != nil {
+		return nil, err
+	}
+	found, err := in.rows.Rows(ctx, query, Window{Select: []Target{{Field: in.key}}})
 	if err != nil {
 		return nil, err
 	}
 	out := make([]any, 0, len(found))
 	for _, row := range found {
-		if isKeyValue(row[keyName]) {
-			out = append(out, row[keyName])
+		if isKeyValue(row[in.key]) {
+			out = append(out, row[in.key])
 		}
 	}
 
