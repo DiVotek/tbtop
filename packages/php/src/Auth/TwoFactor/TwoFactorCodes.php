@@ -91,7 +91,7 @@ final class TwoFactorCodes
     /** @param  Closure(): bool  $check */
     private static function throttled(Model $user, Closure $check): bool
     {
-        // hit() is an atomic increment: deciding on its result, not on a separate read,
+        // increment() is atomic: deciding on its result, not on a separate read,
         // keeps a parallel burst from getting more than MAX_ATTEMPTS codes checked.
         if (RateLimiter::increment(self::throttleKey($user)) > self::MAX_ATTEMPTS || ! $check()) {
             return false;

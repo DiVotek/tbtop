@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"strings"
 
 	"go.laravel.com/lang"
 	"go.laravel.com/web"
@@ -24,7 +25,12 @@ func translate(ctx context.Context, locale, text string) (out string) {
 		return text
 	}
 	defer func() {
-		if recover() != nil {
+		// Only the panic of a context without an application is expected here;
+		// any other one is a real fault and goes on up.
+		if r := recover(); r != nil {
+			if msg, ok := r.(string); !ok || !strings.Contains(msg, "needs the application's context") {
+				panic(r)
+			}
 			out = text
 		}
 	}()

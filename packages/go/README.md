@@ -143,7 +143,7 @@ option labels in English and translate them in the app's `lang/uk.json`, like an
 the app; validation messages read the same files, which `laravel lang:publish uk` fills with
 Laravel's templates. Text without a translation is shown as written.
 
-The module needs laravel-go v0.5.0 or newer (the `lang` package), where the host's user type implements
+The module needs laravel-go v0.5.0 or newer, for its `lang` package. The host's user type implements
 `auth.Authenticatable` (`AuthIdentifier`, `AuthPassword`, `AuthRememberToken`, value
 receivers); [`apps/go-demo/models/user.go`](../../apps/go-demo/models/user.go) shows them.
 Keep `AuthIdentifier` the decimal id (`strconv.FormatInt(u.ID, 10)`), or signed-in admins
