@@ -608,7 +608,9 @@ $s->radio('status')->options(OrderStatus::class)->default(OrderStatus::Pending)
   stays legal: `nullable` joins the rules unless one of `required`, `nullable`, `filled`,
   `present` or `accepted` is there (a `requiredIf` field hidden by its condition still sends
   null). A list value (CheckboxList, `multiple()`) gets `array` on `key` and the `in` on each
-  element under `key.*`. A Select with `query()` or `creatable()` gets none, and neither does a
+  element under `key.*`. Every list value, with static options or without (a `query()`
+  multiple select, a multiple upload), gets `nullable` on the same terms: the client submits
+  null for a list it emptied. A Select with `query()` or `creatable()` gets none, and neither does a
   field that declares its own `in:` rule or calls `allowAnyValue()` (for a legacy value on
   old records, or options narrowed per user). An inline `selectColumn()` gets the same rule
   from its `options()`. The rule checks the whole submitted form, so a record that still

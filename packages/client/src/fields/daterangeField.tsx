@@ -114,8 +114,16 @@ function DaterangeControl({
 			return;
 		}
 		if (next?.from && next.to) {
+			const from = toIsoDay(next.from);
+			const to = toIsoDay(next.to);
+			// A range around a disabled stretch (a booking) is not offered: the
+			// click opens a fresh selection on the clicked day instead.
+			if (spansDisabled(ranges, from, to)) {
+				setDraft({ from: clicked, to: undefined });
+				return;
+			}
 			setPicking(false);
-			onChange({ from: toIsoDay(next.from), to: toIsoDay(next.to) });
+			onChange({ from, to });
 		}
 	}
 
@@ -137,13 +145,18 @@ function DaterangeControl({
 		}
 	}
 
-	// A typed bound the calendar would refuse must not slip in through text.
-	// Compared against the wire ranges (inclusive ends, ISO days sort as strings)
-	// rather than the day-picker matchers, which are exclusive and shifted.
-	function acceptTyped(iso: string): boolean {
-		return !ranges.some(
-			(range) => (!range.from || iso >= range.from) && (!range.to || iso <= range.to),
-		);
+	// A typed bound the calendar would refuse must not slip in through text,
+	// nor one that, with the other bound, encloses a disabled stretch.
+	function acceptTyped(edge: "from" | "to"): (iso: string) => boolean {
+		return (iso) => {
+			const other = draft?.[edge === "from" ? "to" : "from"];
+			if (!other) {
+				return !spansDisabled(ranges, iso, iso);
+			}
+			const otherIso = toIsoDay(other);
+			const [from, to] = edge === "from" ? [iso, otherIso] : [otherIso, iso];
+			return from > to ? !spansDisabled(ranges, iso, iso) : !spansDisabled(ranges, from, to);
+		};
 	}
 
 	// The native inputs this replaced cleared by emptying them; without this a
@@ -188,14 +201,14 @@ function DaterangeControl({
 					<DateTypedInput
 						value={draft?.from ? toIsoDay(draft.from) : null}
 						onCommit={(iso) => handleTyped("from", iso)}
-						accept={acceptTyped}
+						accept={acceptTyped("from")}
 						label={t("field.daterange.from_label")}
 						testId="daterange-input-from"
 					/>
 					<DateTypedInput
 						value={draft?.to ? toIsoDay(draft.to) : null}
 						onCommit={(iso) => handleTyped("to", iso)}
-						accept={acceptTyped}
+						accept={acceptTyped("to")}
 						label={t("field.daterange.to_label")}
 						testId="daterange-input-to"
 					/>
@@ -231,5 +244,17 @@ function DaterangeControl({
 				) : null}
 			</PopoverContent>
 		</Popover>
+	);
+}
+
+/**
+ * Whether the inclusive ISO-day span from–to overlaps any wire range (inclusive
+ * ends, open ends unbounded). ISO days sort as strings, so no Date math. The
+ * wire ranges are compared rather than the day-picker matchers, which are
+ * exclusive and shifted.
+ */
+export function spansDisabled(ranges: DisabledRange[], from: string, to: string): boolean {
+	return ranges.some(
+		(range) => (!range.from || range.from <= to) && (!range.to || range.to >= from),
 	);
 }

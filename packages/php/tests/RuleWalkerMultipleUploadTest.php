@@ -12,7 +12,7 @@ it('RuleWalker: multiple upload auto-injects max from maxFiles', function () {
     ]);
 
     expect($form->collectRules())->toBe([
-        'gallery' => ['array', 'max:5'],
+        'gallery' => ['array', 'max:5', 'nullable'],
         'gallery.*' => ['string'],
     ]);
 });
@@ -24,7 +24,7 @@ it('RuleWalker: multiple upload without maxFiles yields array + string elements'
     ]);
 
     expect($form->collectRules())->toBe([
-        'photos' => ['array'],
+        'photos' => ['array', 'nullable'],
         'photos.*' => ['string'],
     ]);
 });
@@ -48,7 +48,7 @@ it('RuleWalker: explicit max rule on multiple upload takes precedence over maxFi
     ]);
 
     expect($form->collectRules())->toBe([
-        'files' => ['array', 'max:3'],
+        'files' => ['array', 'max:3', 'nullable'],
         'files.*' => ['string'],
     ]);
 });
@@ -100,7 +100,7 @@ it('RuleWalker: translatable multiple upload validates locale arrays and element
 
     expect($form->collectRules())->toBe([
         'gallery' => ['nullable', 'array'],
-        'gallery.en' => ['array', 'max:2'],
+        'gallery.en' => ['array', 'max:2', 'nullable'],
         'gallery.en.*' => ['string'],
         'gallery.uk' => ['array', 'nullable', 'max:2'],
         'gallery.uk.*' => ['string'],
@@ -114,7 +114,7 @@ it('RuleWalker: conditional required on multiple upload lands on field key, not 
     ]);
 
     expect($form->collectRules())->toBe([
-        'docs' => ['array', 'required_with:title'],
+        'docs' => ['array', 'required_with:title', 'nullable'],
         'docs.*' => ['string'],
     ]);
 });

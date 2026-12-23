@@ -83,10 +83,25 @@ final class StaticOptionsRule
         if ($values === null || $values === [] || self::hasRule($entries, ['in'])) {
             return $entries;
         }
+        $entries = self::nullableUnlessDemanded($entries);
+        $entries[] = (string) Rule::in(array_values(array_unique(array_map('strval', $values))));
+
+        return $entries;
+    }
+
+    /**
+     * $entries plus `nullable` unless one of nullable/required/filled/present/
+     * accepted is there, so an empty value (null) stays legal. RuleWalker uses
+     * it for every list value too: the client submits null for a list it emptied.
+     *
+     * @param  list<string>  $entries
+     * @return list<string>
+     */
+    public static function nullableUnlessDemanded(array $entries): array
+    {
         if (! self::hasRule($entries, self::DEMANDS_VALUE)) {
             $entries[] = 'nullable';
         }
-        $entries[] = (string) Rule::in(array_values(array_unique(array_map('strval', $values))));
 
         return $entries;
     }
