@@ -8,11 +8,13 @@ interface DisplayKeyValueOptions {
 export function DisplayKeyValueBlock({ options }: RenderProps<DisplayKeyValueOptions>) {
 	const pairs = Object.entries(options.entries ?? {});
 	return (
-		<dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+		<dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
 			{pairs.map(([key, value]) => (
 				<div key={key} className="contents">
 					<dt className="font-medium text-muted-foreground">{key}</dt>
-					<dd>{value == null ? "" : String(value)}</dd>
+					<dd className="[overflow-wrap:anywhere]">
+						{value == null ? "" : String(value)}
+					</dd>
 				</div>
 			))}
 		</dl>

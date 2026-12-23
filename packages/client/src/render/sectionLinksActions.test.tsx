@@ -99,6 +99,18 @@ describe("section header actions", () => {
 		expect(header.contains(getByRole("button", { name: "Export" }))).toBe(true);
 	});
 
+	// On a phone the buttons go under the title instead of squeezing it to a
+	// word per line and running off the screen.
+	test("the header row and its actions wrap", () => {
+		const { getByTestId } = renderMaterialized(
+			section({ title: "Posts", actions: [serverAction("export", "Export")] }),
+		);
+		const actions = getByTestId("section-actions");
+		expect(actions.className).toContain("flex-wrap");
+		expect(actions.className).not.toContain("shrink-0");
+		expect(actions.parentElement?.className).toContain("flex-wrap");
+	});
+
 	test("an empty actions list does not force a header", () => {
 		const { queryByTestId } = renderMaterialized(section({ actions: [] }));
 		expect(queryByTestId("section-actions")).toBeNull();

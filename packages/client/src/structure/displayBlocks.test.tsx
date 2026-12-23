@@ -174,6 +174,19 @@ describe("DisplayAlertBlock", () => {
 		expect(getByTestId("display-alert-block").textContent).toContain("Something happened");
 	});
 
+	test("a long unbroken token breaks inside the alert", () => {
+		const { getByText } = render(
+			<DisplayAlertBlock
+				options={{ message: `https://example.com/${"x".repeat(200)}` }}
+				meta={NOOP_META}
+				ctx={NOOP_CTX}
+				renderChild={NOOP_RENDER}
+			/>,
+		);
+		const text = getByText(/example\.com/);
+		expect(text.closest("[class*='overflow-wrap']")).not.toBeNull();
+	});
+
 	test("renders title when provided", () => {
 		const { getByTestId } = render(
 			<DisplayAlertBlock
@@ -452,6 +465,20 @@ describe("DisplayKeyValueBlock", () => {
 		const dds = [...container.querySelectorAll("dd")].map((el) => el.textContent);
 		expect(dts).toEqual(["SKU", "Weight"]);
 		expect(dds).toEqual(["A-1", "2kg"]);
+	});
+
+	// A URL or token with no spaces used to widen the whole page.
+	test("a long unbroken value breaks inside its column", () => {
+		const { container } = render(
+			<DisplayKeyValueBlock
+				options={{ entries: { Url: `https://example.com/${"x".repeat(200)}` } }}
+				meta={NOOP_META}
+				ctx={NOOP_CTX}
+				renderChild={NOOP_RENDER}
+			/>,
+		);
+		expect(container.querySelector("dl")?.className).toContain("minmax(0,1fr)");
+		expect(container.querySelector("dd")?.className).toContain("[overflow-wrap:anywhere]");
 	});
 });
 

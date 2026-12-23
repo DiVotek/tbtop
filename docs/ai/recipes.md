@@ -749,7 +749,8 @@ next poll. Notification actions are links only — no closures survive storage.
 **What Filament calls it:** a form with tabs and a sticky "summary" aside.
 
 `$s->aside()` is a fixed-width (`w-80`) column that only makes sense as a sibling inside a
-`row()`/`flex()`; it does **not** stick on scroll. Fields inside a non-active tab stay part
+`row()`/`flex()`; it does **not** stick on scroll. In a `row()` it stacks under the main column
+below `md`. Fields inside a non-active tab stay part
 of the form — they still submit, and a validation error on one switches the tabs to the
 failing tab automatically.
 

@@ -289,5 +289,7 @@ describe("TableToolbar: searchInput/columnToggle visibility", () => {
 		expect(queryByTestId("column-visibility-trigger")).toBeNull();
 		expect(await findByTestId("table-tabs")).toBeTruthy();
 		expect(await findByTestId("table-header-actions")).toBeTruthy();
+		// Several header actions wrap on a narrow table instead of overflowing it.
+		expect((await findByTestId("table-header-actions")).className).toContain("flex-wrap");
 	});
 });

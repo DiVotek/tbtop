@@ -4,7 +4,7 @@ import { type ColumnsSpec, resolveColumnsClass } from "../structure/columnsSpec"
 import { collectFieldNames, countTabErrors, firstTabIndexWithError } from "../structure/fieldNames";
 import { useNearestFormHandle } from "../structure/formContext";
 import { TriggerVariantProvider } from "../structure/triggerVariantContext";
-import type { TabItem } from "../structure/types";
+import type { StructureNode, TabItem } from "../structure/types";
 import { Badge } from "../ui/badge";
 import { NodeIcon } from "../ui/node-icon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
@@ -126,11 +126,27 @@ export function RowBlock({ options, children, renderChild }: RenderProps<RowOpti
 		);
 	}
 	const className = cn(
-		"flex flex-row [&>*]:min-w-0",
+		rowLayoutClass(children ?? []),
 		resolveGap(options.gap, "gap-2"),
 		options.class,
 	);
 	return <div className={className}>{mapChildren(children, renderChild)}</div>;
+}
+
+const ACTION_KINDS = new Set(["action", "actionGroup"]);
+
+/**
+ * A row holding an aside (the detail shape row([tabs, aside])) stacks below md
+ * and lets the main column take the free width beside the aside. A row of
+ * actions only (actionsRow) wraps its buttons. Any other row stays one line.
+ */
+function rowLayoutClass(children: StructureNode[]): string {
+	if (children.some((child) => child.kind === "aside")) {
+		return "flex flex-col md:flex-row [&>*]:min-w-0 md:[&>*:not([data-testid=aside-block])]:flex-1";
+	}
+	const actionsOnly =
+		children.length > 0 && children.every((child) => ACTION_KINDS.has(child.kind));
+	return cn("flex flex-row [&>*]:min-w-0", actionsOnly && "flex-wrap");
 }
 
 interface FlexBlockOptions {

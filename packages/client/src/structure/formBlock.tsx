@@ -21,6 +21,7 @@ import {
 import { FormError, FormSkeleton } from "./defaults";
 import { FormControllerProvider } from "./formContext";
 import { isEqual, useFormController } from "./formController";
+import { useRegisterForm } from "./formRegistry";
 import { isNodeDisabled, isNodeHidden, isNodeRequired } from "./meta";
 import { useModalData } from "./modalDataContext";
 import { normalizeFormRecord } from "./normalizeFormRecord";
@@ -42,6 +43,8 @@ interface FormBlockOptions extends Partial<AsyncBlock> {
 	children?: StructureNode[];
 	/** Show a confirm dialog when navigating away with unsaved changes. Defaults to true. */
 	guardUnsaved?: boolean;
+	/** The form's page name, so submit(name) from outside it can reach it. */
+	formName?: string;
 }
 
 interface FormRenderProps {
@@ -65,6 +68,7 @@ export function FormBlock({ options }: FormRenderProps) {
 				initial={normalizeFormRecord(modalData)}
 				schema={options.schema}
 				guardUnsaved={options.guardUnsaved ?? true}
+				formName={options.formName}
 			>
 				{options.children}
 			</FormControllerBody>
@@ -82,6 +86,7 @@ export function FormBlock({ options }: FormRenderProps) {
 			initial={normalizeFormRecord(state.data)}
 			schema={options.schema}
 			guardUnsaved={options.guardUnsaved ?? true}
+			formName={options.formName}
 		>
 			{options.children}
 		</FormControllerBody>
@@ -93,10 +98,12 @@ interface BodyProps {
 	schema?: FormSchema;
 	children: StructureNode[] | undefined;
 	guardUnsaved: boolean;
+	formName?: string;
 }
 
-function FormControllerBody({ initial, schema, children, guardUnsaved }: BodyProps) {
+function FormControllerBody({ initial, schema, children, guardUnsaved, formName }: BodyProps) {
 	const ctrl = useFormController({ initial, schema });
+	useRegisterForm(formName, ctrl, children);
 	const localeConfig = useContentLocaleConfig();
 	const t = useTranslation();
 	const formCtx: FormRenderCtx = { ctrl, locales: localeConfig.locales, t };

@@ -288,7 +288,7 @@ function TableBody(props: TableBodyProps) {
 			<div className="flex flex-col gap-2" data-testid="table-block">
 				<HeaderActionList
 					actions={props.headerActions ?? []}
-					className="flex justify-end gap-2"
+					className="flex flex-wrap justify-end gap-2"
 					testId="table-header-actions"
 				/>
 				{tabs.length > 0 && (

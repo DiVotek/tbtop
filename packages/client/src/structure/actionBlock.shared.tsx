@@ -39,6 +39,8 @@ export interface ActionOptionsBag {
 	tooltip?: string;
 	/** Submit-type actions render as <button type="submit"> so Enter submits the form. */
 	isSubmit?: boolean;
+	/** submit(name) aimed at a form this action does not sit in. */
+	targetForm?: string;
 	/**
 	 * Whether the handler reads the surrounding form (submit, or a server
 	 * action with needs:['form']). Explicit `false` skips the pre-flight
