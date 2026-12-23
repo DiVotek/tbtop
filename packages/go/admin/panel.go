@@ -206,7 +206,10 @@ type Panel struct {
 	// (password reset, email verification) follow the panel's language.
 	Locale string
 	// Messages override the bundled UI strings by locale and key, and are sent
-	// to the client: Messages["uk"]["actions.save"] = "Зберегти".
+	// to the client: Messages["uk"]["action.save"] = "Зберегти". Prefer the
+	// app's lang files: the bundled catalog is registered with the framework,
+	// so "action.save" in lang/uk.json overrides it, and a lang/<locale>.json
+	// with its keys adds a language. Messages win over both.
 	Messages map[string]map[string]string
 	// ValidationMessages override validation messages by locale and rule
 	// ("required", "max.string"). Without one, a rule's message is Laravel's

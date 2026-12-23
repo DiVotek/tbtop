@@ -143,6 +143,12 @@ option labels in English and translate them in the app's `lang/uk.json`, like an
 the app; validation messages read the same files, which `laravel lang:publish uk` fills with
 Laravel's templates. Text without a translation is shown as written.
 
+The panel's own words ("Save", "Delete", the table's texts) are keys such as `action.save`, which
+the package registers with the framework from its `lang/{en,uk}.json`. Override any key in the
+app's lang file for that language (`"action.save": "Store"` in `lang/en.json`), or add a language
+with a new file holding the keys; a key the file leaves out keeps the package's text, English for
+a language the package doesn't ship. `Panel.Messages` still wins over the lang files.
+
 The module needs laravel-go v0.5.0 or newer, for its `lang` package. The host's user type implements
 `auth.Authenticatable` (`AuthIdentifier`, `AuthPassword`, `AuthRememberToken`, value
 receivers); [`apps/go-demo/models/user.go`](../../apps/go-demo/models/user.go) shows them.

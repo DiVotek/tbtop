@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"strings"
 	"time"
@@ -98,6 +99,9 @@ func (a *Admin) Register(app *laravel.Registrar) error {
 	if err := registerClients(a.panels, app.Assets, app.Views); err != nil {
 		return err
 	}
+	if err := registerTranslations(app); err != nil {
+		return err
+	}
 	app.Services(a)
 	app.Commands(&skillsInstallCommand{admin: a}, &makeResourceCommand{})
 	app.Web(func(route *routing.Router, _ *config.Config) {
@@ -105,6 +109,19 @@ func (a *Admin) Register(app *laravel.Registrar) error {
 			p.routes(route)
 		}
 	})
+
+	return nil
+}
+
+// registerTranslations adds the package's catalog (lang/*.json, keyed like
+// "action.save") to the application's translations, so a host overrides any
+// key in its own lang/<locale>.json and adds a language with a new file.
+func registerTranslations(app *laravel.Registrar) error {
+	files, err := fs.Sub(langFiles, "lang")
+	if err != nil {
+		return err
+	}
+	app.Translations(files)
 
 	return nil
 }
