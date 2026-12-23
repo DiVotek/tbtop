@@ -889,6 +889,24 @@ final class S
         return $this->reachableAs('table', $name, TableBuilder::class);
     }
 
+    /**
+     * Every included table of the page.
+     *
+     * @return list<TableBuilder>
+     */
+    public function reachableTables(): array
+    {
+        $tables = [];
+        foreach (array_keys($this->names->resolved('table')) as $name) {
+            $table = $this->reachableTable((string) $name);
+            if ($table !== null) {
+                $tables[] = $table;
+            }
+        }
+
+        return $tables;
+    }
+
     public function reachableForm(string $name): ?FormBuilder
     {
         return $this->reachableAs('form', $name, FormBuilder::class);

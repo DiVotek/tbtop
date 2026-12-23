@@ -788,8 +788,11 @@ Everything **merges** with config already set — call `->softDeletes()` **after
 `tabs()`/`rowActions()`/`bulkActions()`, never before. Opt parts out with
 `['rowActions' => false, 'bulkActions' => false, 'tabs' => false]`.
 
-The restore/force handlers reach hidden rows explicitly via `Model::withTrashed()` — the
-tab query closures ride the existing `TableQuery::applyTab` seam (no table-query change).
+The restore/force handlers read the table's own `query()` with `onlyTrashed()`, narrowed
+to the request's keys: the table's scope holds (a table of the user's own posts restores
+only those), and force delete never reaches a live row. A key outside that is a 404 on a
+row action and skipped in a selection. The tab query closures ride the existing
+`TableQuery::applyTab` seam (no table-query change).
 The first parameter is the `S` builder: the helpers register their actions in the
 request-scoped action registry the HTTP layer dispatches by name.
 
@@ -810,7 +813,9 @@ $s->table('posts')
 `RestoreAction` / `ForceDeleteAction` (in `Tbtop\Admin\Dsl\Actions`) are also usable
 standalone: `RestoreAction::make($s, Model::class)`, `::bulk(...)`,
 `ForceDeleteAction::make(...)`, `::bulk(...)`. Each returns an `ActionBuilder`, so
-label/icon/color stay chainable.
+label/icon/color stay chainable. Put them among a table's `rowActions()` (`make`) or
+`bulkActions()` (`bulk`) whose `query()` is over that model: an action no such table
+holds answers 404.
 
 ### Column
 

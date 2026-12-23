@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Testing\TestResponse;
 use Tbtop\Admin\Tests\Fixtures\SdPost;
 use Tbtop\Admin\Tests\SoftDeletesHttpTestCase;
 
@@ -23,7 +24,7 @@ beforeEach(function (): void {
     $this->live = SdPost::create(['title' => 'Live', 'published' => true]);
 });
 
-function scopedAction(string $name, array $payload): Illuminate\Testing\TestResponse
+function scopedAction(string $name, array $payload): TestResponse
 {
     return test()->postJson("/admin/scoped-soft-deletes/actions/{$name}", ['payload' => $payload]);
 }
