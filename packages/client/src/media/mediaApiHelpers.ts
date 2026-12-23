@@ -156,7 +156,7 @@ export async function deleteFolder(
 
 // ─── Utilities ────────────────────────────────────────────────────────────────
 
-export function extractMessage(err: unknown): string {
+export function extractMessage(err: unknown, fallback: string): string {
 	// The data client throws a plain TabletopError object for a non-2xx response.
 	if (isTabletopError(err) && err.message) {
 		return err.message;
@@ -167,7 +167,7 @@ export function extractMessage(err: unknown): string {
 	if (typeof err === "string") {
 		return err;
 	}
-	return "Request failed";
+	return fallback;
 }
 
 export function formatBytes(bytes: number): string {

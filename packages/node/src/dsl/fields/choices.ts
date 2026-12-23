@@ -1,3 +1,4 @@
+import { trans } from "../../i18n";
 import { includes } from "../node";
 import { type Choice, choicesOf, type EnumSource, normalizeOptions } from "../options";
 import { Affixes } from "./affix";
@@ -33,8 +34,8 @@ export class Radio<N extends string = string, T = string> extends Field<N, T | n
 	boolean(): WithValue<this, "1" | "0" | null> {
 		if (this.optionValue("options") === undefined) {
 			this.options([
-				{ value: "1", label: "Yes" },
-				{ value: "0", label: "No" },
+				{ value: "1", label: trans("field.boolean.yes") },
+				{ value: "0", label: trans("field.boolean.no") },
 			]);
 		}
 		return this as WithValue<this, "1" | "0" | null>;
@@ -45,7 +46,11 @@ export class Radio<N extends string = string, T = string> extends Field<N, T | n
 	 * "Any" is the empty value, so it never narrows the query. A no-op once
 	 * options() is set (Radio::ternary).
 	 */
-	ternary(any = "Any", yes = "Yes", no = "No"): WithValue<this, "1" | "0" | null> {
+	ternary(
+		any = trans("field.boolean.any"),
+		yes = trans("field.boolean.yes"),
+		no = trans("field.boolean.no"),
+	): WithValue<this, "1" | "0" | null> {
 		if (this.optionValue("options") === undefined) {
 			this.options([
 				{ value: "", label: any },

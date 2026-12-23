@@ -16,6 +16,7 @@ return [
         'restore' => 'Restore',
         'export' => 'Export',
         'force_delete' => 'Delete permanently',
+        'view' => 'View',
     ],
     'export' => [
         'yes' => 'Yes',
@@ -166,6 +167,9 @@ return [
     ],
     'edit' => [
         'title' => 'Edit record',
+    ],
+    'view' => [
+        'title' => 'View record',
     ],
     'form' => [
         'unsaved_guard' => [
@@ -383,6 +387,11 @@ return [
     ],
     'field' => [
         'otp' => ['label' => 'One-time code'],
+        'boolean' => [
+            'yes' => 'Yes',
+            'no' => 'No',
+            'any' => 'Any',
+        ],
         'password' => [
             'hide' => 'Hide password',
             'show' => 'Show password',

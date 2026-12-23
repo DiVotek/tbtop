@@ -24,7 +24,7 @@ pub(crate) async fn show(page: ResolvedPage, inertia: Inertia) -> Result<Respons
         .iter()
         .map(|(k, v)| (k.clone(), Value::String(v.clone())))
         .collect();
-    let title = page.page.title();
+    let title = super::translate::text(page.page.title());
 
     let mut props = Map::new();
     props.insert("slug".into(), json!(page.slug));
@@ -33,6 +33,7 @@ pub(crate) async fn show(page: ResolvedPage, inertia: Inertia) -> Result<Respons
     let mut structure = page.structure.to_value();
     render_async_regions(&mut structure, &page.registry).await?;
     render_stat_values(&mut structure, &page.registry).await?;
+    super::translate::translate_tree(&mut structure);
     props.insert("structure".into(), structure);
     props.insert("data".into(), Value::Object(form_data));
     props.insert("params".into(), Value::Object(params));
@@ -181,6 +182,10 @@ pub(super) async fn error_page(
             "The page you are looking for could not be found.",
         ),
     };
+    let (title, message) = (
+        super::translate::text(title),
+        super::translate::text(message),
+    );
     if req.meta.wants_json {
         return Ok(Json(json!({ "message": title }))
             .into_response()

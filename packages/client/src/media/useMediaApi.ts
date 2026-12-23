@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApiBase, useClient } from "../data/client";
+import { useTranslation } from "../i18n/i18n";
 import { useLatest } from "../lib/useLatest";
 import {
 	extractMessage,
@@ -97,6 +98,9 @@ export function useMediaItems(params: MediaQueryParams): {
 
 	const paramsRef = useRef(params);
 	paramsRef.current = params;
+	const t = useTranslation();
+	const tRef = useRef(t);
+	tRef.current = t;
 	const run = useLatest();
 
 	useEffect(() => {
@@ -110,7 +114,11 @@ export function useMediaItems(params: MediaQueryParams): {
 
 		void run(() => client.get("/media", query), {
 			onResult: (raw) => setState({ kind: "loaded", data: normalizeMediaListResponse(raw) }),
-			onError: (err) => setState({ kind: "error", message: extractMessage(err) }),
+			onError: (err) =>
+				setState({
+					kind: "error",
+					message: extractMessage(err, tRef.current("state.error")),
+				}),
 		});
 		return () => {
 			run.cancel();

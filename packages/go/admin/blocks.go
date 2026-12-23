@@ -403,7 +403,7 @@ func (d *DisplayValueBlock) Wire(ctx *Ctx) (any, error) {
 		}
 	}
 	if d.copyable != nil {
-		options["copyable"] = d.copyable
+		options["copyable"] = copyableOut(ctx, d.copyable)
 	}
 	setIf(options, "field", d.field)
 	if d.multiline {
@@ -478,13 +478,25 @@ func (m IconMap) wire() map[string]any {
 	return out
 }
 
+// copyableWire is the copy button's spec; without a message the wire reads
+// the panel's "Copied" in the request's locale (copyableOut).
 func copyableWire(message []string) map[string]any {
-	text := "Copied"
+	out := map[string]any{"duration": 2000}
 	if len(message) > 0 {
-		text = message[0]
+		out["message"] = message[0]
 	}
 
-	return map[string]any{"message": text, "duration": 2000}
+	return out
+}
+
+// copyableOut is spec on the wire, its message defaulted for ctx's locale.
+func copyableOut(ctx *Ctx, spec map[string]any) map[string]any {
+	out := copyMap(spec)
+	if _, ok := out["message"]; !ok {
+		out["message"] = ctx.Trans("field.copyable.copied")
+	}
+
+	return out
 }
 
 func formatMeta(format []string) map[string]any {

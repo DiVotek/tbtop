@@ -73,12 +73,12 @@ describe("formatBytes", () => {
 describe("extractMessage", () => {
 	test("reads the server's message from a TabletopError", () => {
 		const err = { code: "conflict", message: "This file is still in use.", status: 409 };
-		expect(extractMessage(err)).toBe("This file is still in use.");
+		expect(extractMessage(err, "Щось пішло не так")).toBe("This file is still in use.");
 	});
 
 	test("reads an Error and a string, falls back otherwise", () => {
-		expect(extractMessage(new Error("boom"))).toBe("boom");
-		expect(extractMessage("plain")).toBe("plain");
-		expect(extractMessage({})).toBe("Request failed");
+		expect(extractMessage(new Error("boom"), "fallback")).toBe("boom");
+		expect(extractMessage("plain", "fallback")).toBe("plain");
+		expect(extractMessage({}, "Щось пішло не так")).toBe("Щось пішло не так");
 	});
 });

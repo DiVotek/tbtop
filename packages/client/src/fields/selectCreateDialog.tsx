@@ -43,7 +43,7 @@ export function SelectCreateDialog({
 		} catch (err: unknown) {
 			const errors = getErrors(err);
 			if (errors === null) {
-				setSubmitError(err instanceof Error ? err.message : "Create failed");
+				setSubmitError(err instanceof Error ? err.message : t("entity.save.failed"));
 				return;
 			}
 			applyFieldErrors(ctrl, errors);

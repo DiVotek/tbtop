@@ -2,7 +2,7 @@
 name = "tbtop-admin"
 version = "0.9.3"
 edition = "2024"
-# The floor is set by laravel-rust 0.4.x (rust-version 1.99); this crate alone needs 1.88 (let chains).
+# The floor is set by laravel-rust 0.5.x (rust-version 1.99); this crate alone needs 1.88 (let chains).
 rust-version = "1.99"
 license = "MIT"
 description = "Tabletop admin panel for Laravel for Rust: contract-first Rust DSL rendered by @tbtop/inertia-admin over Inertia."
@@ -13,7 +13,7 @@ readme = "README.md"
 keywords = ["admin", "laravel", "inertia", "dashboard", "crud"]
 categories = ["web-programming", "web-programming::http-server"]
 # The tests read the contract in packages/contracts, outside the crate: ship only the library.
-include = ["src/**/*.rs", "database/**/*.rs", "client/bundle/**", "Cargo.toml", "README.md"]
+include = ["src/**/*.rs", "database/**/*.rs", "client/bundle/**", "lang/**", "resources/**", "Cargo.toml", "README.md"]
 
 [lib]
 name = "tbtop_admin"
@@ -37,7 +37,7 @@ database-mysql = ["database", "laravel/database-mysql"]
 cli = []
 
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.4", default-features = false, features = ["inertia"] }
+laravel = { package = "laravel-rust", version = "0.5", default-features = false, features = ["inertia"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_path_to_error = "0.1"
@@ -67,4 +67,4 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 jsonschema = "0.29"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-laravel = { package = "laravel-rust", version = "0.4", default-features = false, features = ["inertia", "database-sqlite"] }
+laravel = { package = "laravel-rust", version = "0.5", default-features = false, features = ["inertia", "database-sqlite"] }

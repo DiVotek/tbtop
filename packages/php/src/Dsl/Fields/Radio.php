@@ -25,8 +25,8 @@ final class Radio extends Field
         }
 
         return $this->options([
-            ['value' => '1', 'label' => 'Yes'],
-            ['value' => '0', 'label' => 'No'],
+            ['value' => '1', 'label' => __('tbtop-admin::admin.field.boolean.yes')],
+            ['value' => '0', 'label' => __('tbtop-admin::admin.field.boolean.no')],
         ]);
     }
 
@@ -36,16 +36,16 @@ final class Radio extends Field
      * and is selected when no value is set. Yes/No submit "1"/"0". No-op if
      * ->options() was already called.
      */
-    public function ternary(string $any = 'Any', string $yes = 'Yes', string $no = 'No'): static
+    public function ternary(?string $any = null, ?string $yes = null, ?string $no = null): static
     {
         if (isset($this->opts['options'])) {
             return $this;
         }
 
         return $this->options([
-            ['value' => '', 'label' => $any],
-            ['value' => '1', 'label' => $yes],
-            ['value' => '0', 'label' => $no],
+            ['value' => '', 'label' => $any ?? __('tbtop-admin::admin.field.boolean.any')],
+            ['value' => '1', 'label' => $yes ?? __('tbtop-admin::admin.field.boolean.yes')],
+            ['value' => '0', 'label' => $no ?? __('tbtop-admin::admin.field.boolean.no')],
         ]);
     }
 

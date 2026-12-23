@@ -113,12 +113,12 @@ export const ViewAction = {
 		const name = opts.name ?? "view";
 		const body = s.stack([
 			opts.render(),
-			s.actionsRow([closeButton(s, `${name}Close`, "Close")]),
+			s.actionsRow([closeButton(s, `${name}Close`, trans("action.close"))]),
 		]);
 		return s
 			.action(name)
-			.label("View")
-			.modal(opts.title ?? "View record", body)
+			.label(trans("action.view"))
+			.modal(opts.title ?? trans("view.title"), body)
 			.query(opts.loadUsing, ["row"]);
 	},
 };
@@ -157,7 +157,7 @@ export const ReplicateAction = {
 
 /** Form footer: Save, or a Save/…/Cancel row (FormActions.php). */
 export const FormActions = {
-	save(s: S, label = "Save"): ActionBuilder {
+	save(s: S, label = trans("action.save")): ActionBuilder {
 		return s.action("save").label(label).color("primary").keybinding("mod+s").submit();
 	},
 
@@ -169,7 +169,7 @@ export const FormActions = {
 		return s.actionsRow([
 			FormActions.save(s, opts.saveLabel),
 			...(opts.extra ?? []),
-			s.action("cancel").label("Cancel").url(cancelUrl),
+			s.action("cancel").label(trans("action.cancel")).url(cancelUrl),
 		]);
 	},
 };

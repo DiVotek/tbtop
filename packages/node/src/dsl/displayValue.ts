@@ -1,3 +1,4 @@
+import { trans } from "../i18n";
 import { Block } from "./blocks";
 import { applyKindFormat } from "./kindFormat";
 import { type BadgeMap, type BooleanStyle, badgeMeta, booleanMeta } from "./kindMeta";
@@ -84,7 +85,7 @@ export class DisplayValueBlock extends Block {
 	}
 
 	/** Copy-to-clipboard button next to the value. */
-	copyable(message = "Copied", duration = 2000): this {
+	copyable(message = trans("field.copyable.copied"), duration = 2000): this {
 		return this.copy({ copyableDef: { message, duration } });
 	}
 

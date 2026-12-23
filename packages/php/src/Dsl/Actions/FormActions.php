@@ -20,9 +20,9 @@ use Tbtop\Admin\Dsl\S;
 final class FormActions
 {
     /** The primary Save submit button with the mod+s keybinding. */
-    public static function save(S $s, string $label = 'Save'): ActionBuilder
+    public static function save(S $s, ?string $label = null): ActionBuilder
     {
-        return $s->action('save')->label($label)->color('primary')
+        return $s->action('save')->label($label ?? __('tbtop-admin::admin.action.save'))->color('primary')
             ->keybinding('mod+s')->submit();
     }
 
@@ -32,12 +32,12 @@ final class FormActions
      *
      * @param  list<ActionBuilder>  $extra
      */
-    public static function saveCancel(S $s, string $cancelUrl, string $saveLabel = 'Save', array $extra = []): Node
+    public static function saveCancel(S $s, string $cancelUrl, ?string $saveLabel = null, array $extra = []): Node
     {
         return $s->actionsRow([
             self::save($s, $saveLabel),
             ...$extra,
-            $s->action('cancel')->label('Cancel')->url($cancelUrl),
+            $s->action('cancel')->label(__('tbtop-admin::admin.action.cancel'))->url($cancelUrl),
         ]);
     }
 }

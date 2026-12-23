@@ -350,7 +350,7 @@ pub(crate) async fn destroy_folder(
         FolderDeletion::NotFound => Err(folder_not_found()),
         FolderDeletion::NotEmpty => Ok(respond::message(
             StatusCode::CONFLICT,
-            "The folder is not empty.",
+            crate::server::translate::text("The folder is not empty."),
         )),
     }
 }
