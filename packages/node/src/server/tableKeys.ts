@@ -10,9 +10,8 @@ import { notFound } from "./http";
  * the table's scope never reaches the app's driver.
  */
 export function tableKeysFor(ctx: EndpointCtx, name: string): TableKeys {
-	return async (keys, { bulk, narrow }) => {
-		const table = holdingTable(ctx.resolved.s, name, bulk);
-		const query = table?.queryClosure();
+	return async (keys, { bulk, narrow, query: own }) => {
+		const query = own ?? holdingTable(ctx.resolved.s, name, bulk)?.queryClosure();
 		if (query === undefined) {
 			throw notFound(`Action "${name}" belongs to no table on this page.`);
 		}
@@ -26,7 +25,7 @@ export function tableKeysFor(ctx: EndpointCtx, name: string): TableKeys {
 						driver.where(narrowed, { field: keyOf(driver), op: "in", value: keys }),
 					);
 		if (!bulk && found.length === 0) {
-			throw notFound("No record with this key in the table.");
+			throw notFound("No trashed record with this key.");
 		}
 		return found;
 	};

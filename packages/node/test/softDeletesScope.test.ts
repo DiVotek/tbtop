@@ -6,6 +6,7 @@ import {
 	Column,
 	createAdmin,
 	definePage,
+	ForceDeleteAction,
 	RestoreAction,
 	type SoftDeleteDriver,
 	softDeletes,
@@ -37,6 +38,7 @@ const driver: SoftDeleteDriver<Q> = {
 			.where("id", "in", keys.map(Number))
 			.execute(),
 	forceDelete: (keys) => db.deleteFrom("posts").where("id", "in", keys.map(Number)).execute(),
+	recordQuery: () => db.selectFrom("posts") as Q,
 };
 
 const MINE = 1;
@@ -76,16 +78,32 @@ const page = definePage({
 		]),
 });
 
+// A post's own page binds the key of the post it loaded; no table involved.
+const recordPage = definePage({
+	path: "posts/$post",
+	title: "Post",
+	view: (s, ctx) => {
+		const key = Number(ctx.params.post);
+		const loose = driver as SoftDeleteDriver<unknown>;
+		return s.stack([
+			s.actionsRow([
+				RestoreAction.forRecord(s, loose, { key }),
+				ForceDeleteAction.forRecord(s, loose, { key }),
+			]),
+		]);
+	},
+});
+
 const admin = createAdmin({
 	allowGuests: true,
 	prefix: "/admin",
 	driver: kyselyDriver(db) as never,
-	pages: [page],
+	pages: [page, recordPage],
 });
 
-async function run(action: string, payload: Record<string, unknown>) {
+async function run(action: string, payload: Record<string, unknown>, path = "posts") {
 	const res = await admin.handle(
-		new Request(`http://x/admin/posts/actions/${action}`, {
+		new Request(`http://x/admin/${path}/actions/${action}`, {
 			method: "POST",
 			body: JSON.stringify({ payload }),
 			headers: { "content-type": "application/json", accept: "application/json" },
@@ -150,5 +168,23 @@ describe("soft-delete actions keep the table scope (SoftDeletesScopeTest.php)", 
 	test("a restore action that belongs to no table rows is a 404", async () => {
 		expect(await run("restoreFromHeader", row(MINE))).toBe(404);
 		expect(state(MINE)).toBe("trashed");
+	});
+});
+
+describe("record page soft-delete actions act on the page's record only", () => {
+	test("restore ignores an id in the payload", async () => {
+		expect(await run("restore", row(THEIRS), `posts/${MINE}`)).toBe(200);
+		expect([state(MINE), state(THEIRS)]).toEqual(["live", "trashed"]);
+	});
+
+	test("force delete removes the trashed page record", async () => {
+		expect(await run("forceDelete", {}, `posts/${MINE}`)).toBe(200);
+		expect(state(MINE)).toBe("gone");
+	});
+
+	test("a live page record is a 404", async () => {
+		expect(await run("forceDelete", {}, `posts/${MINE_LIVE}`)).toBe(404);
+		expect(await run("restore", {}, `posts/${MINE_LIVE}`)).toBe(404);
+		expect(state(MINE_LIVE)).toBe("live");
 	});
 });

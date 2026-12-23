@@ -27,6 +27,7 @@ export {
 	type SoftDeleteDriver,
 	softDeletes,
 } from "./actions/softDeletes";
+export type { RecordTrashOptions } from "./actions/softDeletesRecord";
 export * from "./blocks";
 export { ChartBuilder, type ChartQuery, type ChartType } from "./chart";
 export { Cond, type CondOp } from "./cond";

@@ -5,12 +5,13 @@ export type Need = "form" | "row" | "selection";
 /**
  * Of `keys`, those that are rows of the table holding the action (among its
  * row actions, or its bulk actions with `bulk`), read through the table's
- * query narrowed by `narrow` (TrashedRecords.php). No such table, or a row
- * action whose key is not there, answers 404.
+ * query narrowed by `narrow` (TrashedRecords.php); with `query`, inside that
+ * query instead of a table's. No such table, or a row action whose key is not
+ * there, answers 404.
  */
 export type TableKeys = (
 	keys: (string | number)[],
-	options: { bulk: boolean; narrow: (query: never) => unknown },
+	options: { bulk: boolean; narrow: (query: never) => unknown; query?: () => unknown },
 ) => Promise<(string | number)[]>;
 
 /** What a server handler receives (ActionCtx.php). */

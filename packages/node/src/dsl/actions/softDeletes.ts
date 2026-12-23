@@ -1,38 +1,16 @@
 import { trans } from "../../i18n";
 import type { ActionBuilder } from "../action";
-import type { ActionCtx } from "../actionCtx";
 import { Effects } from "../effects";
 import type { S } from "../s";
 import { Tab } from "../table/tab";
 import type { TableBuilder } from "../table/table";
 import { RecordAction, type RecordFn } from "./record";
+import { forceDeleteRecord, restoreRecord } from "./softDeletesRecord";
+import { type SoftDeleteDriver, trashedKeys } from "./trashedKeys";
 
-/**
- * What PHP's SoftDeletes gives Eloquent, for the host's query type: the three
- * scopes plus restore/forceDelete by key.
- */
-export interface SoftDeleteDriver<Q> {
-	active(query: Q): Q;
-	trashed(query: Q): Q;
-	withTrashed(query: Q): Q;
-	restore(keys: (string | number)[]): unknown;
-	forceDelete(keys: (string | number)[]): unknown;
-}
+export type { SoftDeleteDriver } from "./trashedKeys";
 
 type ByKeys = (keys: (string | number)[]) => unknown;
-
-/** The trashed keys inside the table holding the action; the rest never reach the driver. */
-function trashedKeys(
-	ctx: ActionCtx,
-	driver: SoftDeleteDriver<unknown>,
-	pick: { keys: (string | number)[]; bulk: boolean },
-): Promise<(string | number)[]> {
-	const resolve = ctx.data.tableKeys;
-	if (resolve === undefined) {
-		throw new Error("Restore and force delete run only from a table on a served page.");
-	}
-	return resolve(pick.keys, { bulk: pick.bulk, narrow: (query) => driver.trashed(query) });
-}
 
 const keyOf =
 	(driver: SoftDeleteDriver<unknown>, fn: ByKeys): RecordFn =>
@@ -51,6 +29,7 @@ const selectionOf =
 
 /** Restore a trashed row or selection inside the table holding it (RestoreAction.php). */
 export const RestoreAction = {
+	forRecord: restoreRecord,
 	make(s: S, driver: SoftDeleteDriver<unknown>, name = "restore"): ActionBuilder {
 		const tail = () => Effects.make().notify(trans("restore.notify.success")).refreshTable();
 		return RecordAction.server(s, name, { using: keyOf(driver, driver.restore), tail })
@@ -71,6 +50,7 @@ export const RestoreAction = {
  * a live row is never reached (ForceDeleteAction.php).
  */
 export const ForceDeleteAction = {
+	forRecord: forceDeleteRecord,
 	make(s: S, driver: SoftDeleteDriver<unknown>, name = "forceDelete"): ActionBuilder {
 		const tail = () =>
 			Effects.make().notify(trans("force_delete.notify.success")).refreshTable();
