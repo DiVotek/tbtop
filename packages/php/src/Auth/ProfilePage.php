@@ -170,7 +170,7 @@ abstract class ProfilePage extends Page
             ]);
         }
         if (! Hash::check($password, $user->getAuthPassword())) {
-            RateLimiter::hit($key);
+            RateLimiter::increment($key);
             throw ValidationException::withMessages(['current_password' => __('auth.password')]);
         }
         RateLimiter::clear($key);

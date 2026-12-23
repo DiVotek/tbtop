@@ -96,7 +96,7 @@ abstract class ResetPasswordPage extends AuthPage
         );
 
         if ($status !== Password::PASSWORD_RESET) {
-            RateLimiter::hit($key);
+            RateLimiter::increment($key);
             // An unknown email answers like a bad token, or this form tells which accounts exist.
             $shown = $status === Password::INVALID_USER ? Password::INVALID_TOKEN : $status;
             throw ValidationException::withMessages(['email' => __($shown)]);

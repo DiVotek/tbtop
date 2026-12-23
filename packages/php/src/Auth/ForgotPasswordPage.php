@@ -67,7 +67,7 @@ abstract class ForgotPasswordPage extends AuthPage
                 'email' => __('tbtop-admin::admin.auth.forgot.throttle', ['seconds' => $seconds]),
             ]);
         }
-        RateLimiter::hit($key);
+        RateLimiter::increment($key);
 
         $resetRoute = ResetPasswordPage::routeName()
             ?? throw new LogicException('The panel has no ResetPasswordPage for the reset link to open.');

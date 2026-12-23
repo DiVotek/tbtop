@@ -117,7 +117,7 @@ abstract class EmailVerificationPage extends Page
 
             return Effects::make()->notify(__('tbtop-admin::admin.auth.verify.throttle', ['seconds' => $seconds]), 'error');
         }
-        RateLimiter::hit($key);
+        RateLimiter::increment($key);
         static::sendVerificationLink($user);
 
         return Effects::make()->notify(__('tbtop-admin::admin.auth.verify.sent'));
