@@ -205,4 +205,18 @@ describe("Daterange: typed entry", () => {
 		expect(calls).toEqual([]);
 		expect(from.getAttribute("aria-invalid")).toBe("true");
 	});
+
+	test("a range whose bounds enclose a disabled range is refused and marked", async () => {
+		const calls: DaterangeValue[] = [];
+		const { user, from, to } = await openRange({
+			initial: null,
+			onChange: (v: DaterangeValue) => calls.push(v),
+			options: { disabledRanges: [{ from: "2026-03-10", to: "2026-03-12" }] },
+		});
+		await user.type(from, "03/05/2026");
+		await user.type(to, "03/20/2026");
+		await user.tab();
+		expect(calls).toEqual([]);
+		expect(to.getAttribute("aria-invalid")).toBe("true");
+	});
 });

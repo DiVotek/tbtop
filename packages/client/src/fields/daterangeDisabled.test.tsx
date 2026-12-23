@@ -123,6 +123,31 @@ describe("Daterange: deps-driven disabled ranges", () => {
 	});
 });
 
+describe("Daterange: a picked range cannot span disabled days", () => {
+	test("a second click past a disabled range starts a new range instead of applying", async () => {
+		const { ctrls, view, doc } = renderDaterange(
+			{ disabledRanges: [{ from: "2026-03-10", to: "2026-03-12" }] },
+			{ stay: { from: "2026-03-01", to: "2026-03-02" } },
+		);
+		const user = userEvent.setup();
+		await user.click(view.getByTestId("daterange-trigger"));
+		await waitFor(() => expect(doc.querySelector("[data-day]")).toBeTruthy());
+
+		await user.click(dayButton(doc, "2026-03-05"));
+		await user.click(dayButton(doc, "2026-03-20"));
+		expect((ctrls.at(-1) as FormController).data.stay).toEqual({
+			from: "2026-03-01",
+			to: "2026-03-02",
+		});
+
+		await user.click(dayButton(doc, "2026-03-25"));
+		expect((ctrls.at(-1) as FormController).data.stay).toEqual({
+			from: "2026-03-20",
+			to: "2026-03-25",
+		});
+	});
+});
+
 describe("Daterange: open-ended range matchers", () => {
 	// Wire ends are inclusive-disabled; day-picker's before/after are exclusive,
 	// so each open end shifts by one day.
