@@ -14,6 +14,8 @@ export interface MultiResolveArgs {
 	fieldName: string;
 	value: string[] | null;
 	opts: AsyncMultiOptionsBag;
+	/** Changes to resolve the same value again (new parent deps). */
+	refetchKey?: string;
 }
 
 export function useMultiResolvedLabels({
@@ -21,6 +23,7 @@ export function useMultiResolvedLabels({
 	fieldName,
 	value,
 	opts,
+	refetchKey = "",
 }: MultiResolveArgs): ResolvedState {
 	const warnedRef = useRef(false);
 	const ctxRef = useRef(ctx);
@@ -41,6 +44,7 @@ export function useMultiResolvedLabels({
 	}
 	const run = useLatest();
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: refetchKey triggers a re-resolve
 	useEffect(() => {
 		const ids: string[] = JSON.parse(idsKey);
 		if (ids.length === 0) {
@@ -67,6 +71,6 @@ export function useMultiResolvedLabels({
 		return () => {
 			run.cancel();
 		};
-	}, [idsKey, fieldName, run]);
+	}, [idsKey, fieldName, refetchKey, run]);
 	return state;
 }

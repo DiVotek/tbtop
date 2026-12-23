@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { useClientActionContext } from "../structure/actionContext";
 import {
 	type AsyncSingleOptionsBag,
+	bindDeps,
 	EMPTY_LABELS,
 	type OptionMap,
 	type ReadyLabels,
@@ -94,17 +95,5 @@ export function useRemoteOptions<TBag extends AsyncSingleOptionsBag & Dependency
 			}
 			reportLabels(name, rows);
 		},
-	};
-}
-
-function bindDeps<TBag extends AsyncSingleOptionsBag>(
-	opts: TBag,
-	deps: Record<string, string>,
-): TBag {
-	const { query, onLoad } = opts;
-	return {
-		...opts,
-		query: query ? (ctx, search) => query(ctx, search, deps) : undefined,
-		onLoad: onLoad ? (ctx, value) => onLoad(ctx, value, deps) : undefined,
 	};
 }

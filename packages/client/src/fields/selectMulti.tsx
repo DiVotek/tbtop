@@ -3,8 +3,9 @@ import { useClientActionContext } from "../structure/actionContext";
 import { FieldSkeleton } from "../structure/defaults";
 import { renderAsyncError } from "../structure/renderAsyncError";
 import { useMultiResolvedLabels } from "./asyncMultiOptions";
-import type { OptionMap } from "./asyncOptions";
+import { bindDeps, type OptionMap } from "./asyncOptions";
 import { useAsyncSearch } from "./asyncSearch";
+import { useFieldDependencies } from "./fieldDependencies";
 import type { FieldFormProps } from "./fieldProps";
 import { ComboboxOption, matchesQuery } from "./selectMultiOption";
 import { MultiComboboxShell } from "./selectMultiShell";
@@ -67,16 +68,39 @@ function StaticMultiCombobox(props: FieldFormProps<SelectValueType, SelectOption
 }
 
 function AsyncMultiCombobox(props: FieldFormProps<SelectValueType, SelectOptionsBag>) {
-	const opts = (props.options ?? {}) as SelectMultiOptionsBag;
+	const raw = (props.options ?? {}) as SelectMultiOptionsBag;
+	const dep = useFieldDependencies({ config: raw });
+	// Parents are declared but not all filled: list nothing, resolve nothing.
+	const isGated = dep.hasDeps && !dep.ready;
+	const opts = dep.hasDeps ? bindDeps(raw, dep.deps) : raw;
 	const ctx = useClientActionContext();
 	const reportLabels = useReportOptionLabels();
 	const current = Array.isArray(props.value) ? props.value : [];
-	const resolved = useMultiResolvedLabels({ ctx, fieldName: props.name, value: current, opts });
+	const resolved = useMultiResolvedLabels({
+		ctx,
+		fieldName: props.name,
+		value: isGated ? null : current,
+		opts,
+		refetchKey: dep.depsKey,
+	});
+	// A kept value keeps its chips while a parent is empty and nothing resolves.
+	const lastLabels = useRef<OptionMap>({});
+	if (resolved.kind === "ready" && !isGated) {
+		lastLabels.current = resolved.labels;
+	}
 	const [query, setQuery] = useState("");
 	const [refetchKey, setRefetchKey] = useState(0);
-	const search = useAsyncSearch({ ctx, query: opts.query, search: query, refetchKey });
-	/** Options this dropdown has listed, so a selection keeps its label. */
-	const seenRows = useRef<OptionMap>({});
+	const search = useAsyncSearch({
+		ctx,
+		query: isGated ? undefined : opts.query,
+		search: query,
+		refetchKey: `${refetchKey}:${dep.depsKey}`,
+	});
+	/** Options this dropdown has listed under these deps, so a selection keeps its label. */
+	const seenRows = useRef<{ depsKey: string; rows: OptionMap }>({ depsKey: "", rows: {} });
+	if (seenRows.current.depsKey !== dep.depsKey) {
+		seenRows.current = { depsKey: dep.depsKey, rows: {} };
+	}
 	// Track whether the shell has rendered at least once with ready search results.
 	// After initial render, query-driven refetches keep the shell mounted.
 	const hasRenderedRef = useRef(false);
@@ -101,7 +125,7 @@ function AsyncMultiCombobox(props: FieldFormProps<SelectValueType, SelectOptions
 
 	// During a query-driven refetch, show an empty list inside the popup.
 	const searchRows: StaticOption[] =
-		search.kind === "ready"
+		search.kind === "ready" && !isGated
 			? search.rows.map((row) => {
 					const value = String(opts.optionValue?.(row) ?? "");
 					return (
@@ -112,11 +136,11 @@ function AsyncMultiCombobox(props: FieldFormProps<SelectValueType, SelectOptions
 	// A listed row carries its own label, so picking it needs no re-resolve.
 	// Without this a fresh pick is missing from onLoad's map and its chip vanishes.
 	for (const row of searchRows) {
-		seenRows.current[row.value] = row;
+		seenRows.current.rows[row.value] = row;
 	}
 	const resolvedLabels = {
-		...seenRows.current,
-		...(resolved.kind === "ready" ? resolved.labels : {}),
+		...seenRows.current.rows,
+		...lastLabels.current,
 	};
 	reportLabels(props.name, resolvedLabels);
 
@@ -133,7 +157,7 @@ function AsyncMultiCombobox(props: FieldFormProps<SelectValueType, SelectOptions
 			visibleValues={visibleValues}
 			onChange={props.onChange}
 			onBlur={props.onBlur}
-			disabled={props.disabled}
+			disabled={props.disabled || dep.disabledByParent}
 			invalid={props.invalid}
 			describedBy={props.describedBy}
 			required={props.required}

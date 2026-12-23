@@ -8,6 +8,8 @@ import type { FormController } from "../structure/types";
 import type { DependencyConfig, DependencyState } from "./fieldDependencies";
 import { useFieldDependencies } from "./fieldDependencies";
 import { RelationForm, type RelationOptionsBag } from "./relationField";
+import { SelectForm } from "./selectField";
+import type { SelectMultiOptionsBag } from "./selectShared";
 
 ensureBuiltinsRegistered();
 
@@ -298,5 +300,65 @@ describe("RelationForm dependencies", () => {
 		await waitFor(() => expect(loads).toBe(2));
 		expect(container.querySelector('[data-testid="select-search-city_id"]')).not.toBeNull();
 		act(() => gate.resolve(ROWS[1] as Row));
+	});
+});
+
+describe("multiple select dependencies", () => {
+	test("keepValue resolves the chips again under the new parent and keeps them without one", async () => {
+		const asked: Array<Record<string, string> | undefined> = [];
+		const listed: Array<Record<string, string> | undefined> = [];
+		const options: SelectMultiOptionsBag = {
+			multiple: true,
+			query: async (_ctx, _search, deps) => {
+				listed.push(deps);
+				return ROWS;
+			},
+			onLoad: async (_ctx, values, deps) => {
+				asked.push(deps);
+				return ROWS.filter((row) => values.includes(optionValue(row)));
+			},
+			optionLabel,
+			optionValue,
+			dependsOn: ["country_id"],
+			keepValue: true,
+		};
+		const ctrls: FormController[] = [];
+		function Harness() {
+			const ctrl = useFormController({ initial: { country_id: "5", cities: ["2"] } });
+			ctrls.push(ctrl);
+			return (
+				<FormControllerProvider value={ctrl}>
+					<SelectForm
+						name="cities"
+						value={ctrl.data.cities as string[]}
+						onChange={(v) => ctrl.set("cities", v)}
+						options={options}
+					/>
+				</FormControllerProvider>
+			);
+		}
+		const { container } = render(
+			<Wrap>
+				<Harness />
+			</Wrap>,
+		);
+		const setParent = (value: string | null) =>
+			act(() => (ctrls.at(-1) as FormController).set("country_id", value));
+
+		await waitFor(() => expect(container.textContent).toContain("Lviv"));
+		setParent("9");
+		await waitFor(() => expect(asked.at(-1)).toEqual({ country_id: "9" }));
+		await waitFor(() => expect(listed.at(-1)).toEqual({ country_id: "9" }));
+
+		const before = listed.length;
+		setParent(null);
+		await waitFor(() =>
+			expect(
+				container.querySelector<HTMLInputElement>('[data-testid="select-cities"] input')
+					?.disabled,
+			).toBe(true),
+		);
+		expect(container.querySelector('[data-testid="chip-2"]')).not.toBeNull();
+		expect(listed.length).toBe(before);
 	});
 });
