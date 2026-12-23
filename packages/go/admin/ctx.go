@@ -25,14 +25,6 @@ type Ctx struct {
 	User any
 	// Locale is the UI locale of this request.
 	Locale string
-	// Messages override translated server strings by key ("action.save"),
-	// above the host's lang files (Panel.Messages of the request's locale).
-	Messages map[string]string
-	// Strings is the host dictionary of this request's locale (Panel.Strings):
-	// Text translates a string equal to one of its keys.
-	Strings map[string]string
-	// ValidationMessages override validation messages by rule ("required", "max.string").
-	ValidationMessages map[string]string
 	// panel is the panel serving the request; nil outside one.
 	panel *Panel
 }
@@ -109,18 +101,14 @@ var builtinTexts = map[string]string{
 	"Any": "field.boolean.any",
 }
 
-// Text is the host's text in the request's UI locale: the entry of the host
-// dictionary (Strings) when text is one of its keys, else lang.Get of text,
-// so a label written in English reads from the host's lang/*.json like any
-// other text of a Laravel application; one of the panel's own builtinTexts
-// the host doesn't translate reads from the panel's catalog; text as written
-// when none has it.
+// Text is the host's text in the request's UI locale: lang.Get of text, so a
+// label written in English reads from the host's lang/*.json like any other
+// text of a Laravel application; one of the panel's own builtinTexts the host
+// doesn't translate reads from the panel's catalog; text as written when none
+// has it.
 func (c *Ctx) Text(text string) string {
 	if c == nil {
 		return text
-	}
-	if translated, ok := c.Strings[text]; ok {
-		return translated
 	}
 	if c.panel == nil {
 		// NewCtx outside a panel request (a test, a script): no application to ask.
@@ -135,8 +123,8 @@ func (c *Ctx) Text(text string) string {
 }
 
 // Trans translates a server string by key in the request's locale, with
-// :placeholder replacements. Panel.Messages win; then the application's
-// translations (lang.Get), where the host's lang/<locale>.json overrides the
+// :placeholder replacements: the application's translations of
+// "tbtop::"+key (lang.Get), where the host's lang/<locale>.json overrides the
 // package's own catalog, which admin.New registers with the framework; outside
 // an application the embedded catalog. English is the fallback, then the key
 // itself.
@@ -144,10 +132,7 @@ func (c *Ctx) Trans(key string, replace ...string) string {
 	if c == nil {
 		c = &Ctx{Locale: "en"}
 	}
-	text, ok := c.Messages[key]
-	if !ok {
-		text, ok = c.catalogText(key)
-	}
+	text, ok := c.catalogText(key)
 	if !ok {
 		text = key
 	}
@@ -164,7 +149,7 @@ func (c *Ctx) Trans(key string, replace ...string) string {
 // then of English.
 func (c *Ctx) catalogText(key string) (string, bool) {
 	if c.panel != nil {
-		if text := translate(c.Context, c.Locale, key); text != key {
+		if text := translate(c.Context, c.Locale, langPrefix+key); text != langPrefix+key {
 			return text, true
 		}
 	}

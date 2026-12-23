@@ -31,7 +31,7 @@ type ValidateOptions struct {
 	Attributes map[string]string
 	// HostRules are rules the host implements (unique, exists, …).
 	HostRules map[string]HostRule
-	// Messages override templates by rule ("required", "max.string"); default: the ctx's.
+	// Messages override templates by rule ("required", "max.string").
 	Messages map[string]string
 }
 
@@ -395,16 +395,11 @@ func ruleMessage(ctx *Ctx, in ruleInput, t target, opts ValidateOptions) string 
 	return formatMessage(messageTemplate(ctx, in, opts), replacements)
 }
 
-// messageTemplate is the rule's message: the caller's or the panel's override
-// as written, else Laravel's English template translated by the host's
+// messageTemplate is the rule's message: the caller's override as written, else Laravel's English template translated by the host's
 // lang/*.json (laravel lang:publish uk writes every one of them).
 func messageTemplate(ctx *Ctx, in ruleInput, opts ValidateOptions) string {
-	custom := opts.Messages
-	if custom == nil && ctx != nil {
-		custom = ctx.ValidationMessages
-	}
 	for _, key := range []string{in.name + "." + in.sizeKind, in.name} {
-		if text, ok := custom[key]; ok {
+		if text, ok := opts.Messages[key]; ok {
 			return text
 		}
 	}

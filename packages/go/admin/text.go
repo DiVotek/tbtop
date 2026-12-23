@@ -1,6 +1,6 @@
 package admin
 
-/* Host texts (Panel.Strings, then the host's lang/*.json) are translated as a node is serialized, so a
+/* Host texts (the host's lang/*.json) are translated as a node is serialized, so a
 builder made without a request (NewS(nil)) still shows the request's
 language. Only the display texts of the node itself are looked at, never its
 data: a form value or a record that equals a key stays as stored. */

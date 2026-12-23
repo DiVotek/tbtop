@@ -204,30 +204,12 @@ type Panel struct {
 	// Every panel request runs in the UI locale it picked (lang.WithLocale):
 	// lang.Get, the framework's own messages and the mails a request sends
 	// (password reset, email verification) follow the panel's language.
-	Locale string
-	// Messages override the bundled UI strings by locale and key, and are sent
-	// to the client: Messages["uk"]["action.save"] = "Зберегти". Prefer the
-	// app's lang files: the bundled catalog is registered with the framework,
-	// so "action.save" in lang/uk.json overrides it, and a lang/<locale>.json
-	// with its keys adds a language. Messages win over both.
-	Messages map[string]map[string]string
-	// ValidationMessages override validation messages by locale and rule
-	// ("required", "max.string"). Without one, a rule's message is Laravel's
-	// English template translated by the app's lang/*.json, which
-	// `laravel lang:publish uk` fills with every template.
-	ValidationMessages map[string]map[string]string
-	// Strings are the host's own texts by UI locale: a label, helper text,
-	// placeholder, title or static option label that equals a key here is
-	// shown translated (Strings["uk"]["blocks.hero"] = "Банер"). The request's
-	// locale is used, else Locale's dictionary. Unlike Messages they never
-	// override package strings and are not sent to the client.
 	//
-	// A text that is no key here goes through lang.Get in the panel's UI
-	// locale, so a label written in English ("Title") reads from the app's
-	// lang/uk.json like every other text of a Laravel for Go application, and
-	// stays as written without a translation. Prefer the lang files; Strings
-	// is for keyed texts ("blocks.hero") a package ships with its own words.
-	Strings map[string]map[string]string
+	// Texts follow the app's lang files: a label, title or option written in
+	// English ("Title") reads from lang/uk.json in the panel's UI locale, and
+	// the panel's own words are keys under the "tbtop::" prefix there
+	// ("tbtop::action.save": "Store" in lang/en.json).
+	Locale string
 	// ContentLocales are the locales translatable fields hold, the first (or
 	// DefaultContentLocale) the default.
 	ContentLocales       []string
