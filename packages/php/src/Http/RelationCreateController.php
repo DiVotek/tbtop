@@ -90,28 +90,46 @@ final class RelationCreateController
         assert($query instanceof Closure);
         $builder = $query($deps);
         assert($builder instanceof Builder);
-        // The where() clauses are not copied onto the new row, so a scoped query
-        // would save outside its own scope (a tenant, an active flag). Global
-        // scopes add theirs only in applyScopes(); SoftDeletes is left out, since
-        // a new row is never trashed.
+        self::assertUnscoped($field, $builder);
+
+        $model = $builder->getModel()->newInstance();
+        self::assertFillable($field, $model, $validated);
+        $model->fill($validated)->save();
+
+        return $model;
+    }
+
+    /**
+     * The where() clauses are not copied onto the new row, so a scoped query
+     * would save outside its own scope (a tenant, an active flag). Global
+     * scopes add theirs only in applyScopes(); SoftDeletes is left out, since
+     * a new row is never trashed.
+     *
+     * @param  Builder<Model>  $builder
+     */
+    private static function assertUnscoped(Relation $field, Builder $builder): void
+    {
         $scoped = (clone $builder)->withoutGlobalScope(SoftDeletingScope::class)->applyScopes();
         if ($scoped->getQuery()->wheres !== []) {
             throw new LogicException(
                 "Relation field \"{$field->name}\" has a where() in query(): pass creatable() a closure that sets those columns.",
             );
         }
+    }
 
-        $model = $builder->getModel()->newInstance();
-        // The model's mass-assignment rules stay in force, but loudly: fill()
-        // would drop a guarded key in silence and save a row without it.
+    /**
+     * The model's mass-assignment rules stay in force, but loudly: fill()
+     * would drop a guarded key in silence and save a row without it.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private static function assertFillable(Relation $field, Model $model, array $validated): void
+    {
         $guarded = array_values(array_filter(array_keys($validated), fn (string $key) => ! $model->isFillable($key)));
         if ($guarded !== []) {
             throw new LogicException(
                 "Relation field \"{$field->name}\": ".implode(', ', $guarded).' is not fillable on '.$model::class.': add it to $fillable or pass creatable() a closure.',
             );
         }
-        $model->fill($validated)->save();
-
-        return $model;
     }
 }
