@@ -258,6 +258,8 @@ type GroupOpts struct {
 }
 
 // Groups groups contiguous rows by a column; needs DefaultSort(column) first.
+// The client draws no group headers while rows can be dragged (Reorderable):
+// put grouping and dragging on different tabs.
 func (t *TableBuilder) Groups(column string, opts ...GroupOpts) *TableBuilder {
 	field, _ := t.DefaultSortSpec()
 	if field != column {
@@ -365,7 +367,9 @@ func (t *TableBuilder) OpenRecordURLInNewTab(state ...bool) *TableBuilder {
 }
 
 // Reorderable is drag-and-drop reordering persisted to a column, which becomes the default sort.
-// Without using the driver writes each id's index to the column.
+// Without using the driver writes each id's index on the current page to the
+// column, so on a paginated table pages reuse the same numbers: pass using, or
+// show every row on one page.
 func (t *TableBuilder) Reorderable(column string, using ...ReorderUsing) *TableBuilder {
 	if column == "" {
 		column = "sort_order"
