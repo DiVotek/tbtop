@@ -223,21 +223,35 @@ func (c *endpointCtx) withBulkSelection(name string, payload map[string]any, bas
 	if !found || table.QueryClosure() == nil || !table.HasBulkAction(c.ctx(), name) {
 		return base, nil
 	}
+	if bulk["all"] != true {
+		return c.checkedSelection(table, base), nil
+	}
+
+	return c.allMatchingSelection(table, bulk, base)
+}
+
+// checkedSelection scopes the action's records to the checked keys.
+func (c *endpointCtx) checkedSelection(table *TableBuilder, base *ActionCtx) *ActionCtx {
 	driver := c.panel.driver(table)
 	keyName := driver.KeyName()
-	if bulk["all"] != true {
-		keys := base.Selection
-		base.records = func() (any, error) {
-			query, err := table.QueryClosure()(base.Ctx)
-			if err != nil {
-				return nil, err
-			}
-
-			return driver.Where(query, Clause{Target: Target{Field: keyName}, Op: "in", Value: keys})
+	keys := base.Selection
+	base.records = func() (any, error) {
+		query, err := table.QueryClosure()(base.Ctx)
+		if err != nil {
+			return nil, err
 		}
 
-		return base, nil
+		return driver.Where(query, Clause{Target: Target{Field: keyName}, Op: "in", Value: keys})
 	}
+
+	return base
+}
+
+// allMatchingSelection selects every key matching the table's state, replayed from
+// the bulk payload's query string without its paging.
+func (c *endpointCtx) allMatchingSelection(table *TableBuilder, bulk map[string]any, base *ActionCtx) (*ActionCtx, error) {
+	driver := c.panel.driver(table)
+	keyName := driver.KeyName()
 	params := map[string]any{}
 	if raw, ok := bulk["query"].(string); ok && raw != "" {
 		if values, err := url.ParseQuery(raw); err == nil {
