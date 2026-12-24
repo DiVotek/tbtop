@@ -39,12 +39,32 @@ function $alignOf(node: LexicalNode): ElementFormatType {
 	return $isElementNode(block) ? block.getFormatType() : "";
 }
 
+function listTag(list: ListNode): string {
+	return list.getListType() === "number" ? "ol" : "ul";
+}
+
+/** The block-type select's value for the top-level block under the caret. */
+function $blockTypeOf(anchorNode: LexicalNode): string {
+	const element =
+		anchorNode.getKey() === "root" ? anchorNode : anchorNode.getTopLevelElementOrThrow();
+	if ($isHeadingNode(element)) {
+		return element.getTag();
+	}
+	if ($isListNode(element)) {
+		return listTag(element);
+	}
+	if ($isCodeNode(element)) {
+		return "code";
+	}
+	const parentList = $getNearestNodeOfType(anchorNode, ListNode);
+	return parentList ? listTag(parentList) : element.getType();
+}
+
 // Extracted from the toolbar component: derives active/pressed button state
 // from the current Lexical selection on every editor update.
 export function useToolbarState(editor: LexicalEditor): ToolbarState {
 	const [state, setState] = useState<ToolbarState>(INITIAL_TOOLBAR_STATE);
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Lexical selection-state wiring
 	const updateToolbar = useCallback(() => {
 		const selection = $getSelection();
 		if (!$isRangeSelection(selection)) {
@@ -53,25 +73,6 @@ export function useToolbarState(editor: LexicalEditor): ToolbarState {
 		}
 
 		const anchorNode = selection.anchor.getNode();
-		const element =
-			anchorNode.getKey() === "root" ? anchorNode : anchorNode.getTopLevelElementOrThrow();
-
-		let blockType: string;
-		if ($isHeadingNode(element)) {
-			blockType = element.getTag();
-		} else if ($isListNode(element)) {
-			blockType = element.getListType() === "number" ? "ol" : "ul";
-		} else if ($isCodeNode(element)) {
-			blockType = "code";
-		} else {
-			const parentList = $getNearestNodeOfType(anchorNode, ListNode);
-			if (parentList) {
-				blockType = parentList.getListType() === "number" ? "ol" : "ul";
-			} else {
-				blockType = element.getType();
-			}
-		}
-
 		const parent = anchorNode.getParent();
 		setState({
 			isBold: selection.hasFormat("bold"),
@@ -79,7 +80,7 @@ export function useToolbarState(editor: LexicalEditor): ToolbarState {
 			isUnderline: selection.hasFormat("underline"),
 			isStrikethrough: selection.hasFormat("strikethrough"),
 			isLink: $isLinkNode(parent) || $isLinkNode(anchorNode),
-			blockType,
+			blockType: $blockTypeOf(anchorNode),
 			align: $alignOf(anchorNode),
 			inTable: $findMatchingParent(anchorNode, $isTableCellNode) !== null,
 		});
