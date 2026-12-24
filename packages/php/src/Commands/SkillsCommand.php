@@ -24,15 +24,20 @@ class SkillsCommand extends Command
 
     public function handle(SkillInstaller $installer): int
     {
-        $dir = base_path((string) $this->option('dir'));
+        $dir = $this->skillsDir();
         $skills = $installer->skills();
-        $stale = [];
+        if ($skills === []) {
+            $this->components->error('No skills in '.SkillInstaller::source().': the tbtop/admin install is incomplete.');
 
+            return self::FAILURE;
+        }
+        $stale = [];
         foreach ($skills as $name => $from) {
             $target = $dir.'/'.$name;
             $state = $installer->state($from, $target);
             if ($state === 'own') {
-                $this->components->warn("{$target} is the app's own skill (no ".SkillInstaller::MARKER.'): left as it is.');
+                $this->components->warn("{$target} is the app's own skill (no ".SkillInstaller::MARKER.'): left as it is and not listed.');
+                unset($skills[$name]);
             } elseif ($state !== 'current' && $this->option('check')) {
                 $stale[] = $name;
             } elseif ($state !== 'current') {
@@ -40,18 +45,10 @@ class SkillsCommand extends Command
                 $this->components->info(($state === 'missing' ? 'Installed ' : 'Updated ').$target);
             }
         }
-        foreach ($installer->stale($dir, array_keys($skills)) as $name) {
-            if ($this->option('check')) {
-                $stale[] = $name;
-
-                continue;
-            }
-            $installer->remove($dir.'/'.$name);
-            $this->components->info("Removed {$dir}/{$name}: the package no longer ships it.");
-        }
+        $stale = [...$stale, ...$this->removeStale($installer, $dir, array_keys($installer->skills()))];
 
         try {
-            if ($this->syncAgentsFile($skills)) {
+            if ($this->syncAgentsFile($skills, $dir)) {
                 $stale[] = (string) $this->option('agents');
             }
         } catch (RuntimeException $e) {
@@ -72,12 +69,43 @@ class SkillsCommand extends Command
         return self::SUCCESS;
     }
 
+    /** The skills folder: --dir under the app root, as given when absolute; empty is the default. */
+    private function skillsDir(): string
+    {
+        $option = (string) $this->option('dir');
+        if ($option === '') {
+            $option = '.agents/skills';
+        }
+
+        return preg_match('#^([a-zA-Z]:)?[/\\\\]#', $option) === 1 ? rtrim($option, '/\\') : base_path($option);
+    }
+
+    /**
+     * Removes marked copies the package no longer ships; with --check only returns their names.
+     *
+     * @param  list<string>  $shipped
+     * @return list<string>
+     */
+    private function removeStale(SkillInstaller $installer, string $dir, array $shipped): array
+    {
+        $names = $installer->stale($dir, $shipped);
+        if ($this->option('check')) {
+            return $names;
+        }
+        foreach ($names as $name) {
+            $installer->remove($dir.'/'.$name);
+            $this->components->info("Removed {$dir}/{$name}: the package no longer ships it.");
+        }
+
+        return [];
+    }
+
     /**
      * Writes the skills block of the agents file; with --check only reports whether it is stale.
      *
      * @param  array<string, string>  $skills
      */
-    private function syncAgentsFile(array $skills): bool
+    private function syncAgentsFile(array $skills, string $dir): bool
     {
         $option = (string) $this->option('agents');
         if ($option === '') {
@@ -87,7 +115,7 @@ class SkillsCommand extends Command
         $path = base_path($option);
         $links = [];
         foreach (array_keys($skills) as $name) {
-            $links[$name] = self::relative(dirname($path), base_path((string) $this->option('dir')).'/'.$name.'/SKILL.md');
+            $links[$name] = self::relative(dirname($path), $dir.'/'.$name.'/SKILL.md');
         }
         $block = AgentsFile::block($links, fn (string $name): string => AgentsFile::description($files->get($skills[$name].'/SKILL.md')));
         $current = $files->exists($path) ? $files->get($path) : '';

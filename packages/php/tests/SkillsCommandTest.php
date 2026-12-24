@@ -61,3 +61,20 @@ it('leaves AGENTS.md alone with an empty --agents and stops on a broken block', 
     expect(File::get($agents))->toBe("<!-- BEGIN tbtop:skills: x -->\n");
     $this->artisan('tbtop:skills', skillsArgs())->assertFailed()->expectsOutputToContain('no end marker');
 });
+
+it('does not list a same-named skill of the app\'s own in AGENTS.md', function () {
+    $skills = base_path(SKILLS_SCRATCH.'/.agents/skills');
+    File::ensureDirectoryExists($skills.'/tbtop-admin');
+    File::put($skills.'/tbtop-admin/SKILL.md', "---\nname: tbtop-admin\ndescription: Mine.\n---\n");
+
+    $this->artisan('tbtop:skills', skillsArgs())->assertSuccessful();
+    expect(File::get(base_path(SKILLS_SCRATCH.'/AGENTS.md')))->not->toContain('tbtop-admin/SKILL.md');
+});
+
+it('takes an absolute --dir as given', function () {
+    $dir = base_path(SKILLS_SCRATCH.'/elsewhere');
+
+    $this->artisan('tbtop:skills', skillsArgs(['--dir' => $dir]))->assertSuccessful();
+    expect(File::exists($dir.'/tbtop-admin/SKILL.md'))->toBeTrue()
+        ->and(File::get(base_path(SKILLS_SCRATCH.'/AGENTS.md')))->toContain('(elsewhere/tbtop-admin/SKILL.md)');
+});

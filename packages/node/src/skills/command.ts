@@ -29,11 +29,17 @@ export async function installSkills(
 	cwd: string,
 	opts: SkillsOptions = {},
 ): Promise<SkillsRun> {
-	const dir = resolve(cwd, opts.dir ?? ".agents/skills");
+	const dir = resolve(cwd, opts.dir || ".agents/skills");
 	const skills = await shippedSkills(source);
+	if (Object.keys(skills).length === 0) {
+		throw new Error(`No skills in ${source}: the @tbtop/admin install is incomplete.`);
+	}
 	const run: SkillsRun = { stale: [], log: [] };
+	const listed: Record<string, string> = {};
 	for (const [name, from] of Object.entries(skills)) {
-		await syncSkill({ name, from, target: join(dir, name) }, { opts, run });
+		if (await syncSkill({ name, from, target: join(dir, name) }, { opts, run })) {
+			listed[name] = from;
+		}
 	}
 	for (const name of await staleSkills(dir, Object.keys(skills))) {
 		if (opts.check) {
@@ -43,7 +49,7 @@ export async function installSkills(
 		await rm(join(dir, name), { recursive: true, force: true });
 		run.log.push(`Removed ${join(dir, name)}: the package no longer ships it.`);
 	}
-	await syncAgentsFile(skills, dir, { cwd, opts, run });
+	await syncAgentsFile(listed, dir, { cwd, opts, run });
 	run.stale.sort();
 	return run;
 }
@@ -56,16 +62,21 @@ interface Step {
 async function syncSkill(
 	{ name, from, target }: { name: string; from: string; target: string },
 	{ opts, run }: Step,
-): Promise<void> {
+): Promise<boolean> {
 	const state = await skillState(from, target);
 	if (state === "own") {
-		run.log.push(`${target} is the app's own skill (no ${SKILL_MARKER}): left as it is.`);
-	} else if (state !== "current" && opts.check) {
+		run.log.push(
+			`${target} is the app's own skill (no ${SKILL_MARKER}): left as it is and not listed.`,
+		);
+		return false;
+	}
+	if (state !== "current" && opts.check) {
 		run.stale.push(name);
 	} else if (state !== "current") {
 		await writeSkill(from, target);
 		run.log.push(`${state === "missing" ? "Installed" : "Updated"} ${target}`);
 	}
+	return true;
 }
 
 async function syncAgentsFile(

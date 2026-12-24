@@ -71,6 +71,23 @@ describe("installSkills", () => {
 		expect(await present("AGENTS.md")).toBe(false);
 	});
 
+	test("does not list a same-named skill of the app's own, and an empty dir is the default", async () => {
+		await mkdir(join(app, ".agents/skills/demo"), { recursive: true });
+		await writeFile(join(app, ".agents/skills/demo/SKILL.md"), "mine");
+		await installSkills(source, app, { dir: "" });
+		expect(await read("AGENTS.md")).not.toContain("demo/SKILL.md");
+		expect(await present("demo")).toBe(false);
+	});
+
+	test("refuses a package without skills before touching the app", async () => {
+		await mkdir(join(app, ".agents/skills/old"), { recursive: true });
+		await writeFile(join(app, ".agents/skills/old/.installed-by-tbtop-admin-skills"), "");
+		await expect(installSkills(join(root, "missing"), app)).rejects.toThrow(
+			"install is incomplete",
+		);
+		expect(await present(".agents/skills/old")).toBe(true);
+	});
+
 	test("refuses an AGENTS.md block without its end marker", async () => {
 		await writeFile(join(app, "AGENTS.md"), "<!-- BEGIN tbtop-admin skills: broken\n");
 		await expect(installSkills(source, app)).rejects.toThrow("no end marker");

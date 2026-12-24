@@ -80,3 +80,14 @@ fn refuses_a_block_without_its_end_marker() {
     let err = install_skills(&app, skills(), Some(Path::new("AGENTS.md")), false).unwrap_err();
     assert!(err.to_string().contains("no end marker"));
 }
+
+#[test]
+fn does_not_list_a_same_named_skill_of_the_apps_own_and_an_empty_dir_is_the_default() {
+    let app = app();
+    fs::create_dir_all(app.join(".agents/skills/tbtop-admin")).unwrap();
+    fs::write(app.join(".agents/skills/tbtop-admin/SKILL.md"), "mine").unwrap();
+    install_skills(&app, Path::new(""), Some(Path::new("AGENTS.md")), false).unwrap();
+    let agents = fs::read_to_string(app.join("AGENTS.md")).unwrap();
+    assert!(!agents.contains("tbtop-admin/SKILL.md"));
+    assert!(!app.join("tbtop-admin").exists());
+}

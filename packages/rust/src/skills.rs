@@ -100,8 +100,13 @@ pub fn install_skills(
     agents: Option<&Path>,
     check: bool,
 ) -> io::Result<SkillsRun> {
-    let dir = root.join(dir);
+    let dir = if dir.as_os_str().is_empty() {
+        root.join(".agents/skills")
+    } else {
+        root.join(dir)
+    };
     let mut run = SkillsRun::default();
+    let mut listed = Vec::new();
     for (name, skill) in SKILLS {
         let target = dir.join(name);
         let files = files(skill);
@@ -109,15 +114,17 @@ pub fn install_skills(
             "Installed"
         } else if !target.join(MARKER).is_file() {
             run.warnings.push(format!(
-                "{} is the app's own skill (no {MARKER}): left as it is.",
+                "{} is the app's own skill (no {MARKER}): left as it is and not listed.",
                 target.display()
             ));
             continue;
         } else if read_tree(&target)? == files {
+            listed.push(*name);
             continue;
         } else {
             "Updated"
         };
+        listed.push(*name);
         if check {
             run.stale.push((*name).to_owned());
         } else {
@@ -127,7 +134,7 @@ pub fn install_skills(
     }
     remove_stale(&dir, check, &mut run)?;
     if let Some(agents) = agents {
-        sync_agents_file(&root.join(agents), &dir, check, &mut run)?;
+        sync_agents_file(&root.join(agents), &dir, &listed, check, &mut run)?;
     }
     run.stale.sort();
     Ok(run)
@@ -159,10 +166,17 @@ fn remove_stale(dir: &Path, check: bool, run: &mut SkillsRun) -> io::Result<()> 
     Ok(())
 }
 
-fn sync_agents_file(path: &Path, dir: &Path, check: bool, run: &mut SkillsRun) -> io::Result<()> {
+fn sync_agents_file(
+    path: &Path,
+    dir: &Path,
+    listed: &[&str],
+    check: bool,
+    run: &mut SkillsRun,
+) -> io::Result<()> {
     let from = path.parent().unwrap_or(Path::new(""));
     let lines: Vec<String> = SKILLS
         .iter()
+        .filter(|(name, _)| listed.contains(name))
         .map(|(name, skill)| {
             let link = relative(from, &dir.join(name).join("SKILL.md"));
             let text = files(skill)
