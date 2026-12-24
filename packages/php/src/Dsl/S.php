@@ -289,9 +289,8 @@ final class S
      * uppercase muted label. Omitted = current stack render), 'class' (extra
      * Tailwind classes merged onto the section's root element). All variants
      * retain the same description, icon, actions, aside, and collapsible
-     * behavior; the variant changes visual chrome only. Deprecated (removed in
-     * 1.0): 'action' (['label' => string, 'url' => string]) — rewritten into one
-     * link-styled 'actions' entry; cannot be combined with 'actions'.
+     * behavior; the variant changes visual chrome only. The 'action' key was
+     * removed in 0.10 and throws: use 'actions'.
      *
      * @param  array<string, mixed>  $opts
      * @param  list<mixed>  $children

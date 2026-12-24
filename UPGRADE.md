@@ -124,6 +124,10 @@ grey) before 0.10.1. Rebuild them once after upgrading, from a command or a one-
 
 ```go
 res, err := panel.RegenerateMedia(ctx, nil, true) // nil = every profile, true = rebuild existing
+if err != nil {
+	return err
+}
+log.Printf("rebuilt %d media, %d variants, %d failed", res.Media, res.Variants, len(res.Failed))
 ```
 
 Only a Go site with a media library and WebP uploads needs this; PHP and Node were not affected.
