@@ -284,8 +284,25 @@ final class Stat implements JsonSerializable
             );
         }
 
-        $options = ['label' => $this->label, 'value' => $this->resolveValue($this->defaultParams())];
+        $options = [
+            'label' => $this->label,
+            'value' => $this->resolveValue($this->defaultParams()),
+            ...$this->presentationOptions(),
+            ...$this->behaviourOptions(),
+        ];
 
+        return (new Node('stat', [...$options, ...$this->iconOption(), ...$this->tooltipOption()], null, $this->resolvedMeta()))
+            ->when($this->isIncluded());
+    }
+
+    /**
+     * Description, trend, delta, colour and sparkline, each only when set.
+     *
+     * @return array<string, mixed>
+     */
+    private function presentationOptions(): array
+    {
+        $options = [];
         $description = $this->resolveOpt($this->description);
         if ($description !== null) {
             $options['description'] = $description;
@@ -315,6 +332,18 @@ final class Stat implements JsonSerializable
         if ($this->sparklineColor !== null) {
             $options['sparklineColor'] = $this->resolveOpt($this->sparklineColor);
         }
+
+        return $options;
+    }
+
+    /**
+     * Link, polling, inline params and the async source, each only when set.
+     *
+     * @return array<string, mixed>
+     */
+    private function behaviourOptions(): array
+    {
+        $options = [];
         if ($this->url !== null) {
             $options['url'] = $this->url;
             if ($this->newTab) {
@@ -331,8 +360,7 @@ final class Stat implements JsonSerializable
             $options['source'] = $this->label;
         }
 
-        return (new Node('stat', [...$options, ...$this->iconOption(), ...$this->tooltipOption()], null, $this->resolvedMeta()))
-            ->when($this->isIncluded());
+        return $options;
     }
 
     /** @return array<string, mixed> */
