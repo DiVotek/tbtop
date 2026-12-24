@@ -158,8 +158,8 @@ final class DisplayValueBlock implements JsonSerializable
      * is an inline map ['new' => ['label' => 'New', 'color' => Color::Info]]
      * (both keys optional) or an enum class (HasLabel/HasColor, keyed by
      * ->value, ->name for a pure enum). An unmatched value renders as stored,
-     * in gray. The color-only map ['paid' => Color::Success] is deprecated
-     * (removed in 1.0).
+     * in gray. The color-only map ['paid' => Color::Success] was removed in
+     * 0.10 and throws.
      *
      * @param  array<array-key, array{label?: string|null, color?: Color|string|null}|Color|string>|class-string<UnitEnum>  $map  value → descriptor (or a deprecated bare color), or an enum class
      */

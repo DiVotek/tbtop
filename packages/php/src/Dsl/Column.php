@@ -600,7 +600,7 @@ final class Column implements JsonSerializable
      * Color::Info]] (both keys optional), or an enum class (HasLabel/HasColor,
      * keyed by ->value, ->name for a pure enum; no label → the case name). A
      * value without a label shows as stored, without a color in gray. The
-     * color-only map ['paid' => Color::Success] is deprecated (removed in 1.0).
+     * color-only map ['paid' => Color::Success] was removed in 0.10 and throws.
      *
      * @param  array<array-key, array{label?: string|null, color?: Color|string|null}|Color|string>|class-string<UnitEnum>  $map  value → descriptor (or a deprecated bare color), or an enum class
      */

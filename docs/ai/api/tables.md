@@ -55,7 +55,7 @@ The table builder, its columns, column summaries, and filter tabs.
 |---|---|
 | `align(string $align): static` | Horizontal alignment of the cell content and header. |
 | `alt(string $alt): static` | Alt text for the image thumbnail. |
-| `badge(array\|string $map): static` | Render the cell as a colored badge; sets kind = 'badge'. $map keys by the stored value: an inline map ['new' => ['label' => 'New', 'color' => Color::Info]] (both keys optional), or an enum class (HasLabel/HasColor, keyed by ->value, ->name for a pure enum; no label → the case name). A value without a label shows as stored, without a color in gray. The color-only map ['paid' => Color::Success] is deprecated (removed in 1.0). |
+| `badge(array\|string $map): static` | Render the cell as a colored badge; sets kind = 'badge'. $map keys by the stored value: an inline map ['new' => ['label' => 'New', 'color' => Color::Info]] (both keys optional), or an enum class (HasLabel/HasColor, keyed by ->value, ->name for a pure enum; no label → the case name). A value without a label shows as stored, without a color in gray. The color-only map ['paid' => Color::Success] was removed in 0.10 and throws. |
 | `boolean(?string $trueIcon = null, ?string $falseIcon = null, Color\|string\|null $trueColor = null, Color\|string\|null $falseColor = null): static` | Kind sugar: sets kind = 'boolean' with optional icon/color overrides for true/false; the client renders the icon, no server formatting involved. |
 | `circular(): static` | Circular shape. Last shape call wins. |
 | `color(): static` | Render the column value as a color swatch; sets kind = 'color'. |
