@@ -40,7 +40,11 @@ export class Client {
 		return this.send(url, {
 			method: "POST",
 			body: JSON.stringify(data),
-			headers: { ...this.inertia(), "content-type": "application/json", referer: abs(from) },
+			headers: {
+				...this.inertia(),
+				"content-type": "application/json",
+				referer: absoluteUrl(from),
+			},
 		});
 	}
 
@@ -74,7 +78,7 @@ export class Client {
 		if (this.cookies.size > 0) {
 			headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
 		}
-		const request = actAs(new Request(abs(url), { ...init, headers }), this.user);
+		const request = actAs(new Request(absoluteUrl(url), { ...init, headers }), this.user);
 		const response =
 			(await this.admin.handle(request)) ?? new Response("Not found", { status: 404 });
 		this.keep(response.headers.getSetCookie());
@@ -96,7 +100,8 @@ export class Client {
 	}
 }
 
-const abs = (url: string) => new URL(url, ORIGIN).href;
+/** `url` resolved against the tester's origin, as the requests carry it. */
+export const absoluteUrl = (url: string): string => new URL(url, ORIGIN).href;
 
 function parse(text: string): unknown {
 	try {
