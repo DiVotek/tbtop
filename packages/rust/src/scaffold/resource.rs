@@ -692,53 +692,64 @@ pub fn add_to_panel(src: &str, module: &str, items: &[String]) -> Result<Option<
     }
     let mut next = src.to_string();
     if !missing.is_empty() {
-        let start = next
-            .find("fn pages()")
-            .ok_or("no `fn pages()` in the panel module")?;
-        let open = start
-            + next[start..]
-                .find("vec![")
-                .ok_or("`fn pages()` does not return a `vec![..]`")?
-            + "vec![".len();
-        let close =
-            open + matching_bracket(&next[open..]).ok_or("unclosed `vec![` in `fn pages()`")?;
-        // Before the closing bracket's line, indented as the list's items.
-        let line_start = next[..close].rfind('\n').map_or(close, |i| i + 1);
-        let inline = next[line_start..close].trim().is_empty();
-        let mut insert = String::new();
-        if inline {
-            let indent = &next[line_start..close];
-            for item in &missing {
-                let _ = writeln!(insert, "{indent}    {item},");
-            }
-            next.insert_str(line_start, &insert);
-        } else {
-            let before = next[open..close].trim_end();
-            let comma = if before.is_empty() || before.ends_with(',') {
-                ""
-            } else {
-                ","
-            };
-            for item in &missing {
-                let _ = write!(insert, " {item},");
-            }
-            next.insert_str(
-                open + next[open..close].trim_end().len(),
-                &format!("{comma}{insert}"),
-            );
-        }
+        insert_page_items(&mut next, &missing)?;
     }
     if !has_mod {
-        let lines: Vec<&str> = next.lines().collect();
-        let at = lines
-            .iter()
-            .position(|line| line.starts_with("mod ") || line.starts_with("pub mod "))
-            .unwrap_or(0);
-        let mut lines: Vec<String> = lines.into_iter().map(str::to_string).collect();
-        lines.insert(at, mod_line);
-        next = lines.join("\n") + "\n";
+        next = insert_mod_line(&next, mod_line);
     }
     Ok(Some(next))
+}
+
+/// Appends `missing` to the `vec![..]` that `fn pages()` returns, one per line when the
+/// list's closing bracket has its own line, else inline after its last item.
+fn insert_page_items(next: &mut String, missing: &[&String]) -> Result<(), String> {
+    let start = next
+        .find("fn pages()")
+        .ok_or("no `fn pages()` in the panel module")?;
+    let open = start
+        + next[start..]
+            .find("vec![")
+            .ok_or("`fn pages()` does not return a `vec![..]`")?
+        + "vec![".len();
+    let close = open + matching_bracket(&next[open..]).ok_or("unclosed `vec![` in `fn pages()`")?;
+    // Before the closing bracket's line, indented as the list's items.
+    let line_start = next[..close].rfind('\n').map_or(close, |i| i + 1);
+    let inline = next[line_start..close].trim().is_empty();
+    let mut insert = String::new();
+    if inline {
+        let indent = &next[line_start..close];
+        for item in missing {
+            let _ = writeln!(insert, "{indent}    {item},");
+        }
+        next.insert_str(line_start, &insert);
+    } else {
+        let before = next[open..close].trim_end();
+        let comma = if before.is_empty() || before.ends_with(',') {
+            ""
+        } else {
+            ","
+        };
+        for item in missing {
+            let _ = write!(insert, " {item},");
+        }
+        next.insert_str(
+            open + next[open..close].trim_end().len(),
+            &format!("{comma}{insert}"),
+        );
+    }
+    Ok(())
+}
+
+/// `src` with `mod_line` before its first `mod` declaration, or at the top when it has none.
+fn insert_mod_line(src: &str, mod_line: String) -> String {
+    let lines: Vec<&str> = src.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.starts_with("mod ") || line.starts_with("pub mod "))
+        .unwrap_or(0);
+    let mut lines: Vec<String> = lines.into_iter().map(str::to_string).collect();
+    lines.insert(at, mod_line);
+    lines.join("\n") + "\n"
 }
 
 /// The offset of the `]` that closes a list starting at `src[0]`.
