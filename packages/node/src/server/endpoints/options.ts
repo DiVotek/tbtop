@@ -1,12 +1,11 @@
 import type { Select } from "../../dsl";
 import { phpString } from "../../dsl/options";
+import { type Bag, isBag } from "../bag";
 
-type Bag = Record<string, unknown>;
 type Option = { value: string; label: string; display?: unknown };
 
 const scalar = (v: unknown): v is string | number | boolean =>
 	["string", "number", "boolean"].includes(typeof v);
-const isBag = (v: unknown): v is Bag => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /** Only the declared dependsOn() keys, as strings: the bag is browser-supplied (DependencyPayload.php). */
 export function readDeps(body: Bag, allowed: string[]): Record<string, string> {

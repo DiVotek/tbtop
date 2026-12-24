@@ -1,3 +1,4 @@
+import { isBag } from "../bag";
 import type { ToolResult } from "./answer";
 
 /** One MCP tool: what tools/list shows, and its call. */
@@ -41,9 +42,6 @@ export const rpcError = (error: { id: Id; code: number; message: string }, statu
 
 const accepted = () => new Response(null, { status: 202 });
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-	value !== null && typeof value === "object" && !Array.isArray(value);
-
 /**
  * Streamable HTTP, stateless (what laravel/mcp's web transport answers): a
  * POST carries one JSON-RPC message, or a batch of them (2025-03-26), and
@@ -72,7 +70,7 @@ export async function serveRpc(request: Request, server: McpServerInfo): Promise
 
 /** One message's answer; null for a notification or a response the client sends back. */
 async function handle(message: unknown, server: McpServerInfo): Promise<unknown> {
-	if (!isObject(message) || message.jsonrpc !== "2.0") {
+	if (!isBag(message) || message.jsonrpc !== "2.0") {
 		return errorBody({ id: null, code: -32600, message: "Invalid JSON-RPC request." });
 	}
 	if (typeof message.method !== "string") {
@@ -89,7 +87,7 @@ async function handle(message: unknown, server: McpServerInfo): Promise<unknown>
 
 async function dispatch(message: Message & { method: string }, server: McpServerInfo) {
 	const id = message.id ?? null;
-	const params = isObject(message.params) ? message.params : {};
+	const params = isBag(message.params) ? message.params : {};
 	const result = (value: unknown) => ({ jsonrpc: "2.0", id, result: value });
 	switch (message.method) {
 		case "initialize":
@@ -107,7 +105,7 @@ async function dispatch(message: Message & { method: string }, server: McpServer
 					message: `Unknown tool "${String(params.name)}".`,
 				});
 			}
-			return result(await tool.call(isObject(params.arguments) ? params.arguments : {}));
+			return result(await tool.call(isBag(params.arguments) ? params.arguments : {}));
 		}
 		default:
 			return errorBody({
