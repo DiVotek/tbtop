@@ -116,27 +116,39 @@ func runTable(st tableStep) (*TablePage, error) {
 			return nil, err
 		}
 	}
-	if st.table.IsSimplePagination() {
-		more := len(rows) >= perPage
-		if more {
-			probe := Window{Offset: page * perPage, Limit: 1, Select: []Target{{Field: st.driver.KeyName()}}}
-			next, err := st.driver.Rows(st.ctx, query, probe)
-			if err != nil {
-				return nil, err
-			}
-			more = len(next) > 0
-		}
-		result.HasMore = &more
-	} else {
-		total, err := st.driver.Count(st.ctx, query)
-		if err != nil {
-			return nil, err
-		}
-		result.Total = &total
+	if err := st.paginate(result, query, len(rows)); err != nil {
+		return nil, err
 	}
 	result.TabCounts, err = st.countTabs()
 
 	return result, err
+}
+
+// paginate sets the page's HasMore (simple pagination: a one-row probe past a
+// full page) or its Total.
+func (st tableStep) paginate(result *TablePage, query any, fetched int) error {
+	page, perPage := result.Page, result.PerPage
+	if !st.table.IsSimplePagination() {
+		total, err := st.driver.Count(st.ctx, query)
+		if err != nil {
+			return err
+		}
+		result.Total = &total
+
+		return nil
+	}
+	more := fetched >= perPage
+	if more {
+		probe := Window{Offset: page * perPage, Limit: 1, Select: []Target{{Field: st.driver.KeyName()}}}
+		next, err := st.driver.Rows(st.ctx, query, probe)
+		if err != nil {
+			return err
+		}
+		more = len(next) > 0
+	}
+	result.HasMore = &more
+
+	return nil
 }
 
 // projectionTargets: the visible leaf columns, the group column and Selects; the
