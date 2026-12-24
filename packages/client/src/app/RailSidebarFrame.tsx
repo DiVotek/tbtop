@@ -3,7 +3,7 @@ import { OrientationProvider, useChromeData } from "./chromeContext";
 import { useDensity } from "./densityContext";
 import { ActiveGroupPanel } from "./railNav";
 import { SidebarDrawer } from "./SidebarDrawer";
-import type { ShellFrameProps } from "./shellFrames";
+import { HEADER_BAR_CLASS, type ShellFrameProps } from "./shellFrames";
 import { ShellMain } from "./shellMain";
 
 /**
@@ -31,7 +31,7 @@ export function RailSidebarFrame({ sidebar, header, footer, children, maxWidth }
 				</aside>
 			)}
 			<div className="flex min-w-0 flex-1 flex-col">
-				<header className="sticky top-0 z-30 flex items-center justify-end gap-3 border-b bg-background px-6 py-3">
+				<header className={cn(HEADER_BAR_CLASS, "justify-end gap-3 px-6 py-3 max-sm:px-4")}>
 					<SidebarDrawer
 						sidebar={
 							<OrientationProvider orientation="rail-drawer">

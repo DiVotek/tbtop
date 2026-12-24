@@ -15,6 +15,15 @@ export interface ShellFrameProps {
 }
 
 /**
+ * Classes every frame's header bar carries. On a phone the bar must fit the
+ * viewport: header actions that have an icon drop their label to the screen
+ * reader (it stays their accessible name), and the profile trigger shows only
+ * its initials (ProfileDropdown).
+ */
+export const HEADER_BAR_CLASS =
+	"sticky top-0 z-30 flex min-w-0 items-center border-b bg-background max-sm:[&_[data-slot=action-label]]:sr-only";
+
+/**
  * Default layout: persistent left sidebar, header strip, mobile drawer. The
  * sidebar is pinned to the viewport (sticky + full height) instead of
  * scrolling with the page; if its nav content overflows, the scrollbar
@@ -33,7 +42,7 @@ export function SidebarFrame({ sidebar, header, footer, children, maxWidth }: Sh
 				<div className="min-h-0 flex-1 overflow-y-auto">{sidebar}</div>
 			</aside>
 			<div className="flex min-w-0 flex-1 flex-col">
-				<header className="sticky top-0 z-30 flex items-center justify-end gap-3 border-b bg-background px-6 py-3">
+				<header className={cn(HEADER_BAR_CLASS, "justify-end gap-3 px-6 py-3 max-sm:px-4")}>
 					<SidebarDrawer sidebar={sidebar} />
 					{header}
 				</header>
@@ -55,12 +64,12 @@ export function SidebarFrame({ sidebar, header, footer, children, maxWidth }: Sh
 export function TopbarFrame({ sidebar, header, footer, children, maxWidth }: ShellFrameProps) {
 	return (
 		<div className="flex min-h-screen flex-col bg-background text-foreground">
-			<header className="sticky top-0 z-30 flex items-center gap-4 border-b bg-background px-4 py-3 lg:px-6">
+			<header className={cn(HEADER_BAR_CLASS, "gap-4 px-4 py-3 lg:px-6")}>
 				<SidebarDrawer sidebar={sidebar} />
 				<div className="hidden min-w-0 flex-1 items-center gap-6 lg:flex [&>*]:contents">
 					<OrientationProvider orientation="horizontal">{sidebar}</OrientationProvider>
 				</div>
-				<div className="ml-auto flex items-center gap-3">{header}</div>
+				<div className="ml-auto flex shrink-0 items-center gap-3">{header}</div>
 			</header>
 			<ShellMain maxWidth={maxWidth}>{children}</ShellMain>
 			{footer && <footer>{footer}</footer>}

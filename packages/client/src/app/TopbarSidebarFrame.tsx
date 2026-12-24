@@ -7,7 +7,7 @@ import { LogoBlock } from "./chromeBlocks";
 import { OrientationProvider } from "./chromeContext";
 import { useDensity } from "./densityContext";
 import { SidebarDrawer } from "./SidebarDrawer";
-import type { ShellFrameProps } from "./shellFrames";
+import { HEADER_BAR_CLASS, type ShellFrameProps } from "./shellFrames";
 import { ShellMain } from "./shellMain";
 
 /**
@@ -35,7 +35,7 @@ export function TopbarSidebarFrame({
 
 	return (
 		<div className="flex min-h-screen flex-col bg-background text-foreground">
-			<header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4">
+			<header className={cn(HEADER_BAR_CLASS, "h-14 shrink-0 gap-2 px-4")}>
 				<Button
 					variant="ghost"
 					size="icon-sm"
@@ -51,8 +51,11 @@ export function TopbarSidebarFrame({
 					<PanelLeftIcon aria-hidden />
 				</Button>
 				<SidebarDrawer sidebar={sidebar} />
-				<LogoBlock />
-				<div className="ml-auto flex items-center gap-2">{header}</div>
+				{/* The brand gives way first on a phone; p-1 keeps its focus ring unclipped. */}
+				<div className="-m-1 min-w-0 truncate p-1">
+					<LogoBlock />
+				</div>
+				<div className="ml-auto flex shrink-0 items-center gap-2">{header}</div>
 			</header>
 			<div className="flex min-h-0 flex-1">
 				{collapsed ? (
