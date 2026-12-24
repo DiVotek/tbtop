@@ -39,7 +39,7 @@ func missingKey(t reflect.Type, segments []string) (string, []string) {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array {
 		t = t.Elem()
 	}
-	if len(segments) == 0 || t.Kind() != reflect.Struct || t.Implements(marshaler) || reflect.PointerTo(t).Implements(marshaler) {
+	if len(segments) == 0 || t.Kind() != reflect.Struct || marshals(t) {
 		return "", nil
 	}
 	for _, f := range structFields(t) {
