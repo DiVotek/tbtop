@@ -1,6 +1,6 @@
 import { Link } from "@inertiajs/react";
 import type { ReactNode } from "react";
-import { isExternalUrl } from "../lib/externalUrl";
+import { isExternalUrl, newTabAttrs } from "../lib/externalUrl";
 
 /**
  * Wraps a whole card (a stat, a linked section) in one link. A grid box, so the
@@ -22,12 +22,7 @@ export function CardLink({
 		"grid rounded-surface-lg outline-none focus-visible:ring-2 focus-visible:ring-ring";
 	if (newTab || isExternalUrl(url)) {
 		return (
-			<a
-				href={url}
-				className={className}
-				data-testid={testId}
-				{...(newTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-			>
+			<a href={url} className={className} data-testid={testId} {...newTabAttrs(newTab)}>
 				{children}
 			</a>
 		);

@@ -17,3 +17,8 @@ export function isExternalUrl(href: string): boolean {
 		return false;
 	}
 }
+
+/** The attributes that open a link in a new tab without handing it `window.opener`; none when off. */
+export function newTabAttrs(newTab: boolean): { target?: "_blank"; rel?: string } {
+	return newTab ? { target: "_blank", rel: "noopener noreferrer" } : {};
+}

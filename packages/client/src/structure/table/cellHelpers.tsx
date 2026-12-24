@@ -4,6 +4,7 @@
  */
 import { type ReactNode, useState } from "react";
 import { cn } from "../../lib/cn";
+import { newTabAttrs } from "../../lib/externalUrl";
 import { Badge } from "../../ui/badge";
 import { colorShapeClass } from "../colorShape";
 import { imageShapeClass } from "../imageShape";
@@ -208,7 +209,7 @@ export function LinkCell({ value, col }: LinkCellProps): ReactNode {
 			href={url}
 			onClick={(e) => e.stopPropagation()}
 			className="inline-flex items-center gap-1 text-primary hover:underline"
-			{...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+			{...newTabAttrs(external)}
 		>
 			{Icon ? (
 				<Icon
