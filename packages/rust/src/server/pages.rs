@@ -51,7 +51,13 @@ async fn render_async_regions(
     registry: &PageRegistry,
 ) -> Result<(), AdminError> {
     let mut found = Vec::new();
-    live_region_pointers(structure, String::new(), &mut found);
+    kind_pointers(
+        structure,
+        "liveRegion",
+        region_name,
+        String::new(),
+        &mut found,
+    );
     for (pointer, name) in found {
         let Some(region) = registry.live_region(&name) else {
             continue;
@@ -74,7 +80,7 @@ async fn render_stat_values(
     registry: &PageRegistry,
 ) -> Result<(), AdminError> {
     let mut found = Vec::new();
-    kind_pointers(structure, "stat", "label", String::new(), &mut found);
+    kind_pointers(structure, "stat", stat_label, String::new(), &mut found);
     for (pointer, label) in found {
         let Some(stat) = registry.stat(&label) else {
             continue;
@@ -89,59 +95,45 @@ async fn render_stat_values(
     Ok(())
 }
 
-/// JSON pointers of the nodes of `kind`, with their `options[key]` text.
+/// JSON pointers of the nodes of `kind`, with the text `name_of` reads from each.
 fn kind_pointers(
     value: &Value,
     kind: &str,
-    key: &str,
+    name_of: fn(&Map<String, Value>) -> Option<&str>,
     pointer: String,
     found: &mut Vec<(String, String)>,
 ) {
     match value {
         Value::Object(map) => {
             if map.get("kind").and_then(Value::as_str) == Some(kind)
-                && let Some(name) = map
-                    .get("options")
-                    .and_then(|o| o.get(key))
-                    .and_then(Value::as_str)
+                && let Some(name) = name_of(map)
             {
                 found.push((pointer.clone(), name.to_string()));
             }
             for (k, child) in map {
                 let k = k.replace('~', "~0").replace('/', "~1");
-                kind_pointers(child, kind, key, format!("{pointer}/{k}"), found);
+                kind_pointers(child, kind, name_of, format!("{pointer}/{k}"), found);
             }
         }
         Value::Array(items) => {
             for (i, child) in items.iter().enumerate() {
-                kind_pointers(child, kind, key, format!("{pointer}/{i}"), found);
+                kind_pointers(child, kind, name_of, format!("{pointer}/{i}"), found);
             }
         }
         _ => {}
     }
 }
 
-/// JSON pointers (and names) of the `liveRegion` nodes in a serialized page.
-fn live_region_pointers(value: &Value, pointer: String, found: &mut Vec<(String, String)>) {
-    match value {
-        Value::Object(map) => {
-            if map.get("kind").and_then(Value::as_str) == Some("liveRegion")
-                && let Some(name) = map.get("name").and_then(Value::as_str)
-            {
-                found.push((pointer.clone(), name.to_string()));
-            }
-            for (key, child) in map {
-                let key = key.replace('~', "~0").replace('/', "~1");
-                live_region_pointers(child, format!("{pointer}/{key}"), found);
-            }
-        }
-        Value::Array(items) => {
-            for (index, child) in items.iter().enumerate() {
-                live_region_pointers(child, format!("{pointer}/{index}"), found);
-            }
-        }
-        _ => {}
-    }
+/// A `liveRegion` node's name.
+fn region_name(node: &Map<String, Value>) -> Option<&str> {
+    node.get("name").and_then(Value::as_str)
+}
+
+/// A `stat` node's `options.label`.
+fn stat_label(node: &Map<String, Value>) -> Option<&str> {
+    node.get("options")
+        .and_then(|o| o.get("label"))
+        .and_then(Value::as_str)
 }
 
 /// `GET {prefix}` without a root page — the panel's home (the logo link target), else 404.
