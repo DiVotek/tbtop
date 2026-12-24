@@ -248,6 +248,12 @@ function renderFormChild(node: StructureNode, formCtx: FormRenderCtx): ReactNode
 	return applyColumnPlacement(rendered, options);
 }
 
+/** A field lost focus: mark it touched, then revalidate once the pointer settles. */
+function blurField(ctrl: ControllerHandle, name: string, t: Translate): void {
+	ctrl.markTouched(name);
+	afterPointerRelease(() => revalidateField(ctrl, name, t));
+}
+
 interface RenderFieldInput {
 	descriptor: NonNullable<ReturnType<typeof getBlockDescriptor>>;
 	node: StructureNode;
@@ -295,10 +301,7 @@ function renderFieldNode(input: RenderFieldInput): ReactNode {
 						name,
 						value: ctrl.data[name],
 						onChange: (next) => ctrl.set(name, next),
-						onBlur: () => {
-							ctrl.markTouched(name);
-							afterPointerRelease(() => revalidateField(ctrl, name, t));
-						},
+						onBlur: () => blurField(ctrl, name, t),
 						disabled,
 						invalid: fieldError !== undefined,
 						describedBy: description,
@@ -358,10 +361,7 @@ function renderTranslatableFieldNode(input: TranslatableFieldInput): ReactNode {
 		fieldId,
 		value: ctrl.data[name],
 		onChange: (next) => ctrl.set(name, next),
-		onBlur: () => {
-			ctrl.markTouched(name);
-			afterPointerRelease(() => revalidateField(ctrl, name, formCtx.t));
-		},
+		onBlur: () => blurField(ctrl, name, formCtx.t),
 		disabled,
 		describedBy: input.describedBy,
 		required: input.required,
