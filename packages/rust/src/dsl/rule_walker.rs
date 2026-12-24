@@ -96,6 +96,11 @@ fn collect_rules(
 
 /// The entries of one non-translatable value under `key`.
 fn field_rules(field: &FieldBuilder, key: &str, entries: Vec<Rule>) -> Vec<(String, Vec<Rule>)> {
+    let entries = if field.kind() == "number" {
+        with_numeric_rule(entries)
+    } else {
+        entries
+    };
     let declared = entries.len();
     let entries = with_options_rule(static_option_values(field), entries);
     match field.kind() {
@@ -192,6 +197,18 @@ pub(crate) fn with_options_rule(values: Option<Vec<String>>, mut rules: Vec<Rule
     }
     rules.push(Rule::In(unique));
     rules
+}
+
+/// `rules` plus `numeric` (and `nullable` unless a rule demands a value) for a number
+/// input, a number field and an inline number column alike (PHP `NumericRule`): the
+/// client sends text it could not read as a number as typed, so that text fails instead
+/// of being saved. A declared `numeric` keeps the rules as they are.
+pub(crate) fn with_numeric_rule(mut rules: Vec<Rule>) -> Vec<Rule> {
+    if rules.iter().any(|r| matches!(r, Rule::Numeric)) {
+        return rules;
+    }
+    rules.push(Rule::Numeric);
+    nullable_unless_demanded(rules)
 }
 
 /// `rules` plus `nullable` unless one of nullable/required/filled/present/accepted is
@@ -461,6 +478,24 @@ mod tests {
                 ("legacy", "nullable"),
                 ("author", "nullable"),
                 ("bare", "nullable"),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_number_field_implies_numeric() {
+        let s = S::new();
+        let fields = [
+            s.number("price").erase(),
+            s.number("stock").required().rules("min:0").erase(),
+            s.number("rating").rules("numeric").erase(),
+        ];
+        assert_eq!(
+            strings(rule_entries_of(fields.iter(), &ContentLocales::default())),
+            pairs(&[
+                ("price", "numeric|nullable"),
+                ("stock", "required|min:0|numeric"),
+                ("rating", "numeric"),
             ])
         );
     }

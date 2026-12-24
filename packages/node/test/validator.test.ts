@@ -154,8 +154,25 @@ describe("collectRules (RuleWalker)", () => {
 			"tags.*": ["in:a,b"],
 			rows: ["nullable"],
 			"rows.*.h": ["required"],
-			n: ["nullable"],
+			n: ["numeric", "nullable"],
 		});
+	});
+
+	test("a number field implies numeric and refuses text it could not read", async () => {
+		const s = new S();
+		const rules = collectRules([
+			s.number("price"),
+			s.number("stock").required().rules("min:0"),
+			s.number("rating").rules("numeric"),
+		]);
+		expect(rules).toEqual({
+			price: ["numeric", "nullable"],
+			stock: ["required", "min:0", "numeric"],
+			rating: ["numeric"],
+		});
+		expect(Object.keys(await errorsOf({ price: "1 2" }, rules))).toContain("price");
+		expect(await errorsOf({ price: null, stock: 3, rating: 1 }, rules)).toEqual({});
+		expect(await errorsOf({ price: 12.5, stock: 3, rating: 1 }, rules)).toEqual({});
 	});
 });
 
@@ -205,5 +222,15 @@ describe("translatable containers (#490)", () => {
 				meta: { a: "1" },
 			},
 		});
+	});
+});
+
+describe("NumberField.signed()", () => {
+	test("ships signed: true and drops it again on signed(false)", () => {
+		const s = new S();
+		const optionsOf = (field: { toJSON(): unknown }) =>
+			(field.toJSON() as { options?: Record<string, unknown> }).options ?? {};
+		expect(optionsOf(s.number("delta").signed()).signed).toBe(true);
+		expect(optionsOf(s.number("delta").signed().signed(false)).signed).toBeUndefined();
 	});
 });

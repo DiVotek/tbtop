@@ -6,6 +6,7 @@ use Illuminate\Contracts\Validation\ValidationRule;
 use InvalidArgumentException;
 use LogicException;
 use Tbtop\Admin\Dsl\Fields\Field;
+use Tbtop\Admin\Dsl\Fields\Number;
 use Tbtop\Admin\Dsl\Fields\Richtext;
 use Tbtop\Admin\Dsl\Fields\Select;
 use Tbtop\Admin\Dsl\Fields\Upload;
@@ -240,7 +241,7 @@ final class RuleWalker
         $key = $prefix.$field->name;
         // Rule-less fields get a permissive baseline so validate()
         // still includes them in the validated payload.
-        $own = $field->ruleEntries();
+        $own = $field instanceof Number ? NumericRule::apply($field->ruleEntries()) : $field->ruleEntries();
         $entries = StaticOptionsRule::forField($field, $own);
         // A checkbox list / toggle buttons splits only when its options imply `in`:
         // its declared rules otherwise keep applying to the whole value.

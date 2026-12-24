@@ -117,11 +117,15 @@ func fieldRules(ctx *Ctx, field Field, key string) map[string][]string {
 	if up, ok := field.(*UploadField); ok {
 		return uploadRules(up, key, core.RuleList())
 	}
-	entries := withOptionsRule(core, core.RuleList())
+	own := core.RuleList()
+	if core.kind == "number" {
+		own = withNumericRule(own)
+	}
+	entries := withOptionsRule(core, own)
 	if isListField(field) {
 		// A checkbox list / toggle buttons splits only when its options imply `in`:
 		// its declared rules otherwise keep applying to the whole value.
-		if _, isSelect := field.(*SelectField); isSelect || len(entries) > len(core.RuleList()) {
+		if _, isSelect := field.(*SelectField); isSelect || len(entries) > len(own) {
 			return splitRules(key, entries, nil)
 		}
 	}
@@ -256,6 +260,22 @@ func withOptionsRule(core *fieldCore, rules []string) []string {
 	}
 
 	return append(out, "in:"+quotedValues(values))
+}
+
+// withNumericRule adds `numeric` to a number input's rules (nullable too when
+// nothing requires a value), for a number field and an inline number column
+// alike: the client sends text it could not read as a number as typed, so that
+// text fails instead of being saved. A declared numeric rule keeps the rules as they are.
+func withNumericRule(rules []string) []string {
+	if slices.ContainsFunc(rules, func(rule string) bool { return ruleName(rule) == "numeric" }) {
+		return rules
+	}
+	out := append(slices.Clone(rules), "numeric")
+	if !slices.ContainsFunc(out, demandsValue) {
+		out = append(out, "nullable")
+	}
+
+	return out
 }
 
 // quotedValues is Rule::in's parameter list: each value in double quotes, a

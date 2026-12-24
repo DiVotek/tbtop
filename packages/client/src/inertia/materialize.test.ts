@@ -603,6 +603,15 @@ describe("materialize form", () => {
 		expect(schema.parse({ title: "ok" })).toEqual({ title: "ok" });
 	});
 
+	it("checks a number field as numeric even without declared constraints", () => {
+		const schema = schemaOf(node("form", { children: [node("number", {}, "price")] }));
+		expect(issuesOf(schema, { price: "1 2" })).toEqual([
+			{ path: ["price"], message: "validation.numeric" },
+		]);
+		expect(issuesOf(schema, { price: 12.5 })).toEqual([]);
+		expect(issuesOf(schema, { price: null })).toEqual([]);
+	});
+
 	it("validates required richtext against the content it submits", () => {
 		const schema = schemaOf(
 			node("form", {

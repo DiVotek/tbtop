@@ -75,7 +75,7 @@ function collectInto(node: StructureNode, acc: Record<string, FormFieldEntry>, o
 	}
 	const isTranslatable = opts.translatable === true;
 	acc[fieldKey(node.name, isTranslatable, scope)] = {
-		...(opts.constraints ? { constraints: ownConstraints(node.kind, opts) } : {}),
+		...fieldConstraints(node.kind, opts),
 		...(typeof opts.label === "string" ? { label: opts.label } : {}),
 		hiddenWhen: scope.hidden,
 	};
@@ -116,6 +116,18 @@ function hiddenCondition(meta: Bag): ConditionFn | null {
  * A stored secret() password is left out of the submit until replaced, so its
  * `required` holds server-side (`sometimes`) — the client must not flag it either.
  */
+/**
+ * A number field is always checked as numeric: what it cannot read as a
+ * number it sends as the typed text, which the server's `numeric` refuses too.
+ */
+function fieldConstraints(kind: string, opts: Bag): { constraints?: FieldConstraints } {
+	const own = opts.constraints ? ownConstraints(kind, opts) : undefined;
+	if (kind === "number") {
+		return { constraints: { ...own, numeric: true } };
+	}
+	return own ? { constraints: own } : {};
+}
+
 function ownConstraints(kind: string, opts: Bag): FieldConstraints {
 	const constraints = opts.constraints as FieldConstraints;
 	if (kind === "richtext") {

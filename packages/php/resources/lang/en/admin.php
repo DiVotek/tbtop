@@ -105,6 +105,7 @@ return [
         'min' => 'Must be at least {min}',
         'max' => 'Must be at most {max}',
         'integer' => 'Must be an integer',
+        'numeric' => 'Must be a number',
         'url' => 'Invalid URL',
         'regex' => 'Invalid format',
         'in' => 'Invalid choice',
@@ -386,6 +387,7 @@ return [
         'aria_unread' => 'Notifications, {count} unread',
     ],
     'field' => [
+        'number' => ['toggleSign' => 'Toggle minus sign'],
         'otp' => ['label' => 'One-time code'],
         'boolean' => [
             'yes' => 'Yes',

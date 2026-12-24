@@ -1,4 +1,5 @@
 import { Effects, type Row, type TableBuilder } from "../../dsl";
+import { numericRule } from "../../dsl/numericRule";
 import { staticOptionsRuleForOptions } from "../../dsl/staticOptionsRule";
 import type { ColumnState } from "../../dsl/table/column";
 import { keyOf } from "../driver";
@@ -63,14 +64,24 @@ const saveCell: Endpoint = {
 	},
 };
 
-/** The cell's rules, plus what an inline select's static options imply. */
+/** The cell's rules, plus what an inline select's static options or a number input imply. */
 function cellRules(
 	{ editAs, editRules, editOptions }: ColumnState,
 	name: string,
 ): Record<string, string[]> {
-	const rules =
-		editAs === "select" ? staticOptionsRuleForOptions(editOptions, editRules) : editRules;
+	const rules = impliedCellRules(editAs, editOptions, editRules);
 	return rules.length > 0 ? { [name]: rules } : {};
+}
+
+function impliedCellRules(
+	editAs: ColumnState["editAs"],
+	editOptions: ColumnState["editOptions"],
+	editRules: string[],
+): string[] {
+	if (editAs === "select") {
+		return staticOptionsRuleForOptions(editOptions, editRules);
+	}
+	return editAs === "number" ? numericRule(editRules) : editRules;
 }
 
 async function findRow(ctx: EndpointCtx, query: unknown, id: unknown): Promise<Row> {

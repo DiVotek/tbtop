@@ -5,8 +5,9 @@ namespace Tbtop\Admin\Dsl\Concerns;
 use InvalidArgumentException;
 
 /**
- * The `inputmode` keyboard hint shared by Text and Number. Opt-in only: no
- * field sets a mode on its own, and none is inferred from rules or masks.
+ * The `inputmode` keyboard hint shared by Text and Number. None is inferred
+ * from rules or masks; with no mode set, Text sets none and the Number input
+ * defaults to `decimal` on the client.
  */
 trait HasInputMode
 {

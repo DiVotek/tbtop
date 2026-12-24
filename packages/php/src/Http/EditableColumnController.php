@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Tbtop\Admin\Actions\Effects;
 use Tbtop\Admin\Dsl\Column;
+use Tbtop\Admin\Dsl\NumericRule;
 use Tbtop\Admin\Dsl\StaticOptionsRule;
 use Tbtop\Admin\Dsl\TableBuilder;
 
@@ -78,6 +79,9 @@ final class EditableColumnController
         $rules = $col->editRuleEntries();
         if ($col->isEditableSelect()) {
             $rules = StaticOptionsRule::forOptions($col->editOptionEntries(), $rules);
+        }
+        if ($col->isEditableNumber()) {
+            $rules = NumericRule::apply($rules);
         }
         if ($rules === []) {
             return $value;

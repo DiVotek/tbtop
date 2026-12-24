@@ -1,6 +1,7 @@
 package admin_test
 
 import (
+	"encoding/json"
 	"reflect"
 	"slices"
 	"sort"
@@ -203,11 +204,34 @@ func TestCollectRulesKeys(t *testing.T) {
 	want := map[string][]string{
 		"title": {"nullable", "array"}, "title.en": {"required"}, "title.uk": {"nullable"},
 		"tags": {"array", "required"}, "tags.*": {"in:a,b"},
-		"rows": {"nullable"}, "rows.*.h": {"required"}, "n": {"nullable"},
+		"rows": {"nullable"}, "rows.*.h": {"required"}, "n": {"numeric", "nullable"},
 	}
 	if !reflect.DeepEqual(rules, want) {
 		t.Fatalf("rules:\n got %v\nwant %v", rules, want)
 	}
+}
+
+func TestNumberFieldImpliesNumeric(t *testing.T) {
+	ctx := admin.NewCtx(nil)
+	s := admin.NewS(ctx)
+	rules := admin.CollectRules(ctx, []any{
+		s.Number("price"),
+		s.Number("stock").Required().Rules("min:0"),
+		s.Number("rating").Rules("numeric"),
+	})
+	want := map[string][]string{
+		"price":  {"numeric", "nullable"},
+		"stock":  {"required", "min:0", "numeric"},
+		"rating": {"numeric"},
+	}
+	if !reflect.DeepEqual(rules, want) {
+		t.Fatalf("rules:\n got %v\nwant %v", rules, want)
+	}
+	if len(errorsOf(t, map[string]any{"price": "1 2", "stock": 3.0, "rating": 1.0}, rules)) == 0 {
+		t.Fatal("text a number field could not read must fail")
+	}
+	expectErrors(t, errorsOf(t, map[string]any{"price": nil, "stock": 3.0, "rating": 1.0}, rules), admin.ValidationErrors{})
+	expectErrors(t, errorsOf(t, map[string]any{"price": 12.5, "stock": 3.0, "rating": 1.0}, rules), admin.ValidationErrors{})
 }
 
 func TestFieldLabelsReachMessages(t *testing.T) {
@@ -263,5 +287,26 @@ func TestDateRefusesImpossibleDays(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: want %v", value, want)
 		}
+	}
+}
+
+func TestNumberSignedShipsOnTheWire(t *testing.T) {
+	s := admin.NewS(nil)
+	wired, err := admin.Materialize(nil, s.Number("delta").Signed())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(wired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var node struct {
+		Options map[string]any `json:"options"`
+	}
+	if err := json.Unmarshal(raw, &node); err != nil {
+		t.Fatal(err)
+	}
+	if node.Options["signed"] != true {
+		t.Fatalf("signed: got %v in %s", node.Options["signed"], raw)
 	}
 }

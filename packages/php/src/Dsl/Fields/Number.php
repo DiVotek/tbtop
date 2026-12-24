@@ -48,6 +48,22 @@ final class Number extends Field
         return $this->set('step', self::checkedStep($step));
     }
 
+    /**
+     * The field takes negative values: touch devices get a "±" button beside
+     * the input, since the iOS decimal keypad the field opens has no minus key.
+     * Desktop keyboards type the minus as usual, so nothing changes there.
+     */
+    public function signed(bool $signed = true): static
+    {
+        if (! $signed) {
+            unset($this->opts['signed']);
+
+            return $this;
+        }
+
+        return $this->set('signed', true);
+    }
+
     private static function checkedStep(mixed $step): int|float|string
     {
         if (is_int($step) || is_float($step) || $step === 'any') {

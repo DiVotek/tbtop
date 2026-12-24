@@ -897,6 +897,11 @@ final class Column implements JsonSerializable
         return $this->editAs === 'select';
     }
 
+    public function isEditableNumber(): bool
+    {
+        return $this->editAs === 'number';
+    }
+
     /** @return list<string> */
     public function editRuleEntries(): array
     {

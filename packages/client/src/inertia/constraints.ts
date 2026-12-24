@@ -7,6 +7,8 @@ export interface FieldConstraints {
 	email?: boolean;
 	url?: boolean;
 	integer?: boolean;
+	/** The value must be a number or a numeric string (a number field always sets it). */
+	numeric?: boolean;
 	regex?: string;
 	in?: string[];
 	normalizeValue?: (value: unknown) => unknown;
@@ -77,6 +79,9 @@ export function checkField(value: unknown, c: FieldConstraints): string | null {
 }
 
 function checkPresent(value: unknown, c: FieldConstraints): string | null {
+	if (c.numeric && typeof value !== "number" && !isNumericString(String(value))) {
+		return "validation.numeric";
+	}
 	return checkSize(value, c) ?? checkFormat(value, c);
 }
 

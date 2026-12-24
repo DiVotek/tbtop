@@ -19,6 +19,18 @@ export class NumberField<N extends string = string> extends Field<N, number | nu
 		}
 		return this.set("step", value);
 	}
+
+	/**
+	 * The field takes negative values: touch devices get a "±" button beside the
+	 * input, since the iOS decimal keypad the field opens has no minus key.
+	 */
+	signed(signed = true): this {
+		if (!signed) {
+			delete this.opts.signed;
+			return this;
+		}
+		return this.set("signed", true);
+	}
 }
 export interface NumberField<N extends string = string> extends Affixes, InputMode, NumericRules {}
 mixin(NumberField, [Affixes, InputMode, NumericRules]);

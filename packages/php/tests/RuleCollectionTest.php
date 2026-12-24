@@ -137,3 +137,30 @@ it('throws when a leaf field reaches the rule walk as a serialized Node', functi
     expect(fn () => $form->collectRules())
         ->toThrow(InvalidArgumentException::class, '"title"');
 });
+
+it('gives a number field the numeric rule it implies', function () {
+    $s = new S;
+    $form = $s->form('product', [
+        $s->number('price'),
+        $s->number('stock')->required()->rules('min:0'),
+        $s->number('rating')->rules('numeric'),
+        $s->repeater('rows')->set('fields', [$s->number('qty')]),
+    ]);
+
+    expect($form->collectRules())->toBe([
+        'price' => ['numeric', 'nullable'],
+        'stock' => ['required', 'min:0', 'numeric'],
+        'rating' => ['numeric'],
+        'rows' => ['nullable'],
+        'rows.*.qty' => ['numeric', 'nullable'],
+    ]);
+});
+
+it('refuses text a number field could not read, and accepts an empty one', function () {
+    $s = new S;
+    $rules = $s->form('product', [$s->number('price')])->collectRules();
+
+    expect(validator(['price' => '1 2'], $rules)->fails())->toBeTrue()
+        ->and(validator(['price' => null], $rules)->passes())->toBeTrue()
+        ->and(validator(['price' => 12.5], $rules)->passes())->toBeTrue();
+});
