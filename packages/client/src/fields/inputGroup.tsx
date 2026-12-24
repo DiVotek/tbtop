@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useDensity } from "../app/densityContext";
 import { cn } from "../lib/cn";
 import { renderNode } from "../render/structureRenderer";
 import type { StructureNode } from "../structure/structure";
@@ -12,6 +13,8 @@ import type { StructureNode } from "../structure/structure";
 //   preset's rules key on `data-slot=input-group-control`, which our nested
 //   primitives do not emit (their slots are `input` / `select-trigger`);
 // - a multi-select grows the group (`h-auto`) instead of the preset's fixed height;
+// - compact density pins the group to the compact control height, as Input and
+//   the Select trigger do, so an affixed field lines up with a plain one;
 // - affixes render arbitrary StructureNodes, so the addon has no click-to-focus.
 // The presets sit in the `components` cascade layer, below `utilities`, so
 // these overrides win without `!`.
@@ -29,6 +32,7 @@ interface InputGroupProps {
 }
 
 export function InputGroup({ children, options, disabled, invalid }: InputGroupProps) {
+	const density = useDensity();
 	if (!options?.prefix && !options?.suffix) {
 		return <>{children}</>;
 	}
@@ -41,6 +45,7 @@ export function InputGroup({ children, options, disabled, invalid }: InputGroupP
 			data-invalid={invalid || undefined}
 			className={cn(
 				"cn-input-group group/input-group relative flex w-full min-w-0 items-stretch outline-none",
+				density === "compact" && "h-[var(--control-h-sm,2rem)]",
 				"has-[[data-slot=select-multi-control]]:h-auto",
 				"focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50",
 				"data-[disabled=true]:pointer-events-none data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50",

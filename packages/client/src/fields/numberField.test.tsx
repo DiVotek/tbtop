@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { DensityContext } from "../app/densityContext";
 import { renderNode } from "../render/structureRenderer";
 import { s } from "../structure/structure";
 import { wrapForStructure as wrap } from "../structure/testFixtures";
@@ -72,7 +73,7 @@ describe("Number field", () => {
 	});
 });
 
-test("inputMode is opt-in on the number input", () => {
+test("inputMode defaults to decimal and an explicit mode wins", () => {
 	const { getByRole, rerender } = render(
 		<NumberForm
 			name="qty"
@@ -81,8 +82,91 @@ test("inputMode is opt-in on the number input", () => {
 			options={{ inputMode: "numeric" }}
 		/>,
 	);
-	expect(getByRole("spinbutton").getAttribute("inputmode")).toBe("numeric");
+	expect(getByRole("textbox").getAttribute("inputmode")).toBe("numeric");
 
 	rerender(<NumberForm name="qty" value={null} onChange={() => {}} />);
-	expect(getByRole("spinbutton").hasAttribute("inputmode")).toBe(false);
+	expect(getByRole("textbox").getAttribute("inputmode")).toBe("decimal");
+});
+
+function Recorder({ initial = null, step }: { initial?: number | null; step?: number | "any" }) {
+	const [value, setValue] = useState<number | null>(initial);
+	return (
+		<>
+			<NumberForm name="price" value={value} onChange={setValue} options={{ step }} />
+			<output data-testid="sent">{JSON.stringify(value)}</output>
+		</>
+	);
+}
+
+describe("Number field decimal comma", () => {
+	test("a typed decimal comma stays a decimal: 12,5 sends 12.5", async () => {
+		const user = userEvent.setup();
+		const { getByRole, getByTestId } = render(<Recorder />);
+		const input = getByRole("textbox") as HTMLInputElement;
+		await user.type(input, "12,5");
+		expect(input.value).toBe("12,5");
+		expect(getByTestId("sent").textContent).toBe("12.5");
+		await user.tab();
+		expect(input.value).toBe("12.5");
+	});
+
+	test("a grouped price with a decimal comma: 1 299,00 sends 1299", async () => {
+		// Under happy-dom only typing reaches React's onChange (paste and clear
+		// do not), so the paste path is checked in a real browser.
+		const user = userEvent.setup();
+		const { getByRole, getByTestId } = render(<Recorder />);
+		const input = getByRole("textbox") as HTMLInputElement;
+		await user.type(input, "1 299,00");
+		expect(getByTestId("sent").textContent).toBe("1299");
+		await user.tab();
+		expect(input.value).toBe("1299.00");
+	});
+
+	test("letters are not accepted", async () => {
+		const user = userEvent.setup();
+		const { getByRole, getByTestId } = render(<Recorder initial={5} />);
+		const input = getByRole("textbox") as HTMLInputElement;
+		await user.type(input, "x");
+		expect(input.value).toBe("5");
+		expect(getByTestId("sent").textContent).toBe("5");
+	});
+
+	test("clearing the field sends null", async () => {
+		const user = userEvent.setup();
+		const { getByRole, getByTestId } = render(<Recorder initial={5} />);
+		await user.type(getByRole("textbox"), "{Backspace}");
+		expect(getByTestId("sent").textContent).toBe("null");
+	});
+});
+
+describe("Number field stepping", () => {
+	test("is a text input, so the mouse wheel cannot step it", () => {
+		const { getByRole } = render(<Recorder initial={5} />);
+		expect(getByRole("textbox").getAttribute("type")).toBe("text");
+	});
+
+	test("ArrowUp / ArrowDown step by the field's step", async () => {
+		const user = userEvent.setup();
+		const { getByRole, getByTestId } = render(<Recorder initial={0.1} step={0.1} />);
+		const input = getByRole("textbox") as HTMLInputElement;
+		await user.click(input);
+		await user.keyboard("{ArrowUp}{ArrowUp}");
+		expect(input.value).toBe("0.3");
+		expect(getByTestId("sent").textContent).toBe("0.3");
+		await user.keyboard("{ArrowDown}");
+		expect(getByTestId("sent").textContent).toBe("0.2");
+	});
+});
+
+test("compact density pins an affixed group to the compact control height", () => {
+	const prefix = { kind: "displayText", options: { content: "$" }, meta: {} };
+	const field = <NumberForm name="price" value={null} onChange={() => {}} options={{ prefix }} />;
+	const { container, rerender } = render(field);
+	const group = () => container.querySelector('[data-slot="input-group"]');
+	expect(group()?.className).not.toContain("h-[var(--control-h-sm,2rem)]");
+
+	rerender(<DensityContext.Provider value="compact">{field}</DensityContext.Provider>);
+	// The plain Input carries the same class in compact density, so both line up.
+	expect(group()?.className).toContain("h-[var(--control-h-sm,2rem)]");
+	expect(container.querySelector("input")?.className).toContain("h-[var(--control-h-sm,2rem)]");
 });

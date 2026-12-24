@@ -281,13 +281,15 @@ describe("EditableCell: number input", () => {
 		);
 
 		const input = container.querySelector("input") as HTMLInputElement;
-		expect(input.type).toBe("number");
+		expect(input.type).toBe("text");
+		expect(input.inputMode).toBe("decimal");
 		expect(input.value).toBe("1234.5");
-		expect(input.step).toBe("0.01");
 		expect(getByText("USD")).toBeTruthy();
 
-		await userEvent.clear(input);
-		await userEvent.type(input, "99.9");
+		await userEvent.type(input, "99,9", {
+			initialSelectionStart: 0,
+			initialSelectionEnd: input.value.length,
+		});
 		expect(saveCell).toHaveBeenCalledTimes(0);
 		fireEvent.blur(input);
 

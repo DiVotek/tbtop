@@ -167,9 +167,26 @@ $s->number('quantity')->inputMode('numeric');
 
 Allowed: `none`, `text`, `decimal`, `numeric`, `tel`, `search`, `email`, `url`; anything else
 throws `InvalidArgumentException`. It is a keyboard hint only: it neither validates the value
-nor is inferred from `rules()` or `mask()`, so set both. It is opt-in on `number` too: the
-field keeps `type="number"` and sets no mode by default — the iOS `decimal` keypad has no
-minus key, so a default would block negative values.
+nor is inferred from `rules()` or `mask()`, so set both. On `text` it is opt-in. A `number`
+field defaults to `decimal`. The iOS `decimal` keypad has no minus key, so a field that takes
+negative values sets `inputMode('text')`.
+
+### Number input — decimal comma, no wheel
+
+A `number` field renders a text input (`inputmode="decimal"`), not `type="number"`. The
+native number input drops a decimal comma in an English-locale Chrome (`12,5` becomes `125`)
+and steps the value when the mouse wheel turns over it. The client reads what is typed or
+pasted and still sends a JSON number, or `null` for an empty field:
+
+- either `,` or `.` is the decimal separator: `12,5` and `12.5` are both `12.5`;
+- spaces and `'` group digits, and so does a separator that repeats or comes before the other
+  one: `1 299,00`, `1,299,000` and `1.299,50` all read as numbers;
+- a single separator is always the decimal one, so `1,299` is `1.299`, not `1299`;
+- grouping must split the integer part into threes, so a typo such as `1234.599.9` holds no
+  number (it sends `null`) instead of a large one.
+
+Letters are refused as they are typed. On blur the field shows the canonical form
+(`1 299,00` → `1299.00`). ArrowUp and ArrowDown still step by `step()`. There is no spinner.
 
 ### Stored secrets — `secret()` on Password
 
