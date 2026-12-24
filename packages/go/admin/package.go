@@ -103,13 +103,31 @@ func (a *Admin) Register(app *laravel.Registrar) error {
 	}
 	app.Services(a)
 	app.Commands(&skillsInstallCommand{admin: a}, &makeResourceCommand{})
-	app.Web(func(route *routing.Router, _ *config.Config) {
+	app.Web(func(route *routing.Router, cfg *config.Config) {
+		route = route.Limits(panelLimits(cfg))
 		for _, p := range a.panels {
 			p.routes(route)
 		}
 	})
 
 	return nil
+}
+
+// panelInputFields is how many JSON members and array elements a panel
+// request may carry. The framework's default (SERVER_MAX_INPUT_VARS, 1000)
+// counts every key, and a richtext value is a Lexical tree of about 33 keys a
+// paragraph, so a long article would be refused with a 413.
+const panelInputFields = 50_000
+
+// panelLimits raises the input-field limit on the panel's routes to
+// panelInputFields, keeping a higher or disabled limit the host configured;
+// the body size limits stay as configured.
+func panelLimits(cfg *config.Config) web.Limits {
+	if configured := cfg.Server.MaxInputVars; configured < 0 || configured >= panelInputFields {
+		return web.Limits{}
+	}
+
+	return web.Limits{Fields: panelInputFields}
 }
 
 // checkPanels is every startup check across the installed panels.
