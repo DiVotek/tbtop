@@ -386,7 +386,12 @@ func (s *Server) rpcMessage(r *web.Request, raw any) map[string]any {
 	if !hasID {
 		return nil
 	}
-	params := bag(message["params"])
+
+	return s.rpcCall(r, method, id, bag(message["params"]))
+}
+
+// rpcCall answers one JSON-RPC request (a message with an id) by its method.
+func (s *Server) rpcCall(r *web.Request, method string, id any, params map[string]any) map[string]any {
 	result := func(v any) map[string]any { return map[string]any{"jsonrpc": "2.0", "id": id, "result": v} }
 	switch method {
 	case "initialize":
