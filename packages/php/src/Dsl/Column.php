@@ -1014,8 +1014,54 @@ final class Column implements JsonSerializable
     /** @return array<string, mixed> */
     public function jsonSerialize(): array
     {
-        $out = ['name' => $this->name];
+        $out = ['name' => $this->name, ...$this->headerWire(), ...$this->cellWire()];
 
+        // Kind-specific metadata: format, decimals, currency, badge, boolean, iconMap
+        foreach ($this->kindMeta as $key => $value) {
+            $out[$key] = $value;
+        }
+        foreach ($this->affixes as $key => $node) {
+            $out[$key] = $node;
+        }
+
+        if ($this->kind === 'group') {
+            $this->assertGroupSerializable();
+            $out['columns'] = array_map(
+                fn (Column $child) => $child->jsonSerialize(),
+                $this->groupColumns,
+            );
+        }
+
+        if ($this->exportDeclared) {
+            $out['export'] = $this->exportWire();
+        }
+        if ($this->summaries !== []) {
+            $out['summaries'] = array_map(fn (Summary $s) => $s->jsonSerialize(), $this->summaries);
+        }
+
+        if ($this->editInput !== [] && $this->editAs === null) {
+            throw new InvalidArgumentException(
+                "Column \"{$this->name}\": step() requires numberInput().",
+            );
+        }
+
+        $editable = $this->editableWire();
+        if ($editable !== null) {
+            $out['editable'] = $editable;
+        }
+
+        return $out;
+    }
+
+    /**
+     * The header's optional keys (label, kind, sort/search/toggle), in wire
+     * order; each is emitted only when set.
+     *
+     * @return array<string, mixed>
+     */
+    private function headerWire(): array
+    {
+        $out = [];
         if ($this->label !== null) {
             $out['label'] = $this->label;
         }
@@ -1037,6 +1083,19 @@ final class Column implements JsonSerializable
                 $out['hiddenByDefault'] = true;
             }
         }
+
+        return $out;
+    }
+
+    /**
+     * The cell's optional presentation keys, in wire order; each is emitted
+     * only when set.
+     *
+     * @return array<string, mixed>
+     */
+    private function cellWire(): array
+    {
+        $out = [];
         if ($this->visibleFrom !== null) {
             $out['visibleFrom'] = $this->visibleFrom;
         }
@@ -1083,57 +1142,37 @@ final class Column implements JsonSerializable
             $out[$key] = $value;
         }
 
-        // Kind-specific metadata: format, decimals, currency, badge, boolean, iconMap
-        foreach ($this->kindMeta as $key => $value) {
-            $out[$key] = $value;
-        }
-        foreach ($this->affixes as $key => $node) {
-            $out[$key] = $node;
-        }
-
-        if ($this->kind === 'group') {
-            $this->assertGroupSerializable();
-            $out['columns'] = array_map(
-                fn (Column $child) => $child->jsonSerialize(),
-                $this->groupColumns,
-            );
-        }
-
-        if ($this->exportDeclared) {
-            $out['export'] = $this->exportWire();
-        }
-        if ($this->summaries !== []) {
-            $out['summaries'] = array_map(fn (Summary $s) => $s->jsonSerialize(), $this->summaries);
-        }
-
-        if ($this->editInput !== [] && $this->editAs === null) {
-            throw new InvalidArgumentException(
-                "Column \"{$this->name}\": step() requires numberInput().",
-            );
-        }
-
-        // Editable: only emitted when editAs is set; onSaveClosure never serialized
-        if ($this->editAs !== null) {
-            if ($this->formatUsing !== null) {
-                throw new InvalidArgumentException(
-                    "Column \"{$this->name}\": formatting an inline-editable cell is unsupported, use affixes (prefix/suffix) instead.",
-                );
-            }
-            $editable = ['as' => $this->editAs];
-            $constraints = ConstraintMap::toConstraints($this->editRules);
-            if ($constraints !== []) {
-                $editable['constraints'] = $constraints;
-            }
-            if ($this->editOptions !== []) {
-                $editable['options'] = $this->editOptions;
-            }
-            if ($this->editInput !== []) {
-                $editable['input'] = $this->editInput;
-            }
-            $out['editable'] = $editable;
-        }
-
         return $out;
+    }
+
+    /**
+     * Editable: only emitted when editAs is set; onSaveClosure never serialized.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function editableWire(): ?array
+    {
+        if ($this->editAs === null) {
+            return null;
+        }
+        if ($this->formatUsing !== null) {
+            throw new InvalidArgumentException(
+                "Column \"{$this->name}\": formatting an inline-editable cell is unsupported, use affixes (prefix/suffix) instead.",
+            );
+        }
+        $editable = ['as' => $this->editAs];
+        $constraints = ConstraintMap::toConstraints($this->editRules);
+        if ($constraints !== []) {
+            $editable['constraints'] = $constraints;
+        }
+        if ($this->editOptions !== []) {
+            $editable['options'] = $this->editOptions;
+        }
+        if ($this->editInput !== []) {
+            $editable['input'] = $this->editInput;
+        }
+
+        return $editable;
     }
 
     /** @return array{label?: string, on?: false}|\stdClass An empty export() call serializes as {}. */
@@ -1185,6 +1224,11 @@ final class Column implements JsonSerializable
                 "Column \"{$this->name}\": summarize() is not supported on a group column — put it on a child.",
             );
         }
+        $this->assertGroupChildren();
+    }
+
+    private function assertGroupChildren(): void
+    {
         foreach ($this->groupColumns as $child) {
             if ($child->getKind() === 'group' || $child->groupColumns() !== []) {
                 throw new InvalidArgumentException(
