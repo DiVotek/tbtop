@@ -1,4 +1,5 @@
 import { useTranslation } from "../i18n/i18n";
+import { isBag } from "../lib/isBag";
 import { getBlockDescriptor } from "../render/blockRegistry";
 import { renderDescriptor } from "../render/renderDescriptor";
 import { useActiveLocale, useContentLocaleConfig } from "../structure/contentLocaleContext";
@@ -163,7 +164,7 @@ function ExpandedRow({
 
 function rowInitial(formInitial: Item | undefined, itemPath: string | undefined): Item {
 	const row = formInitial && itemPath !== undefined ? readPath(formInitial, itemPath) : undefined;
-	return row !== null && typeof row === "object" && !Array.isArray(row) ? (row as Item) : {};
+	return isBag(row) ? row : {};
 }
 
 function makeScopedCondCtx(itemData: Item, rootData: Record<string, unknown>): ConditionContext {

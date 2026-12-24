@@ -1,3 +1,4 @@
+import { isBag } from "../lib/isBag";
 import { storageKey } from "./storageKey";
 
 const NAV_COLLAPSE_KEY = storageKey("nav-collapsed");
@@ -14,9 +15,7 @@ function readAll(): Record<string, boolean> {
 	try {
 		const raw = window.localStorage.getItem(NAV_COLLAPSE_KEY);
 		const parsed: unknown = raw ? JSON.parse(raw) : {};
-		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-			? (parsed as Record<string, boolean>)
-			: {};
+		return isBag(parsed) ? (parsed as Record<string, boolean>) : {};
 	} catch {
 		return {};
 	}
