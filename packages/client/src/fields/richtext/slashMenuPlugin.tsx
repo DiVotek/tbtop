@@ -100,31 +100,20 @@ export function SlashMenuPlugin() {
 			return;
 		}
 
-		// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: menu-open key interception
+		const keyActions = new Map<string, () => void>([
+			["ArrowDown", () => setSelectedIndex((i) => Math.min(i + 1, filtered.length - 1))],
+			["ArrowUp", () => setSelectedIndex((i) => Math.max(i - 1, 0))],
+			["Enter", () => executeCommand(selectedIndex)],
+			["Escape", close],
+		]);
 		function onKeyDown(e: KeyboardEvent) {
-			if (e.key === "ArrowDown") {
-				e.preventDefault();
-				e.stopPropagation();
-				setSelectedIndex((i) => Math.min(i + 1, filtered.length - 1));
+			const action = keyActions.get(e.key);
+			if (!action) {
 				return;
 			}
-			if (e.key === "ArrowUp") {
-				e.preventDefault();
-				e.stopPropagation();
-				setSelectedIndex((i) => Math.max(i - 1, 0));
-				return;
-			}
-			if (e.key === "Enter") {
-				e.preventDefault();
-				e.stopPropagation();
-				executeCommand(selectedIndex);
-				return;
-			}
-			if (e.key === "Escape") {
-				e.preventDefault();
-				e.stopPropagation();
-				close();
-			}
+			e.preventDefault();
+			e.stopPropagation();
+			action();
 		}
 
 		root.addEventListener("keydown", onKeyDown, { capture: true });
