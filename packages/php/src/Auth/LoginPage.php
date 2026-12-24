@@ -114,13 +114,7 @@ abstract class LoginPage extends AuthPage
         ])->validate();
 
         $key = 'tbtop-login|'.$this->throttleKey($ctx);
-        if (RateLimiter::tooManyAttempts($key, $this->maxAttempts())) {
-            event(new Lockout($ctx->request));
-            $seconds = RateLimiter::availableIn($key);
-            throw ValidationException::withMessages([
-                'email' => __('auth.throttle', ['seconds' => $seconds, 'minutes' => ceil($seconds / 60)]),
-            ]);
-        }
+        $this->assertNotLockedOut($key, $ctx);
 
         $guard = Auth::guard(static::panel()->guard());
         $remember = (bool) ($ctx->form['remember'] ?? false);
@@ -151,5 +145,18 @@ abstract class LoginPage extends AuthPage
         }
 
         return $this->afterAuthenticated($user, $ctx) ?? $this->redirectTo($ctx);
+    }
+
+    /** Fires Lockout and refuses the attempt once $key has used up maxAttempts(). */
+    private function assertNotLockedOut(string $key, ActionCtx $ctx): void
+    {
+        if (! RateLimiter::tooManyAttempts($key, $this->maxAttempts())) {
+            return;
+        }
+        event(new Lockout($ctx->request));
+        $seconds = RateLimiter::availableIn($key);
+        throw ValidationException::withMessages([
+            'email' => __('auth.throttle', ['seconds' => $seconds, 'minutes' => ceil($seconds / 60)]),
+        ]);
     }
 }
