@@ -122,7 +122,7 @@ pub(crate) async fn store(
         );
         return Ok(respond::invalid("file", &detail, &detail));
     }
-    let bytes = file.bytes().await.map_err(AdminError::internal)?.to_vec();
+    let bytes = file.bytes().await.map_err(AdminError::internal)?;
     let upload = Upload {
         field: &route.field,
         config: &config,
@@ -164,7 +164,7 @@ pub(crate) async fn store_bytes(
     ) {
         Ok(accepted) => accepted,
         Err(mime::Refused::InvalidSvg) => {
-            return Ok(Err(mime::Refused::InvalidSvg.message().to_string()));
+            return Ok(Err(mime::Refused::InvalidSvg.message()));
         }
         Err(mime::Refused::NotAllowed) => {
             let announced = upload
