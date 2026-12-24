@@ -606,19 +606,18 @@ fn field(column: &Column, table: &str, columns: &[Column]) -> Option<String> {
     if column.kind == Kind::String && column.foreign.is_none() {
         let _ = write!(code, ".max({})", column.length.unwrap_or(255));
     }
-    let mut rules = Vec::new();
     if let Some(foreign) = &column.foreign {
-        rules.push(format!("\"exists:{},{}\"", foreign.table, foreign.column));
+        let _ = write!(
+            code,
+            "\n            .rules(\"exists:{},{}\")",
+            foreign.table, foreign.column
+        );
     }
     if column.unique {
-        rules.push(format!("format!(\"unique:{table},{name}{{ignore}}\")"));
-    }
-    for rule in rules {
-        if rule.starts_with("format!") {
-            let _ = write!(code, "\n            .rules({rule}.as_str())");
-        } else {
-            let _ = write!(code, "\n            .rules({rule})");
-        }
+        let _ = write!(
+            code,
+            "\n            .rules(format!(\"unique:{table},{name}{{ignore}}\").as_str())"
+        );
     }
     Some(code)
 }
