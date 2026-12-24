@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { isExternalUrl } from "../structure/actionBlock";
+import { isExternalUrl } from "../lib/externalUrl";
 import type { NavGroup, NavItem } from "./chromeContext";
 import { isActiveUrl } from "./navGroupSection";
 import { storageKey } from "./storageKey";
