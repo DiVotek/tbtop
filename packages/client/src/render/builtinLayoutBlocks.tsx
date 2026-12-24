@@ -165,7 +165,7 @@ export function FlexBlock({ options, children, renderChild }: RenderProps<FlexBl
 	const defaultGap = options.direction === "col" ? "gap-4" : "gap-2";
 	const justify = options.justify != null ? (JUSTIFY[options.justify] ?? "") : "";
 	const align = options.align != null ? (ALIGN[options.align] ?? "") : "";
-	const gap = options.gap != null ? (GAP[options.gap] ?? defaultGap) : defaultGap;
+	const gap = resolveGap(options.gap, defaultGap);
 	const wrap = options.wrap ? "flex-wrap" : "";
 	const card = options.variant === "card" ? "rounded-surface border bg-card px-3 py-2" : "";
 	const className = cn("flex [&>*]:min-w-0", dir, justify, align, gap, wrap, card, options.class);
@@ -173,7 +173,7 @@ export function FlexBlock({ options, children, renderChild }: RenderProps<FlexBl
 }
 
 export function GridBlock({ options, children, renderChild }: RenderProps<GridOptions>) {
-	const gap = options.gap != null ? (GAP[options.gap] ?? "gap-4") : "gap-4";
+	const gap = resolveGap(options.gap, "gap-4");
 	return (
 		<div
 			className={cn(
