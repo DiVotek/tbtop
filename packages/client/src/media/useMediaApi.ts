@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApiBase, useClient } from "../data/client";
+import { errorMessage } from "../data/envelope";
 import { useTranslation } from "../i18n/i18n";
 import { useLatest } from "../lib/useLatest";
-import {
-	extractMessage,
-	normalizeMediaFolder,
-	normalizeMediaListResponse,
-} from "./mediaApiHelpers";
+import { normalizeMediaFolder, normalizeMediaListResponse } from "./mediaApiHelpers";
 import type { MediaFolder, MediaListResponse } from "./types";
 
 export {
@@ -117,7 +114,7 @@ export function useMediaItems(params: MediaQueryParams): {
 			onError: (err) =>
 				setState({
 					kind: "error",
-					message: extractMessage(err, tRef.current("state.error")),
+					message: errorMessage(err, tRef.current("state.error")),
 				}),
 		});
 		return () => {

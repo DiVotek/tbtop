@@ -1,7 +1,7 @@
 import { Link } from "@inertiajs/react";
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { isTabletopError } from "../data/envelope";
+import { errorMessage } from "../data/envelope";
 import { fieldErrorsFromZodIssues, liftNestedErrors } from "../inertia/fieldErrors";
 import { isExternalUrl } from "../lib/externalUrl";
 import { Button } from "../ui/button";
@@ -188,21 +188,7 @@ async function runHandlerWithValidation(input: RunInput): Promise<void> {
 
 function reportActionError(err: unknown, ctx: ClientActionContext): void {
 	console.error("[action] handler error", err);
-	ctx.notify({ kind: "error", message: extractMessage(err, ctx.t("state.error")) });
-}
-
-function extractMessage(err: unknown, fallback: string): string {
-	// A refusal the data client threw (403, 409…) carries the server's message.
-	if (isTabletopError(err) && err.message) {
-		return err.message;
-	}
-	if (err instanceof Error && err.message) {
-		return err.message;
-	}
-	if (typeof err === "string" && err.length > 0) {
-		return err;
-	}
-	return fallback;
+	ctx.notify({ kind: "error", message: errorMessage(err, ctx.t("state.error")) });
 }
 
 function preFlightSchemaParse(handle: FormControllerInternal, ctx: ClientActionContext): boolean {

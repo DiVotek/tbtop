@@ -2,7 +2,9 @@
  * ImportUrlDialog — dialog for importing a media item from a URL.
  * 422 errors from the server are shown inline in the dialog.
  */
+
 import { type ReactNode, useState } from "react";
+import { errorMessage } from "../data/envelope";
 import { useTranslation } from "../i18n/i18n";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -60,7 +62,7 @@ export function ImportUrlDialog({
 		} catch (err) {
 			// Server sends localised message in 422 { message }; show as-is.
 			setBusy(false);
-			setError(err instanceof Error ? err.message : t("state.error"));
+			setError(errorMessage(err, t("state.error")));
 		}
 	}
 

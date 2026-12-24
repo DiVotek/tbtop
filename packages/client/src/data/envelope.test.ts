@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type TabletopError, unwrap } from "./envelope";
+import { errorMessage, type TabletopError, unwrap } from "./envelope";
 
 function jsonResponse(status: number, body: unknown): Response {
 	return new Response(JSON.stringify(body), {
@@ -94,5 +94,18 @@ describe("unwrap", () => {
 			expect(err?.fields).toBeUndefined();
 			expect(err?.message).toBe("Server error");
 		});
+	});
+});
+
+describe("errorMessage", () => {
+	test("reads the server's message from a TabletopError", () => {
+		const err = { code: "conflict", message: "This file is still in use.", status: 409 };
+		expect(errorMessage(err, "Щось пішло не так")).toBe("This file is still in use.");
+	});
+
+	test("reads an Error and a string, falls back otherwise", () => {
+		expect(errorMessage(new Error("boom"), "fallback")).toBe("boom");
+		expect(errorMessage("plain", "fallback")).toBe("plain");
+		expect(errorMessage({}, "Щось пішло не так")).toBe("Щось пішло не так");
 	});
 });

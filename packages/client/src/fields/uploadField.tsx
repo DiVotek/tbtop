@@ -1,5 +1,6 @@
 import { XIcon } from "lucide-react";
 import { useState } from "react";
+import { errorMessage } from "../data/envelope";
 import { useTranslation } from "../i18n/i18n";
 import { useImageCrop } from "./crop/useImageCrop";
 import { type FieldFormProps, fieldId } from "./fieldProps";
@@ -80,7 +81,7 @@ function UploadSingleForm({
 			const row = await runUpload({ opts, ctx, client, file });
 			onChange(row);
 		} catch (err) {
-			setError(err instanceof Error ? err.message : String(err));
+			setError(errorMessage(err, t("state.error")));
 		} finally {
 			setBusy(false);
 		}

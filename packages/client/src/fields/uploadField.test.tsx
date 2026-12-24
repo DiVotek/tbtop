@@ -13,6 +13,33 @@ function uploadResponse(path = "uploads/pic.png", url = "/uploads/pic.png") {
 }
 
 describe("UploadForm", () => {
+	test("a server refusal shows the server's reason, not [object Object]", async () => {
+		const Wrap = clientWrapper(() => new Response("{}"));
+		const { container, findByText } = render(
+			<Wrap>
+				<UploadForm
+					name="file"
+					value={null}
+					onChange={() => {}}
+					options={{
+						upload: async () => {
+							// What the data client throws for a 422: a plain TabletopError.
+							throw {
+								code: "validation",
+								message: "This file type is not allowed.",
+								status: 422,
+							};
+						},
+					}}
+				/>
+			</Wrap>,
+		);
+		const input = container.querySelector("input[type=file]") as HTMLInputElement;
+		await userEvent.upload(input, new File(["x"], "virus.exe"));
+		await findByText("This file type is not allowed.");
+		expect(container.textContent).not.toContain("[object Object]");
+	});
+
 	test("Upload posts the picked file to the configured endpoint and emits preview data", async () => {
 		const seen: string[] = [];
 		const Wrap = clientWrapper(() => new Response("{}"));

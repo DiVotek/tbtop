@@ -4,8 +4,9 @@ import { DRAG_DROP_PASTE } from "@lexical/rich-text";
 import { $getNodeByKey, COMMAND_PRIORITY_LOW, type NodeKey } from "lexical";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { errorMessage } from "../../data/envelope";
 import { useTranslation } from "../../i18n/i18n";
-import { extractMessage, isImageMime, uploadMediaItem } from "../../media/mediaApiHelpers";
+import { isImageMime, uploadMediaItem } from "../../media/mediaApiHelpers";
 import { MediaPickerModal } from "../../media/mediaPickerField";
 import type { MediaItem } from "../../media/types";
 import { useMediaClient } from "../../media/useMediaApi";
@@ -83,7 +84,7 @@ function ActiveImages({ disabled, children }: { disabled: boolean; children: Rea
 				return next;
 			} catch (err) {
 				toast.error(
-					`${t("field.richtext.image_upload_failed")}: ${extractMessage(err, t("state.error"))}`,
+					`${t("field.richtext.image_upload_failed")}: ${errorMessage(err, t("state.error"))}`,
 				);
 				return target;
 			} finally {

@@ -2,6 +2,7 @@ import { DndContext, type DragEndEvent, PointerSensor, useSensor, useSensors } f
 import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { arrayMove, SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { errorMessage } from "../data/envelope";
 import type { UploadRow } from "../data/upload";
 import { useTranslation } from "../i18n/i18n";
 import type { UploadTask, UploadTaskStatus } from "../media/types";
@@ -116,7 +117,7 @@ export function UploadMultiForm({
 					onChange(next);
 				} catch (err) {
 					patchTask(setTasks, task.id, { status: "error" });
-					setError(err instanceof Error ? err.message : String(err));
+					setError(errorMessage(err, t("state.error")));
 				}
 			}
 		},
