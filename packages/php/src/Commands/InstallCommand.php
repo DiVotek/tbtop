@@ -56,6 +56,28 @@ class InstallCommand extends Command
             }
         }
 
+        $this->publishFiles();
+
+        $pages = $this->option('2fa') ? AuthScaffold::TWO_FACTOR : ($login ? AuthScaffold::PAGES : AuthScaffold::PROFILE);
+        $auth = $destination === null ? null : (new AuthScaffold($destination[0], $destination[1], $pages))->publish((bool) $this->option('force'));
+        if ($auth !== null && $this->option('2fa')) {
+            $auth->publishTwoFactorMigration();
+        }
+        if ($auth !== null) {
+            $this->reportAuth($auth);
+        }
+
+        $this->manualSteps();
+        if ($auth !== null) {
+            $this->authSteps($auth, $login, (bool) $this->option('2fa'));
+        }
+
+        return self::SUCCESS;
+    }
+
+    /** Writes each stub in FILES, leaving existing files alone unless --force, and reports both lists. */
+    private function publishFiles(): void
+    {
         $written = [];
         $skipped = [];
 
@@ -84,22 +106,6 @@ class InstallCommand extends Command
         foreach ($skipped as $relative) {
             $this->components->warn("Exists, left untouched: {$relative} (use --force to overwrite)");
         }
-
-        $pages = $this->option('2fa') ? AuthScaffold::TWO_FACTOR : ($login ? AuthScaffold::PAGES : AuthScaffold::PROFILE);
-        $auth = $destination === null ? null : (new AuthScaffold($destination[0], $destination[1], $pages))->publish((bool) $this->option('force'));
-        if ($auth !== null && $this->option('2fa')) {
-            $auth->publishTwoFactorMigration();
-        }
-        if ($auth !== null) {
-            $this->reportAuth($auth);
-        }
-
-        $this->manualSteps();
-        if ($auth !== null) {
-            $this->authSteps($auth, $login, (bool) $this->option('2fa'));
-        }
-
-        return self::SUCCESS;
     }
 
     /** @return ?array{PanelConfig, AuthTarget} the panel --auth or --profile targets and where its pages go; null after printing why there is none */
