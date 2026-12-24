@@ -1,18 +1,15 @@
 import type { Select } from "../../dsl";
 import { phpString } from "../../dsl/options";
-import { type Bag, isBag } from "../bag";
+import { type Bag, isBag, isScalar } from "../bag";
 
 type Option = { value: string; label: string; display?: unknown };
-
-const scalar = (v: unknown): v is string | number | boolean =>
-	["string", "number", "boolean"].includes(typeof v);
 
 /** Only the declared dependsOn() keys, as strings: the bag is browser-supplied (DependencyPayload.php). */
 export function readDeps(body: Bag, allowed: string[]): Record<string, string> {
 	const deps = isBag(body.deps) ? body.deps : {};
 	const out: Record<string, string> = {};
 	for (const [key, value] of Object.entries(deps)) {
-		if (allowed.includes(key) && scalar(value)) {
+		if (allowed.includes(key) && isScalar(value)) {
 			out[key] = phpString(value);
 		}
 	}
@@ -27,7 +24,7 @@ export async function respondOptions(field: Select, body: Bag): Promise<unknown>
 	const deps = readDeps(body, field.dependsOnFields());
 	if ("values" in body) {
 		const rows = await callQuery(field, deps, "");
-		const values = Array.isArray(body.values) ? body.values.filter(scalar) : [];
+		const values = Array.isArray(body.values) ? body.values.filter(isScalar) : [];
 		return {
 			options: await Promise.all(values.map((v) => resolveOne(field, rows, String(v)))),
 		};
@@ -35,10 +32,10 @@ export async function respondOptions(field: Select, body: Bag): Promise<unknown>
 	if ("value" in body) {
 		const rows = await callQuery(field, deps, "");
 		return {
-			option: await resolveOne(field, rows, scalar(body.value) ? String(body.value) : ""),
+			option: await resolveOne(field, rows, isScalar(body.value) ? String(body.value) : ""),
 		};
 	}
-	const search = scalar(body.search) ? String(body.search) : "";
+	const search = isScalar(body.search) ? String(body.search) : "";
 	return { options: normalize(await callQuery(field, deps, search)) };
 }
 
@@ -64,25 +61,25 @@ async function resolveOne(field: Select, rows: Bag | unknown[], value: string): 
 }
 
 function asOption(raw: unknown, value: string): Omit<Option, "value"> | null {
-	if (scalar(raw)) {
+	if (isScalar(raw)) {
 		return { label: String(raw) };
 	}
 	return isBag(raw) ? readOption(raw, value) : null;
 }
 
 function readOption(row: Bag, fallback: string): Omit<Option, "value"> {
-	const label = scalar(row.label) ? String(row.label) : fallback;
+	const label = isScalar(row.label) ? String(row.label) : fallback;
 	return isBag(row.display) ? { label, display: row.display } : { label };
 }
 
 function normalize(rows: Bag | unknown[]): Option[] {
 	if (!Array.isArray(rows)) {
 		return Object.entries(rows).flatMap(([value, label]) =>
-			scalar(label) ? [{ value, label: String(label) }] : [],
+			isScalar(label) ? [{ value, label: String(label) }] : [],
 		);
 	}
 	return rows.flatMap((row) => {
-		if (!isBag(row) || !scalar(row.value)) {
+		if (!isBag(row) || !isScalar(row.value)) {
 			return [];
 		}
 		return [{ value: String(row.value), ...readOption(row, String(row.value)) }];

@@ -7,3 +7,7 @@ export const isBag = (value: unknown): value is Bag =>
 
 /** `value` when it is a JSON object, otherwise `{}`. */
 export const bagOf = (value: unknown): Bag => (isBag(value) ? value : {});
+
+/** Whether `value` is a JSON scalar other than null: a string, number or boolean. */
+export const isScalar = (value: unknown): value is string | number | boolean =>
+	["string", "number", "boolean"].includes(typeof value);

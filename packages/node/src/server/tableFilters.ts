@@ -1,11 +1,11 @@
 import type { Field } from "../dsl";
+import { isScalar } from "./bag";
 import type { Clause, QueryDriver } from "./driver";
 
 const EQUALITY_KINDS = ["select", "radio", "number", "date", "datetime", "time"];
 const LIKE_KINDS = ["text", "textarea", "slug", "password"];
 
 type Scalar = string | number | boolean;
-const isScalar = (v: unknown): v is Scalar => ["string", "number", "boolean"].includes(typeof v);
 
 /**
  * Declared filter fields only (TableFilterApplier.php): a table without
