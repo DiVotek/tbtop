@@ -80,47 +80,14 @@ func decodeInto(ctx *Ctx, dst reflect.Value, value any, path string, errs Valida
 
 		return
 	}
+	if want, handled := decodeScalar(dst, value); handled {
+		if want != "" {
+			fail(want)
+		}
+
+		return
+	}
 	switch t.Kind() {
-	case reflect.String:
-		text, ok := scalarString(value)
-		if !ok && value != nil {
-			fail("a string")
-
-			return
-		}
-		dst.SetString(text)
-	case reflect.Bool:
-		b, ok := inputBool(value)
-		if !ok {
-			fail("true or false")
-
-			return
-		}
-		dst.SetBool(b)
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		n, ok := inputInt(value)
-		if !ok || dst.OverflowInt(n) {
-			fail("an integer")
-
-			return
-		}
-		dst.SetInt(n)
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		n, ok := inputInt(value)
-		if !ok || n < 0 || dst.OverflowUint(uint64(n)) {
-			fail("a positive integer")
-
-			return
-		}
-		dst.SetUint(uint64(n))
-	case reflect.Float32, reflect.Float64:
-		f, ok := inputFloat(value)
-		if !ok {
-			fail("a number")
-
-			return
-		}
-		dst.SetFloat(f)
 	case reflect.Slice:
 		decodeSlice(ctx, dst, value, path, errs, fail)
 	case reflect.Map:
@@ -130,6 +97,47 @@ func decodeInto(ctx *Ctx, dst reflect.Value, value any, path string, errs Valida
 	default:
 		fail("of type " + t.String())
 	}
+}
+
+// decodeScalar sets a string, bool or number dst from value. handled is false
+// for any other kind; want, when not empty, is what value should have been.
+func decodeScalar(dst reflect.Value, value any) (want string, handled bool) {
+	switch dst.Kind() {
+	case reflect.String:
+		text, ok := scalarString(value)
+		if !ok && value != nil {
+			return "a string", true
+		}
+		dst.SetString(text)
+	case reflect.Bool:
+		b, ok := inputBool(value)
+		if !ok {
+			return "true or false", true
+		}
+		dst.SetBool(b)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		n, ok := inputInt(value)
+		if !ok || dst.OverflowInt(n) {
+			return "an integer", true
+		}
+		dst.SetInt(n)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		n, ok := inputInt(value)
+		if !ok || n < 0 || dst.OverflowUint(uint64(n)) {
+			return "a positive integer", true
+		}
+		dst.SetUint(uint64(n))
+	case reflect.Float32, reflect.Float64:
+		f, ok := inputFloat(value)
+		if !ok {
+			return "a number", true
+		}
+		dst.SetFloat(f)
+	default:
+		return "", false
+	}
+
+	return "", true
 }
 
 // decodeSpecial handles the types that don't decode by kind (pointers,
