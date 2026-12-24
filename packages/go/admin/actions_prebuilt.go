@@ -339,6 +339,8 @@ func (s *S) confirmForce(a *ActionBuilder) *ActionBuilder {
 
 // SoftDeletes prepends Active / Trashed / All tabs and appends restore and force-delete
 // row and bulk actions; call it after the table's own Tabs, RowActions and BulkActions.
+// The restore and force-delete row actions show on live rows too, where the
+// server refuses them.
 func (s *S) SoftDeletes(table *TableBuilder, driver SoftDeleteDriver) *TableBuilder {
 	if driver == nil {
 		panic(fmt.Sprintf("admin: SoftDeletes on table %q needs a driver", table.name))

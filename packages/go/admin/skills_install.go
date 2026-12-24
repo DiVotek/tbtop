@@ -99,19 +99,21 @@ func (a *Admin) packageSkills() ([]skillSource, error) {
 }
 
 type skillsInstallCommand struct {
-	admin *Admin
-	dir   string
-	check bool
+	admin  *Admin
+	dir    string
+	agents string
+	check  bool
 }
 
 func (*skillsInstallCommand) Name() string { return "skills:install" }
 
 func (*skillsInstallCommand) Description() string {
-	return "Write or update the agent skills of the admin and its panel packages in .agents/skills"
+	return "Write or update the agent skills of the admin and its panel packages in .agents/skills, listed in AGENTS.md"
 }
 
 func (c *skillsInstallCommand) Flags(flags *goflag.FlagSet) {
 	flags.StringVar(&c.dir, "dir", filepath.Join(".agents", "skills"), "The skills `folder`, relative to the working directory")
+	flags.StringVar(&c.agents, "agents", "AGENTS.md", "The agents `file` that lists the skills; empty leaves it alone")
 	flags.BoolVar(&c.check, "check", false, "Write nothing; fail when a skill is missing or out of date (for CI)")
 }
 
@@ -120,37 +122,14 @@ func (c *skillsInstallCommand) Run(_ context.Context, out *console.Console) erro
 	if err != nil {
 		return err
 	}
-	stale, names, err := c.installSources(out, sources)
-	if err != nil {
-		return err
-	}
-	pruned, err := c.pruneRemoved(out, names)
-	if err != nil {
-		return err
-	}
-	stale = append(stale, pruned...)
-	if len(stale) > 0 {
-		slices.Sort(stale)
-
-		return fmt.Errorf("skills out of date in %s: %s; run skills:install", c.dir, strings.Join(stale, ", "))
-	}
-	if c.check {
-		out.Success("Skills are up to date.")
-	}
-
-	return nil
-}
-
-// installSources writes each missing or outdated packaged skill, or with --check
-// lists it as stale; names are the packaged skills' folder names.
-func (c *skillsInstallCommand) installSources(out *console.Console, sources []skillSource) (stale []string, names map[string]bool, err error) {
-	names = map[string]bool{}
+	var stale []string
+	names := map[string]bool{}
 	for _, s := range sources {
 		names[s.name] = true
 		target := filepath.Join(c.dir, s.name)
 		state, err := skillState(target, s.from)
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
 		switch {
 		case state == skillOwn:
@@ -161,23 +140,15 @@ func (c *skillsInstallCommand) installSources(out *console.Console, sources []sk
 			stale = append(stale, s.name)
 		default:
 			if err := writeSkill(target, s.from); err != nil {
-				return nil, nil, err
+				return err
 			}
 			out.Stepf("%s %s", map[skillStatus]string{skillMissing: "Installed", skillOutdated: "Updated"}[state], target)
 		}
 	}
-
-	return stale, names, nil
-}
-
-// pruneRemoved deletes the managed skills no package ships any more, or with
-// --check returns them as stale.
-func (c *skillsInstallCommand) pruneRemoved(out *console.Console, names map[string]bool) ([]string, error) {
 	removed, err := staleManagedSkills(c.dir, names)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var stale []string
 	for _, name := range removed {
 		if c.check {
 			stale = append(stale, name)
@@ -185,12 +156,27 @@ func (c *skillsInstallCommand) pruneRemoved(out *console.Console, names map[stri
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(c.dir, name)); err != nil {
-			return nil, err
+			return err
 		}
 		out.Stepf("Removed %s: no installed package ships it any more.", filepath.Join(c.dir, name))
 	}
+	agentsStale, err := c.syncAgentsFile(out, sources)
+	if err != nil {
+		return err
+	}
+	if agentsStale {
+		stale = append(stale, c.agents)
+	}
+	if len(stale) > 0 {
+		slices.Sort(stale)
 
-	return stale, nil
+		return fmt.Errorf("skills out of date in %s: %s; run skills:install", c.dir, strings.Join(stale, ", "))
+	}
+	if c.check {
+		out.Success("Skills are up to date.")
+	}
+
+	return nil
 }
 
 type skillStatus int

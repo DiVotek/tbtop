@@ -105,6 +105,8 @@
 //
 // The app's skills:install command writes the agent skills of the admin and of
 // every panel package that ships some into .agents/skills, matched to the
-// installed versions. Rerun it after an upgrade; --check fails in CI when they
-// are out of date. Folders the app wrote itself are never touched.
+// installed versions, and lists them in a marked block of AGENTS.md (--agents
+// names another file, an empty value skips it). Rerun it after an upgrade;
+// --check fails in CI when they are out of date. Folders the app wrote itself
+// are never touched.
 package admin

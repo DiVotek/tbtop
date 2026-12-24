@@ -1,54 +1,94 @@
 ---
 name: tbtop-admin-go
-description: Builds tbtop admin panels in Go (github.com/DiVotek/tbtop/packages/go/admin) from the installed module's doc comments. Use when writing or changing admin pages, forms, tables, actions, custom field kinds, client plugins, a panel Package, or admintest tests.
+description: Where each part of the tbtop admin Go DSL (github.com/DiVotek/tbtop/packages/go/admin) lives in the installed module. Use when writing or changing admin pages, forms, fields, tables, actions, the panel shell, a panel Package, MCP access or admintest tests.
 ---
 
 # tbtop admin for Go
 
-## 1. Read the installed version first
-
-The doc comments of the version this app depends on are the reference. Read them before using or changing an admin API; the PHP package and older Go versions differ.
-
-```sh
-go doc github.com/DiVotek/tbtop/packages/go/admin             # overview: panels, S, forms, tables, extending, testing
-go doc github.com/DiVotek/tbtop/packages/go/admin Panel       # one type, with its fields
-go doc -all github.com/DiVotek/tbtop/packages/go/admin/admintest
-```
-
-For source, runnable examples (`example_test.go`) and the demo's real usage, open the module directory:
+The installed module is the reference: its doc comments name every option and
+its gotchas. This skill says which file to open for what.
 
 ```sh
-.agents/skills/tbtop-admin-go/scripts/source-path.sh
+DIR=$(.agents/skills/tbtop-admin-go/scripts/source-path.sh)   # module source, this app's version
+go doc github.com/DiVotek/tbtop/packages/go/admin TableBuilder # one type with its methods
 ```
 
-| Need | Where |
-| --- | --- |
-| Whole surface, by topic | `go doc <admin>` overview, then `go doc <admin> S` for every builder |
-| A builder's options | `go doc <admin> TextField`, `go doc <admin> FieldBase`, `go doc <admin> TableBuilder` |
-| Client side of the panel, plugins | `README.md` in the module directory |
-| Agent access over MCP | `go doc <admin>/mcp` |
+Paths below are relative to `$DIR`. Usage of almost every builder is in
+`admin/kitchensink_test.go` and `admin/example_test.go`.
 
-Done when the API you are about to call is in `go doc` output for the installed version.
+## Model
 
-## 2. Concepts
+A **Panel** is one admin area; a **Page** has a `View(s, page)` that runs on
+every request with a fresh **S**, the builder. Endpoints rebuild the page and
+find closures by name, so names stay stable and unique within a page. A DSL
+misuse panics while the page is built; `admintest.CheckPages` catches it in
+`go test`.
 
-- **Panel** — one admin area under a prefix. The host owns auth: the panel only reads `Panel.User`; `Gates` decide who may enter. `adminauth.Auth[U]` in `Panel.Packages` adds the sign-in, password reset, email verification, profile and two-factor pages (two-factor needs `adminauth.TwoFactorMigration`).
-- **Page** — a path with `View(s, page)`. View runs on every request with a fresh `S`; closures are found again by **name**, never serialized. Names stay stable and unique within a page.
-- **S** — the builder: fields, layout, forms, tables, actions, widgets. Fluent options.
-- **Rules** — Laravel rule strings, checked on the server. Client checks are feedback only.
-- **Outcome** — what a handler returns: `*Effects` (closed set), `Redirect`, or nil.
-- **Package** — a library that adds its part of a panel in `ExtendPanel` (the cms does this); with `Skills() fs.FS` it also ships agent skills (`admin.SkillsPackage`).
-- **Client** — the panel serves an embedded prebuilt React client; custom field components arrive as `Panel.ClientPlugins`.
+## Tables
 
-## 3. Practices
+Listing records: columns, search, filters, tabs, groups, summaries, inline
+edit, drag reorder, polling, export, soft deletes.
 
-- Typed forms: `s.FormFor[Input]` + `OnSubmit(func(ctx, in Input) …)`. Field names must match the struct's JSON names; a mismatch panics when the page is built.
-- Scope tables with `Scope(...)`: it narrows rows, counts, tabs, export and actions together. Per-row authorization goes there, not in the column list.
-- `RequiredIf` adds a server rule only for `=`, `!=`, `in`, `not in`, `empty`, `not empty`, `truthy`; `HiddenIf`/`DisabledIf` change only the screen, so validate hidden fields as if they were visible.
-- `unique`/`exists` need `Panel.HostRules` (`admin.DatabaseHostRules()` for SQL).
-- A new client behaviour is a custom client handler or a server redirect; the effect set stays closed.
-- Change a package's page with `panel.Modify("cms.dashboard", func(p *admin.Page) { p.EditView(...) })`, not a copy of the page and not a new slot in the package. Address nodes by key (`v.Section("seo")`, `v.Field("slug")`, `v.Table("posts").Columns()`), keep the host's data in its own table (`Form.Fill`, `AfterSubmit`), and give `Optional()` to a node only some records show. A section you want hosts to reach gets `.Key(...)`, and that key is API.
-- New pages for a model: `go run . make:tbtop-resource Post` writes `panel/posts.go` from the table (or `models.Post`) and lists the pages; edit the output rather than writing CRUD by hand. A fresh app gets its panel from `go run github.com/DiVotek/tbtop/packages/go/cmd/tbtop install`.
-- A DSL misuse panics at build time. Every panel gets one test with `admintest.New(...).CheckPages(panel, params)` so it fails in `go test`, not in a request.
-- Test through `admintest` (visit, fill, submit, run actions): it hits the real endpoints, so gates, `authorize()` and validation run.
-- This skill is installed by `skills:install`; rerun it after upgrading the module, never edit the installed copy.
+- `admin/table.go`: `TableBuilder`, tabs, filters, groups, pagination, reorder.
+- `admin/table_model.go`: `S.TableFor[T]` and `Scope` (narrows rows, counts, tabs, export and actions at once).
+- `admin/column.go`: `Col` and every column option and kind; summaries.
+- `admin/actions_prebuilt.go`: export, delete, `SoftDeletes`.
+
+## Forms and fields
+
+Forms, every field kind, validation, fields that depend on or show for others.
+
+- `admin/form_typed.go`: `S.FormFor[Input]` with `OnSubmit`; `admin/form.go` for map data.
+- `admin/field.go`: options and rules every field has, `RequiredIf`/`HiddenIf`, `DependsOn`.
+- `admin/fields_text.go`, `admin/fields_choice.go`, `admin/fields_nested.go`: the field kinds (text, number, password, select, dates, repeater, relation, upload, media, richtext).
+- `admin/cond.go`: conditions for `HiddenIf`, `DisabledIf`, `RequiredIf`.
+- `admin/options_source.go`: options loaded or searched on the server.
+- `admin/validation*.go`, `admin/rule_messages.go`: rules and messages; `unique`/`exists` need `Panel.HostRules`.
+
+Only `RequiredIf` adds a server rule. A hidden field still arrives: validate it as if visible.
+
+## Actions and effects
+
+Buttons on pages, rows, selections and sections; modals and confirmations; what
+a handler sends back.
+
+- `admin/action.go`: `ActionBuilder` and `Effects`, the closed set of client effects.
+- `admin/actions_typed.go`: `S.RowAction[T]`, `S.BulkAction[T]`.
+- `admin/actions_prebuilt.go`: create, edit, view, delete, replicate, save, export, restore.
+
+A new client behaviour is a custom handler (`ActionBuilder.Custom`) or a redirect, never a new effect.
+
+## Layout and display
+
+- `admin/layout.go`: sections, grid, rows, tabs, aside, action groups, menus.
+- `admin/blocks.go`: read-only text, HTML, markdown, alerts, images, values.
+- `admin/widgets.go`: stats, charts, lists, live regions.
+
+## Panel shell and look
+
+- `admin/panel.go`: `Panel` (brand, navigation, locales, gates, ⌘K palette, environment badge, `Appearance`, `Chrome` for your own header, sidebar and footer) and `Page`.
+- `admin/client.go`: the client bundle and client plugins for custom field components.
+
+## Changing a page you did not write
+
+`admin/modify.go`, `admin/modify_view.go`, `admin/modify_data.go`:
+`panel.Modify(name, ...)` with `Page.EditView` finds nodes by key and inserts,
+replaces, wraps or removes them, and saves the host's own fields beside a form.
+
+## Extending, media, auth, MCP
+
+- `admin/extend.go`, `admin/package.go`: `Package` adds a library's pages; `SkillsPackage` ships skills.
+- `admin/s.go`, `InitField` in `admin/field.go`: a custom field kind.
+- `admin/media.go` and `admin/media_*.go`: media library and picker.
+- `admin/notifications.go`: the bell.
+- `admin/adminauth/`: sign-in, reset, verify, profile, two-factor pages.
+- `admin/mcp/`: the MCP server, codemode `run`, extra operations.
+- `admin/make_resource.go`: `go run . make:tbtop-resource Post` writes CRUD pages from a table.
+
+## Testing
+
+`admin/admintest/`: visit pages, fill and submit forms, run actions and read
+tables through the real endpoints. Every panel gets one
+`admintest.New(...).CheckPages(panel, params)` test.
+
+This skill is written by `skills:install`. Rerun it after an upgrade; edit the app's own skills, never this copy.

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -19,8 +20,11 @@ type skilledPackage struct{ skills fs.FS }
 func (skilledPackage) ExtendPanel(*admin.Panel) error { return nil }
 func (p skilledPackage) Skills() fs.FS                { return p.skills }
 
+// skillsClient runs in a temporary working directory, so the AGENTS.md the
+// command writes there by default stays out of the module.
 func skillsClient(t *testing.T, skills fstest.MapFS) *laraveltest.Client {
 	t.Helper()
+	t.Chdir(t.TempDir())
 	panel := &admin.Panel{Prefix: "/admin", Packages: []admin.Package{skilledPackage{skills}}}
 
 	return laraveltest.New(t, laravel.Options{Packages: []laravel.Package{admin.New(panel)}})
@@ -109,6 +113,7 @@ type otherSkilledPackage struct{ skilledPackage }
 // One package on two panels ships its skills once; one skill name with
 // different contents stops the command instead of one silently winning.
 func TestSkillsInstallRefusesOneNameFromTwoPackages(t *testing.T) {
+	t.Chdir(t.TempDir())
 	shop := skilledPackage{fstest.MapFS{"shop-go/SKILL.md": {Data: []byte("v1")}}}
 	twice := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{admin.New(
 		&admin.Panel{ID: "a", Prefix: "/a", Packages: []admin.Package{shop}},
@@ -127,4 +132,47 @@ func TestSkillsInstallRefusesOneNameFromTwoPackages(t *testing.T) {
 		&admin.Panel{Prefix: "/admin", Packages: []admin.Package{shop, otherSkilledPackage{other}}},
 	)}})
 	clash.CommandArgs([]string{"skills:install", "--dir", t.TempDir()}).AssertFailed().AssertErrorOutputContains("rename one")
+}
+
+// skills:install lists every installed skill in AGENTS.md between markers,
+// keeps the app's own text around the block, and --check fails on a stale list.
+func TestSkillsInstallListsSkillsInAgentsFile(t *testing.T) {
+	client := skillsClient(t, fstest.MapFS{
+		"shop-go/SKILL.md": {Data: []byte("---\nname: shop-go\ndescription: Builds shop pages.\n---\n\n# Shop\n")},
+	})
+	if err := os.WriteFile("AGENTS.md", []byte("# My app\n\nOur own rules.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	client.CommandArgs([]string{"skills:install", "--check"}).AssertFailed().AssertErrorOutputContains("AGENTS.md")
+	client.CommandArgs([]string{"skills:install"}).AssertSuccessful()
+	got := readFile(t, "AGENTS.md")
+	for _, want := range []string{
+		"# My app\n\nOur own rules.\n\n<!-- BEGIN skills:install",
+		"- [tbtop-admin-go](.agents/skills/tbtop-admin-go/SKILL.md): Where each part of the tbtop admin Go DSL",
+		"- [shop-go](.agents/skills/shop-go/SKILL.md): Builds shop pages.\n<!-- END skills:install -->\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("AGENTS.md lacks %q:\n%s", want, got)
+		}
+	}
+	client.CommandArgs([]string{"skills:install", "--check"}).AssertSuccessful()
+
+	// The app's text after the block survives a rerun that changes the list.
+	if err := os.WriteFile("AGENTS.md", []byte(got+"\nMore of ours.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	empty := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{admin.New(&admin.Panel{Prefix: "/admin"})}})
+	empty.CommandArgs([]string{"skills:install"}).AssertSuccessful()
+	got = readFile(t, "AGENTS.md")
+	if strings.Contains(got, "shop-go") || !strings.Contains(got, "<!-- END skills:install -->\n\nMore of ours.\n") {
+		t.Fatalf("AGENTS.md after the rerun:\n%s", got)
+	}
+
+	// --agents "" leaves the file alone; a broken block stops the command.
+	if err := os.WriteFile("AGENTS.md", []byte("<!-- BEGIN skills:install: x -->\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	empty.CommandArgs([]string{"skills:install", "--agents", ""}).AssertSuccessful()
+	empty.CommandArgs([]string{"skills:install"}).AssertFailed().AssertErrorOutputContains("end marker")
 }
