@@ -118,7 +118,7 @@ func skillDescription(body []byte) string {
 }
 
 // withAgentsBlock replaces the marked block in content, or appends it after a
-// blank line when content has none.
+// blank line when content has none; the app's own text stays byte for byte.
 func withAgentsBlock(content, block string) (string, error) {
 	start := strings.Index(content, agentsBlockMark)
 	if start < 0 {
@@ -126,7 +126,11 @@ func withAgentsBlock(content, block string) (string, error) {
 			return block, nil
 		}
 
-		return strings.TrimRight(content, "\n") + "\n\n" + block, nil
+		if !strings.HasSuffix(content, "\n") {
+			content += "\n"
+		}
+
+		return content + "\n" + block, nil
 	}
 	end := strings.Index(content[start:], agentsBlockEnd)
 	if end < 0 {

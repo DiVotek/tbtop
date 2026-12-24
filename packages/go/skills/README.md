@@ -10,7 +10,8 @@ laravel skills:install --check  # CI: fails when an installed skill or the list 
 
 The list is a block between `<!-- BEGIN skills:install … -->` and `<!-- END skills:install -->`: one
 line per skill with its description, so an agent sees every skill without loading one. Text outside
-the markers is the app's own. The list reads the `description:` line of each SKILL.md front matter, so keep it on one line. `--agents path` names another file; `--agents ""` skips it.
+the markers is the app's own. The list reads the `description:` line of each SKILL.md front matter,
+so keep it on one line. `--agents path` names another file; `--agents ""` skips it.
 
 Rerun it after `go get -u`. Installed folders carry a `.installed-by-skills-install` marker; the
 command replaces only those, so the app's own skills stay as they are.
