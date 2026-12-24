@@ -211,19 +211,7 @@ func (p *Panel) mcpExecute(r *web.Request, args map[string]any) (any, error) {
 	if err := assertNeedsSent(id, action.Needs(), args); err != nil {
 		return nil, err
 	}
-	payload := map[string]any{}
-	if len(input) > 0 {
-		payload["form"] = input
-	}
-	if row := bag(args["row"]); len(row) > 0 {
-		payload["row"] = row
-	}
-	if keys := selectionKeys(args["selection"]); len(keys) > 0 {
-		payload["selection"] = keys
-	}
-	if table := c.bulkTableOf(name); table != "" {
-		payload["bulk"] = map[string]any{"table": table, "all": false}
-	}
+	payload := c.mcpActionPayload(name, input, args)
 	c.input = map[string]any{"payload": payload}
 	body, err := c.runActionWith(name, payload)
 	if err != nil {
@@ -239,6 +227,26 @@ func (p *Panel) mcpExecute(r *web.Request, args map[string]any) (any, error) {
 	}
 
 	return map[string]any{"ok": true, "effects": effects}, nil
+}
+
+// mcpActionPayload is the action request the client would send: the form, the
+// row, the selection and, for a bulk action, its table.
+func (c *endpointCtx) mcpActionPayload(name string, input, args map[string]any) map[string]any {
+	payload := map[string]any{}
+	if len(input) > 0 {
+		payload["form"] = input
+	}
+	if row := bag(args["row"]); len(row) > 0 {
+		payload["row"] = row
+	}
+	if keys := selectionKeys(args["selection"]); len(keys) > 0 {
+		payload["selection"] = keys
+	}
+	if table := c.bulkTableOf(name); table != "" {
+		payload["bulk"] = map[string]any{"table": table, "all": false}
+	}
+
+	return payload
 }
 
 func (c *endpointCtx) mcpSubmitForm(name string, input map[string]any) (any, error) {
