@@ -394,19 +394,6 @@ func isScalar(v any) bool {
 func filterClauses(field Field, value any) ([]Clause, error) {
 	name := field.FieldName()
 	kind := field.FieldKind()
-	inClause := func(values []any) []Clause {
-		scalars := []any{}
-		for _, v := range values {
-			if isScalar(v) {
-				scalars = append(scalars, v)
-			}
-		}
-		if len(scalars) == 0 {
-			return nil
-		}
-
-		return []Clause{{Target: Target{Field: name}, Op: "in", Value: scalars}}
-	}
 	switch {
 	case slices.Contains(likeKinds, kind):
 		if !isScalar(value) {
@@ -416,7 +403,7 @@ func filterClauses(field Field, value any) ([]Clause, error) {
 		return []Clause{{Target: Target{Field: name}, Op: "contains", Value: phpString(value)}}, nil
 	case slices.Contains(equalityKinds, kind):
 		if list, ok := value.([]any); ok {
-			return inClause(list), nil
+			return inClause(name, list), nil
 		}
 
 		return []Clause{{Target: Target{Field: name}, Op: "=", Value: value}}, nil
@@ -428,24 +415,44 @@ func filterClauses(field Field, value any) ([]Clause, error) {
 		return []Clause{{Target: Target{Field: name}, Op: "=", Value: toBoolean(value)}}, nil
 	case kind == "tags" || kind == "in":
 		if list, ok := value.([]any); ok {
-			return inClause(list), nil
+			return inClause(name, list), nil
 		}
 
-		return inClause([]any{value}), nil
+		return inClause(name, []any{value}), nil
 	case kind == "daterange":
-		r := bag(value)
-		out := []Clause{}
-		if from, ok := r["from"].(string); ok && from != "" {
-			out = append(out, Clause{Target: Target{Field: name}, Op: ">=", Value: from})
-		}
-		if to, ok := r["to"].(string); ok && to != "" {
-			out = append(out, Clause{Target: Target{Field: name}, Op: "dateLte", Value: to})
-		}
-
-		return out, nil
+		return dateRangeClauses(name, value), nil
 	}
 
 	return nil, fmt.Errorf("admin: no default filter mapping for field kind %q (field %q); add FilterUsing", kind, name)
+}
+
+// inClause is an "in" clause on name over the scalar values, or none when no value is scalar.
+func inClause(name string, values []any) []Clause {
+	scalars := []any{}
+	for _, v := range values {
+		if isScalar(v) {
+			scalars = append(scalars, v)
+		}
+	}
+	if len(scalars) == 0 {
+		return nil
+	}
+
+	return []Clause{{Target: Target{Field: name}, Op: "in", Value: scalars}}
+}
+
+// dateRangeClauses bounds name by the range's non-empty from and to dates.
+func dateRangeClauses(name string, value any) []Clause {
+	r := bag(value)
+	out := []Clause{}
+	if from, ok := r["from"].(string); ok && from != "" {
+		out = append(out, Clause{Target: Target{Field: name}, Op: ">=", Value: from})
+	}
+	if to, ok := r["to"].(string); ok && to != "" {
+		out = append(out, Clause{Target: Target{Field: name}, Op: "dateLte", Value: to})
+	}
+
+	return out
 }
 
 func toBoolean(v any) bool {
