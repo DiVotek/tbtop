@@ -264,13 +264,22 @@ fn skill_description(skill_md: &str) -> String {
 
 /// `to` as a path from the folder `from`, with forward slashes.
 fn relative(from: &Path, to: &Path) -> String {
+    // Absolute and lexically normal ("." and ".." folded), so both sides compare.
     let parts = |p: &Path| -> Vec<String> {
-        p.components()
-            .filter(|c| !matches!(c, Component::CurDir))
-            .map(|c| c.as_os_str().to_string_lossy().into_owned())
-            .collect()
+        let mut out: Vec<String> = Vec::new();
+        for c in p.components() {
+            match c {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    out.pop();
+                }
+                c => out.push(c.as_os_str().to_string_lossy().into_owned()),
+            }
+        }
+        out
     };
-    let (a, b) = (parts(from), parts(to));
+    let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let (a, b) = (parts(&absolute(from)), parts(&absolute(to)));
     let common = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
     let mut out: Vec<String> = vec!["..".to_owned(); a.len() - common];
     out.extend(b[common..].iter().cloned());

@@ -91,3 +91,15 @@ fn does_not_list_a_same_named_skill_of_the_apps_own_and_an_empty_dir_is_the_defa
     assert!(!agents.contains("tbtop-admin/SKILL.md"));
     assert!(!app.join("tbtop-admin").exists());
 }
+
+#[test]
+fn links_an_absolute_dir_from_a_relative_root() {
+    let app = app();
+    let dir = app.join("elsewhere");
+    // The app as a path relative to the working directory, as `cargo run` passes ".".
+    let up = std::env::current_dir().unwrap().components().count() - 1;
+    let root = PathBuf::from("../".repeat(up)).join(app.strip_prefix("/").unwrap());
+    install_skills(&root, &dir, Some(Path::new("AGENTS.md")), false).unwrap();
+    let got = fs::read_to_string(app.join("AGENTS.md")).unwrap();
+    assert!(got.contains("](elsewhere/tbtop-admin/SKILL.md)"), "{got}");
+}
