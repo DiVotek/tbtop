@@ -168,11 +168,6 @@ export function buildCollapsible(
 	};
 }
 
-export function buildAside(children: StructureNode[], opts?: Bag): StructureNode {
-	const split = splitMeta(opts);
-	return { kind: "aside", options: { ...split.options, children }, meta: split.meta };
-}
-
 export function buildActionGroup(
 	label: string,
 	children: StructureNode[],

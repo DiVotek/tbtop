@@ -33,10 +33,6 @@ export function itemPath(entityName: string, id: string): string {
 	return `${routesBase}/${entityName}/${encodeURIComponent(id)}`;
 }
 
-export function uploadPath(profile: string): string {
-	return `${routesBase}/uploads/${profile}`;
-}
-
 export function logoutPath(): string {
 	return `${routesBase}/logout`;
 }
