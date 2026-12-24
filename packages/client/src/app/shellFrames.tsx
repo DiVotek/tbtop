@@ -42,7 +42,7 @@ export function SidebarFrame({ sidebar, header, footer, children, maxWidth }: Sh
 				<div className="min-h-0 flex-1 overflow-y-auto">{sidebar}</div>
 			</aside>
 			<div className="flex min-w-0 flex-1 flex-col">
-				<header className={cn(HEADER_BAR_CLASS, "justify-end gap-3 px-4 py-3 lg:px-6")}>
+				<header className={cn(HEADER_BAR_CLASS, "justify-end gap-3 px-6 py-3 max-sm:px-4")}>
 					<SidebarDrawer sidebar={sidebar} />
 					{header}
 				</header>

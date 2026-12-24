@@ -51,8 +51,8 @@ export function TopbarSidebarFrame({
 					<PanelLeftIcon aria-hidden />
 				</Button>
 				<SidebarDrawer sidebar={sidebar} />
-				{/* The brand gives way first on a narrow screen; header actions keep their size. */}
-				<div className="min-w-0 truncate">
+				{/* The brand gives way first on a phone; p-1 keeps its focus ring unclipped. */}
+				<div className="-m-1 min-w-0 truncate p-1">
 					<LogoBlock />
 				</div>
 				<div className="ml-auto flex shrink-0 items-center gap-2">{header}</div>
