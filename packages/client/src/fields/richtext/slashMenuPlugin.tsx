@@ -62,29 +62,8 @@ export function SlashMenuPlugin() {
 
 	useEffect(() => {
 		return editor.registerTextContentListener((_text) => {
-			// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: slash-trigger detection + caret positioning
 			editor.getEditorState().read(() => {
-				const selection = $getSelection();
-				if (!$isRangeSelection(selection)) {
-					if (isOpen) {
-						close();
-					}
-					return;
-				}
-
-				const anchorNode = selection.anchor.getNode();
-				if (!(anchorNode instanceof TextNode)) {
-					if (isOpen) {
-						close();
-					}
-					return;
-				}
-
-				const nodeText = anchorNode.getTextContent();
-				const offset = selection.anchor.offset;
-				const textBefore = nodeText.slice(0, offset);
-
-				const match = textBefore.match(/(?:^|\s)\/([^\s]*)$/);
+				const match = $slashQueryAtCaret();
 				if (!match) {
 					if (isOpen) {
 						close();
@@ -92,9 +71,9 @@ export function SlashMenuPlugin() {
 					return;
 				}
 
-				const q = match[1] ?? "";
+				const { nodeKey, offset, query: q } = match;
 				triggerRef.current = {
-					nodeKey: anchorNode.getKey(),
+					nodeKey,
 					start: offset - q.length - 1,
 					end: offset,
 				};
@@ -171,4 +150,29 @@ export function SlashMenuPlugin() {
 			onSelect={executeCommand}
 		/>
 	);
+}
+
+interface SlashQuery {
+	nodeKey: string;
+	offset: number;
+	query: string;
+}
+
+/** The `/query` typed right before a caret in a text node, or null. Call inside an editor read. */
+function $slashQueryAtCaret(): SlashQuery | null {
+	const selection = $getSelection();
+	if (!$isRangeSelection(selection)) {
+		return null;
+	}
+	const anchorNode = selection.anchor.getNode();
+	if (!(anchorNode instanceof TextNode)) {
+		return null;
+	}
+	const offset = selection.anchor.offset;
+	const textBefore = anchorNode.getTextContent().slice(0, offset);
+	const match = textBefore.match(/(?:^|\s)\/([^\s]*)$/);
+	if (!match) {
+		return null;
+	}
+	return { nodeKey: anchorNode.getKey(), offset, query: match[1] ?? "" };
 }
