@@ -88,6 +88,11 @@ describe("installSkills", () => {
 		expect(await present(".agents/skills/old")).toBe(true);
 	});
 
+	test("creates the folder of a custom agents file", async () => {
+		await installSkills(source, app, { agents: "docs/AGENTS.md" });
+		expect(await read("docs/AGENTS.md")).toContain("demo/SKILL.md");
+	});
+
 	test("refuses an AGENTS.md block without its end marker", async () => {
 		await writeFile(join(app, "AGENTS.md"), "<!-- BEGIN tbtop-admin skills: broken\n");
 		await expect(installSkills(source, app)).rejects.toThrow("no end marker");

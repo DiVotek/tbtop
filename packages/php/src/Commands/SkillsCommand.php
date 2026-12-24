@@ -129,6 +129,7 @@ class SkillsCommand extends Command
         if ($this->option('check')) {
             return true;
         }
+        $files->ensureDirectoryExists(dirname($path));
         $files->put($path, $next);
         $this->components->info("Updated the skills list in {$option}");
 

@@ -86,3 +86,8 @@ it('takes an absolute --agents as given', function () {
     $this->artisan('tbtop:skills', skillsArgs(['--agents' => $agents]))->assertSuccessful();
     expect(File::get($agents))->toContain('(../.agents/skills/tbtop-admin/SKILL.md)');
 });
+
+it('creates the folder of a custom --agents file', function () {
+    $this->artisan('tbtop:skills', skillsArgs(['--agents' => SKILLS_SCRATCH.'/new/AGENTS.md']))->assertSuccessful();
+    expect(File::exists(base_path(SKILLS_SCRATCH.'/new/AGENTS.md')))->toBeTrue();
+});

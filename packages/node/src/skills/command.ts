@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { agentsBlock, skillDescription, withAgentsBlock } from "./agentsFile";
 import { SKILL_MARKER, shippedSkills, skillState, staleSkills, writeSkill } from "./install";
@@ -107,6 +107,7 @@ async function syncAgentsFile(
 		run.stale.push(option);
 		return;
 	}
+	await mkdir(dirname(path), { recursive: true });
 	await writeFile(path, next);
 	run.log.push(`Updated the skills list in ${option}`);
 }

@@ -208,6 +208,9 @@ fn sync_agents_file(
         run.stale.push(label.to_owned());
         return Ok(());
     }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
     fs::write(path, next)?;
     run.log
         .push(format!("Updated the skills list in {}", path.display()));
