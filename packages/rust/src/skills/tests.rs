@@ -103,3 +103,11 @@ fn links_an_absolute_dir_from_a_relative_root() {
     let got = fs::read_to_string(app.join("AGENTS.md")).unwrap();
     assert!(got.contains("](elsewhere/tbtop-admin/SKILL.md)"), "{got}");
 }
+
+#[test]
+fn check_names_the_agents_file_as_given() {
+    let app = app();
+    fs::create_dir_all(app.join("docs")).unwrap();
+    let run = install_skills(&app, skills(), Some(Path::new("docs/AGENTS.md")), true).unwrap();
+    assert_eq!(run.stale, ["docs/AGENTS.md", "tbtop-admin"]);
+}

@@ -19,6 +19,11 @@ async function main(args: string[]): Promise<number> {
 		console.log(USAGE);
 		return args[0] === "skills" || args.includes("--help") ? 0 : 1;
 	}
+	const unknown = args.slice(1).filter((a) => a !== "--check" && !/^--(dir|agents)=/.test(a));
+	if (unknown.length > 0) {
+		console.error(`Unknown argument: ${unknown.join(" ")}\n\n${USAGE}`);
+		return 2;
+	}
 	const source = fileURLToPath(new URL("../skills", import.meta.url));
 	const check = args.includes("--check");
 	const run = await installSkills(source, process.cwd(), {

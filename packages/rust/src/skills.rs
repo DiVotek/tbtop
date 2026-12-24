@@ -134,7 +134,14 @@ pub fn install_skills(
     }
     remove_stale(&dir, check, &mut run)?;
     if let Some(agents) = agents {
-        sync_agents_file(&root.join(agents), &dir, &listed, check, &mut run)?;
+        sync_agents_file(
+            &agents.to_string_lossy(),
+            &root.join(agents),
+            &dir,
+            &listed,
+            check,
+            &mut run,
+        )?;
     }
     run.stale.sort();
     Ok(run)
@@ -167,6 +174,7 @@ fn remove_stale(dir: &Path, check: bool, run: &mut SkillsRun) -> io::Result<()> 
 }
 
 fn sync_agents_file(
+    label: &str,
     path: &Path,
     dir: &Path,
     listed: &[&str],
@@ -197,11 +205,7 @@ fn sync_agents_file(
         return Ok(());
     }
     if check {
-        run.stale.push(
-            path.file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-        );
+        run.stale.push(label.to_owned());
         return Ok(());
     }
     fs::write(path, next)?;
