@@ -142,7 +142,8 @@ export function ActionLabel({ opts }: { opts: ActionOptionsBag }) {
 	return (
 		<>
 			{opts.icon?.position !== "right" && icon}
-			{text}
+			{/* Beside an icon the label gets a slot: phone headers hide it (shellFrames). */}
+			{icon && text ? <span data-slot="action-label">{text}</span> : text}
 			{opts.icon?.position === "right" && icon}
 			{badge}
 		</>
