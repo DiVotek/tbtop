@@ -399,6 +399,30 @@ impl TableBuilder {
     }
 }
 
+impl TableBuilder {
+    /// The `pagination` option: `{perPage, options, simple?}`.
+    fn pagination_value(&self) -> Value {
+        let mut pagination = Map::new();
+        pagination.insert(
+            "perPage".into(),
+            Value::Number(self.pagination_per_page.into()),
+        );
+        pagination.insert(
+            "options".into(),
+            Value::Array(
+                self.pagination_options
+                    .iter()
+                    .map(|&n| Value::Number(n.into()))
+                    .collect(),
+            ),
+        );
+        if self.pagination_simple {
+            pagination.insert("simple".into(), Value::Bool(true));
+        }
+        Value::Object(pagination)
+    }
+}
+
 impl IntoNode for TableBuilder {
     fn into_node(mut self) -> Node {
         // The snapshot keeps its actions: the export endpoint reads them back from the registry.
@@ -414,6 +438,7 @@ impl IntoNode for TableBuilder {
         let row = inherit(std::mem::take(&mut self.row_actions));
         let bulk = inherit(std::mem::take(&mut self.bulk_actions));
 
+        let pagination = self.pagination_value();
         let mut embedded = Embedded::default();
         let mut opts = self.opts;
         for (key, nodes) in [
@@ -446,24 +471,7 @@ impl IntoNode for TableBuilder {
                 Value::Array(self.tabs.iter().map(Tab::to_value).collect()),
             );
         }
-        let mut pagination = Map::new();
-        pagination.insert(
-            "perPage".into(),
-            Value::Number(self.pagination_per_page.into()),
-        );
-        pagination.insert(
-            "options".into(),
-            Value::Array(
-                self.pagination_options
-                    .into_iter()
-                    .map(|n| Value::Number(n.into()))
-                    .collect(),
-            ),
-        );
-        if self.pagination_simple {
-            pagination.insert("simple".into(), Value::Bool(true));
-        }
-        opts.insert("pagination".into(), Value::Object(pagination));
+        opts.insert("pagination".into(), pagination);
         opts.insert("name".into(), Value::String(self.name.clone()));
         opts.insert(
             "columns".into(),
