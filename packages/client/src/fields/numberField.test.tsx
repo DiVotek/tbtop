@@ -170,3 +170,58 @@ test("compact density pins an affixed group to the compact control height", () =
 	expect(group()?.className).toContain("h-[var(--control-h-sm,2rem)]");
 	expect(container.querySelector("input")?.className).toContain("h-[var(--control-h-sm,2rem)]");
 });
+
+describe("Number field text it cannot read", () => {
+	test("goes out as typed, so the numeric check flags it instead of sending null", async () => {
+		const user = userEvent.setup();
+		const sent: unknown[] = [];
+		const { getByRole } = render(
+			<NumberForm name="price" value={null} onChange={(v) => sent.push(v)} />,
+		);
+		await user.type(getByRole("textbox"), "1 2");
+		expect(sent.at(-1)).toBe("1 2");
+		expect((getByRole("textbox") as HTMLInputElement).value).toBe("1 2");
+	});
+});
+
+describe("Number field signed()", () => {
+	function withPointer(coarse: boolean, run: () => Promise<void>) {
+		const original = window.matchMedia;
+		window.matchMedia = ((query: string) => ({
+			matches: coarse && query === "(pointer: coarse)",
+			media: query,
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		})) as unknown as typeof window.matchMedia;
+		return run().finally(() => {
+			window.matchMedia = original;
+		});
+	}
+
+	test("a touch device gets a ± toggle that flips the sign", () =>
+		withPointer(true, async () => {
+			const user = userEvent.setup();
+			const { findByRole, getByTestId } = render(<SignedRecorder initial={12.5} />);
+			const toggle = await findByRole("button", { name: "Toggle minus sign" });
+			await user.click(toggle);
+			expect(getByTestId("sent").textContent).toBe("-12.5");
+			await user.click(toggle);
+			expect(getByTestId("sent").textContent).toBe("12.5");
+		}));
+
+	test("a mouse-and-keyboard device gets no toggle", () =>
+		withPointer(false, async () => {
+			const { queryByRole } = render(<SignedRecorder initial={1} />);
+			await waitFor(() => expect(queryByRole("button")).toBeNull());
+		}));
+});
+
+function SignedRecorder({ initial }: { initial: number }) {
+	const [value, setValue] = useState<number | null>(initial);
+	return (
+		<>
+			<NumberForm name="delta" value={value} onChange={setValue} options={{ signed: true }} />
+			<output data-testid="sent">{JSON.stringify(value)}</output>
+		</>
+	);
+}

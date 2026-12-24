@@ -239,6 +239,11 @@ func (f *NumberField) Step(step any) *NumberField {
 	panic(fmt.Sprintf("admin: Number.Step only accepts a number, a numeric string or \"any\", got %v", step))
 }
 
+// Signed marks a field that takes negative values: touch devices get a "±"
+// button beside the input, since the iOS decimal keypad the field opens has no
+// minus key. Desktop keyboards type the minus as usual.
+func (f *NumberField) Signed() *NumberField { return f.Set("signed", true) }
+
 // SliderField is a range slider.
 type SliderField struct {
 	FieldBase[*SliderField]

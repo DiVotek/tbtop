@@ -60,6 +60,14 @@ describe("compileConstraints message keys (i18n)", () => {
 		expect(errors(schema, { email: "not-an-email" })).toEqual(["validation.email"]);
 	});
 
+	it("numeric refuses text that is not a number and accepts numbers", () => {
+		const schema = { price: { numeric: true } };
+		expect(errors(schema, { price: "1 2" })).toEqual(["validation.numeric"]);
+		expect(errors(schema, { price: 12.5 })).toEqual([]);
+		expect(errors(schema, { price: "12.5" })).toEqual([]);
+		expect(errors(schema, { price: null })).toEqual([]);
+	});
+
 	it("integer emits the validation.integer key", () => {
 		const schema = { qty: { integer: true } };
 		expect(errors(schema, { qty: "1.5" })).toEqual(["validation.integer"]);

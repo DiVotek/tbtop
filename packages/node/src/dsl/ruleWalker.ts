@@ -2,8 +2,10 @@ import { currentContext, defaultLocale } from "./context";
 import { Select } from "./fields/choices";
 import { Field } from "./fields/field";
 import { Upload } from "./fields/files";
+import { NumberField } from "./fields/numbers";
 import { isConditionMet } from "./inclusion";
 import { Node } from "./node";
+import { numericRule } from "./numericRule";
 import {
 	isListField,
 	nullableUnlessDemanded,
@@ -110,7 +112,8 @@ function fromField(field: Field, prefix: string): Rules {
 	if (field instanceof Upload) {
 		return uploadRules(field, key, field.ruleEntries());
 	}
-	const own = field.ruleEntries();
+	const own =
+		field instanceof NumberField ? numericRule(field.ruleEntries()) : field.ruleEntries();
 	const entries = staticOptionsRuleForField(field, own);
 	// A checkbox list / toggle buttons splits only when its options imply `in`:
 	// its declared rules otherwise keep applying to the whole value.

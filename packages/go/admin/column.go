@@ -651,8 +651,12 @@ func (c *Column) SortClosure() SortUsing { return c.sortUsing }
 // EditRules are the inline editor's rules.
 func (c *Column) EditRules() []string { return c.editRules }
 
-// cellRules are the edit rules plus, for an inline select, `in` over its options.
+// cellRules are the edit rules plus, for an inline select, `in` over its
+// options and, for an inline number input, `numeric`.
 func (c *Column) cellRules() []string {
+	if c.editAs == "number" {
+		return withNumericRule(c.editRules)
+	}
 	if c.editAs != "select" || len(c.editOptions) == 0 {
 		return c.editRules
 	}

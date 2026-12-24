@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::dsl::Effects;
-use crate::dsl::rule_walker::{option_values, with_options_rule};
+use crate::dsl::rule_walker::{option_values, with_numeric_rule, with_options_rule};
 use crate::dsl::table::InlineSaveCtx;
 use crate::error::AdminError;
 use crate::server::context::ResolvedPage;
@@ -60,6 +60,7 @@ pub(crate) async fn update(
         (Some(kind), Some(options)) if kind == "select" => {
             with_options_rule(Some(option_values(options)), col.editable_rules.clone())
         }
+        (Some(kind), _) if kind == "number" => with_numeric_rule(col.editable_rules.clone()),
         _ => col.editable_rules.clone(),
     };
     if !cell_rules.is_empty() {

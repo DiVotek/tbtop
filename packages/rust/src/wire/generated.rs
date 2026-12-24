@@ -503,6 +503,8 @@ pub enum NumberOptionsStep {
 pub struct NumberOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<NumberOptionsStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signed: Option<bool>,
     /// The shared container options this kind does not refine.
     #[serde(flatten)]
     pub base: ContainerOptions,

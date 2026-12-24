@@ -169,7 +169,13 @@ Allowed: `none`, `text`, `decimal`, `numeric`, `tel`, `search`, `email`, `url`; 
 throws `InvalidArgumentException`. It is a keyboard hint only: it neither validates the value
 nor is inferred from `rules()` or `mask()`, so set both. On `text` it is opt-in. A `number`
 field defaults to `decimal`. The iOS `decimal` keypad has no minus key, so a field that takes
-negative values sets `inputMode('text')`.
+negative values calls `signed()`: on a touch device (`pointer: coarse`) the field gets a "±"
+button that flips the sign and keeps the keypad open. Desktop keyboards type the minus as usual,
+so nothing changes there.
+
+```php
+$s->number('balance_delta')->signed();
+```
 
 ### Number input — decimal comma, no wheel
 
@@ -183,9 +189,13 @@ pasted and still sends a JSON number, or `null` for an empty field:
   one: `1 299,00`, `1,299,000` and `1.299,50` all read as numbers;
 - a single separator is always the decimal one, so `1,299` is `1.299`, not `1299`;
 - grouping must split the integer part into threes, so a typo such as `1234.599.9` holds no
-  number (it sends `null`) instead of a large one.
+  number instead of becoming a large one.
 
-Letters are refused as they are typed. On blur the field shows the canonical form
+Text that holds no number is sent as typed, not as `null`, so it never clears the stored value.
+The client shows "Must be a number" on blur and blocks the submit. The server refuses it too:
+every number field gets the `numeric` rule (plus `nullable` unless a rule demands a value), and
+so does an inline `numberInput()` column. A field that declares `numeric` itself keeps its rules
+as written. Letters are refused as they are typed. On blur the field shows the canonical form
 (`1 299,00` → `1299.00`). ArrowUp and ArrowDown still step by `step()`. There is no spinner.
 
 ### Stored secrets — `secret()` on Password

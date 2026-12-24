@@ -162,6 +162,22 @@ it('text and number inputMode conform to the wire grammar schema', function () {
         ->and($children[3]['options']['inputMode'])->toBe('numeric');
 });
 
+it('number signed() conforms to the wire grammar schema', function () {
+    $s = new S;
+    $form = $s->form('ledger', [
+        $s->number('delta')->signed(),
+        $s->number('balance')->signed()->signed(false),
+        $s->number('price'),
+    ]);
+
+    validateAgainstSchema(json_decode(json_encode($form)));
+
+    $children = json_decode(json_encode($form), true)['options']['children'];
+    expect($children[0]['options']['signed'])->toBeTrue()
+        ->and($children[1]['options'])->not->toHaveKey('signed')
+        ->and($children[2]['options'])->not->toHaveKey('signed');
+});
+
 it('inputMode rejects a value the schema does not allow', function () {
     (new S)->number('price')->inputMode('digits');
 })->throws(InvalidArgumentException::class, 'Number::inputMode() expects one of none, text, decimal, numeric, tel, search, email, url, got "digits".');

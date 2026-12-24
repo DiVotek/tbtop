@@ -27,13 +27,15 @@ export interface AffixOptions {
 interface InputGroupProps {
 	children: ReactNode;
 	options?: AffixOptions;
+	/** A control of the field's own (e.g. the number field's "±" toggle), after the input. */
+	trailing?: ReactNode;
 	disabled?: boolean;
 	invalid?: boolean;
 }
 
-export function InputGroup({ children, options, disabled, invalid }: InputGroupProps) {
+export function InputGroup({ children, options, trailing, disabled, invalid }: InputGroupProps) {
 	const density = useDensity();
-	if (!options?.prefix && !options?.suffix) {
+	if (!options?.prefix && !options?.suffix && !trailing) {
 		return <>{children}</>;
 	}
 
@@ -52,7 +54,7 @@ export function InputGroup({ children, options, disabled, invalid }: InputGroupP
 				"data-[invalid=true]:border-destructive data-[invalid=true]:ring-destructive/20 dark:data-[invalid=true]:ring-destructive/40",
 			)}
 		>
-			{options.prefix && <InputGroupAddon align="inline-start" node={options.prefix} />}
+			{options?.prefix && <InputGroupAddon align="inline-start" node={options.prefix} />}
 			<div
 				className={cn(
 					"min-w-0 flex-1 [&>*]:w-full",
@@ -63,7 +65,16 @@ export function InputGroup({ children, options, disabled, invalid }: InputGroupP
 			>
 				{children}
 			</div>
-			{options.suffix && <InputGroupAddon align="inline-end" node={options.suffix} />}
+			{trailing && (
+				<div
+					data-slot="input-group-addon"
+					data-align="inline-end"
+					className="cn-input-group-addon cn-input-group-addon-align-inline-end order-last flex shrink-0 items-center"
+				>
+					{trailing}
+				</div>
+			)}
+			{options?.suffix && <InputGroupAddon align="inline-end" node={options.suffix} />}
 		</div>
 	);
 }

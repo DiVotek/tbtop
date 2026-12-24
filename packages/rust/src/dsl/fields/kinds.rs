@@ -33,6 +33,12 @@ impl FieldBuilder<kind::Number> {
     pub fn numeric(self) -> Self {
         self.rule(Rule::Numeric)
     }
+
+    /// The field takes negative values: touch devices get a "±" button beside the
+    /// input, since the iOS decimal keypad the field opens has no minus key.
+    pub fn signed(self) -> Self {
+        self.put("signed", true)
+    }
 }
 
 impl FieldBuilder<kind::Otp> {

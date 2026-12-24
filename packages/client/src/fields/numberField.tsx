@@ -1,4 +1,6 @@
 import { type HTMLAttributes, type KeyboardEvent, useState } from "react";
+import { useTranslation } from "../i18n/i18n";
+import { useMediaQuery } from "../lib/useMediaQuery";
 import { Input } from "../ui/input";
 import { nullableCell } from "./cellHelpers";
 import { type FieldCellProps, type FieldFormProps, fieldId } from "./fieldProps";
@@ -10,6 +12,8 @@ interface NumberOptions extends AffixOptions {
 	step?: number | "any";
 	/** Virtual keyboard hint; rendered as the `inputmode` attribute (default "decimal"). */
 	inputMode?: HTMLAttributes<HTMLInputElement>["inputMode"];
+	/** Takes negative values: a touch device gets a "±" toggle (the iOS decimal keypad has no minus). */
+	signed?: boolean;
 }
 
 export function NumberCell({ value }: FieldCellProps<number>) {
@@ -57,11 +61,20 @@ export function NumberForm({
 
 	const commit = (text: string) => {
 		setDraft(text);
-		onChange(parseNumber(text));
+		// Text that holds no number goes out as typed, not as null, so the
+		// numeric check flags it instead of the save clearing the field.
+		const parsed = parseNumber(text);
+		onChange(parsed ?? (text.trim() === "" ? null : (text as unknown as number)));
 	};
 
+	const touch = useMediaQuery("(pointer: coarse)") === true;
+	const signToggle =
+		options?.signed && touch && !disabled ? (
+			<SignToggle onToggle={() => commit(toggleSign(draft))} />
+		) : undefined;
+
 	return (
-		<InputGroup options={options} disabled={disabled} invalid={invalid}>
+		<InputGroup options={options} trailing={signToggle} disabled={disabled} invalid={invalid}>
 			<Input
 				id={fieldId({ id, name })}
 				name={name}
@@ -97,6 +110,28 @@ export function NumberForm({
 				inputMode={options?.inputMode ?? "decimal"}
 			/>
 		</InputGroup>
+	);
+}
+
+/** "-12,5" ↔ "12,5"; an empty draft becomes "-", ready for the digits. */
+function toggleSign(draft: string): string {
+	const trimmed = draft.trim();
+	return trimmed.startsWith("-") ? trimmed.slice(1) : `-${trimmed.replace(/^\+/, "")}`;
+}
+
+function SignToggle({ onToggle }: { onToggle: () => void }) {
+	const t = useTranslation();
+	return (
+		<button
+			type="button"
+			aria-label={t("field.number.toggleSign")}
+			// Keep focus (and the on-screen keypad) in the input.
+			onPointerDown={(e) => e.preventDefault()}
+			onClick={onToggle}
+			className="inline-flex h-6 min-w-6 items-center justify-center rounded-sm px-1 text-sm text-muted-foreground hover:text-foreground"
+		>
+			±
+		</button>
 	);
 }
 

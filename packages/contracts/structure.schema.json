@@ -371,7 +371,8 @@
 								"properties": {
 									"step": {
 										"anyOf": [{ "type": "number" }, { "const": "any" }]
-									}
+									},
+									"signed": { "type": "boolean" }
 								}
 							}
 						}
