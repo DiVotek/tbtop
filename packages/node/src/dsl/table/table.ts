@@ -297,11 +297,10 @@ export class TableBuilder<Q = unknown> {
 		];
 		while (pending.length > 0) {
 			const entry = pending.pop();
-			if (isActionEntry(entry) && entry.name === name) {
-				return true;
-			}
 			if (!isActionEntry(entry)) {
 				pending.push(...descendants(entry));
+			} else if (entry.name === name) {
+				return true;
 			}
 		}
 		return false;
