@@ -783,13 +783,8 @@ final class TableBuilder implements JsonSerializable
         $leaves = [];
         foreach ($this->visibleColumns() as $col) {
             $children = $col->groupColumns();
-            if ($children === []) {
-                $leaves[] = $col;
-
-                continue;
-            }
-            foreach ($children as $child) {
-                $leaves[] = $child;
+            foreach ($children === [] ? [$col] : $children as $leaf) {
+                $leaves[] = $leaf;
             }
         }
 
