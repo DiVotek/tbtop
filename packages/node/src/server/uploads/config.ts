@@ -1,4 +1,5 @@
 import type { Upload } from "../../dsl";
+import { commaList } from "../commaList";
 import type { Bytes, Disk } from "./storage";
 
 /** Conversion of an uploaded image (GD in PHP); sharp, Cloudflare Images or a wasm codec. */
@@ -45,7 +46,7 @@ export function fieldConfig(field: Upload): FieldConfig {
 
 export function acceptList(accept: unknown): string[] {
 	if (typeof accept === "string") {
-		return accept.split(",").flatMap((part) => (part.trim() === "" ? [] : [part.trim()]));
+		return commaList(accept);
 	}
 	return Array.isArray(accept) ? accept.map(String) : [];
 }

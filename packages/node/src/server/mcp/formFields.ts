@@ -10,6 +10,7 @@ import {
 } from "../../dsl";
 import { fieldsByKey } from "../../dsl/ruleWalker";
 import { isBag } from "../bag";
+import { commaList } from "../commaList";
 import { RICHTEXT_NODE_TYPES } from "./richtext";
 
 /** Keys a remote reference may carry; any other key makes the value an ordinary one. */
@@ -159,10 +160,7 @@ function file(kind: string, options: Record<string, unknown>): Described {
 	const { accept } = options;
 	return {
 		value: "{url}",
-		accept:
-			typeof accept === "string"
-				? accept.split(",").flatMap((part) => (part.trim() === "" ? [] : [part.trim()]))
-				: accept,
+		accept: typeof accept === "string" ? commaList(accept) : accept,
 		multiple: options.multiple === true ? true : undefined,
 	};
 }
