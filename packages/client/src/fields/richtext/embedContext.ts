@@ -1,5 +1,6 @@
 import type { NodeKey } from "lexical";
 import { createContext, useContext } from "react";
+import { isBag } from "../../lib/isBag";
 import type { ClientActionContext, StructureNode } from "../../structure/types";
 import type { OptionMap } from "../asyncOptions";
 import { findSummaryNode, type SummaryLocales, summaryLabel } from "../summaryLabel";
@@ -33,7 +34,7 @@ export function useEmbedController(): EmbedController | null {
 
 /** An embed's data as a key bag; a list (PHP's empty `[]`) or a scalar has no keys. */
 export function asBag(data: unknown): Bag {
-	return data !== null && typeof data === "object" && !Array.isArray(data) ? (data as Bag) : {};
+	return isBag(data) ? data : {};
 }
 
 /**

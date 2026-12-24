@@ -1,3 +1,4 @@
+import { isBag } from "../lib/isBag";
 import type { ConditionContext, FormSchema, HiddenFieldError } from "../structure/types";
 import type { FormFieldEntry, HiddenCheck } from "./collectConstraints";
 import { checkField } from "./constraints";
@@ -90,7 +91,5 @@ function conditionContext(depth: number, input: unknown, rows: unknown[]): Condi
 }
 
 function asBag(value: unknown): Bag {
-	return value !== null && typeof value === "object" && !Array.isArray(value)
-		? (value as Bag)
-		: {};
+	return isBag(value) ? value : {};
 }
