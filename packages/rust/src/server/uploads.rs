@@ -182,20 +182,27 @@ pub(crate) async fn store_bytes(
         uuid::Uuid::new_v4().simple()
     );
     disk.put(&path, bytes).await?;
-    let url = if config.private {
-        let signer = page.req.signer.as_ref().ok_or_else(|| {
-            AdminError::internal_message(
-                "private uploads need an application key to sign their URLs",
-            )
-        })?;
-        let view = page
-            .admin()
-            .url(&format!("{}/uploads/{}/view", page.slug, upload.field));
-        signer.sign_upload_view(&view, &path)
-    } else {
-        disk.url(&path)
-    };
+    let url = stored_url(page, disk, upload, &path)?;
     Ok(Ok(StoredFile { path, url }))
+}
+
+/// The URL of a stored file: the disk's own, or a signed viewer URL for a private field.
+fn stored_url(
+    page: &ResolvedPage,
+    disk: &dyn Disk,
+    upload: &Upload<'_>,
+    path: &str,
+) -> Result<String, AdminError> {
+    if !upload.config.private {
+        return Ok(disk.url(path));
+    }
+    let signer = page.req.signer.as_ref().ok_or_else(|| {
+        AdminError::internal_message("private uploads need an application key to sign their URLs")
+    })?;
+    let view = page
+        .admin()
+        .url(&format!("{}/uploads/{}/view", page.slug, upload.field));
+    Ok(signer.sign_upload_view(&view, path))
 }
 
 /// Streams a private file behind a signed URL, inside the field's own directory only.
