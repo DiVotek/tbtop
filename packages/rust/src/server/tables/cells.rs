@@ -6,9 +6,8 @@ use laravel::routing::Params;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::dsl::Effects;
 use crate::dsl::rule_walker::{option_values, with_numeric_rule, with_options_rule};
-use crate::dsl::table::InlineSaveCtx;
+use crate::dsl::{Column, Effects, InlineSaveCtx, Rule, TableBuilder};
 use crate::error::AdminError;
 use crate::server::context::ResolvedPage;
 use crate::server::respond;
@@ -56,23 +55,9 @@ pub(crate) async fn update(
     if col.editable_as.is_none() {
         return Err(AdminError::forbidden("Column is not editable."));
     }
-    let cell_rules = match (&col.editable_as, &col.editable_options) {
-        (Some(kind), Some(options)) if kind == "select" => {
-            with_options_rule(Some(option_values(options)), col.editable_rules.clone())
-        }
-        (Some(kind), _) if kind == "number" => with_numeric_rule(col.editable_rules.clone()),
-        _ => col.editable_rules.clone(),
-    };
+    let cell_rules = cell_rules(col);
     if !cell_rules.is_empty() {
-        let data: Map<String, Value> = [(col.name.clone(), value)].into_iter().collect();
-        let rules = [(col.name.clone(), cell_rules)];
-        // `unique` / `exists` on an inline edit ask the table's own driver.
-        let mut validator = page.admin().validator().driver(driver(&page, &table)?);
-        if let Some(label) = &col.label {
-            validator = validator.attribute(col.name.clone(), label.clone());
-        }
-        let validated = validator.validate(&data, &rules).await?;
-        value = validated.get(&col.name).cloned().unwrap_or(Value::Null);
+        value = validate_cell(&page, &table, col, cell_rules, value).await?;
     }
 
     if let Some(check) = col.on_save_check {
@@ -100,6 +85,36 @@ pub(crate) async fn update(
         .unwrap_or_else(|| Effects::new().refresh_table(&table.name))
         .to_value();
     Ok(Json(json!({ "effects": effects })).into_response())
+}
+
+/// The column's edit rules, plus the `in` / `numeric` rule its editor kind implies.
+fn cell_rules(col: &Column) -> Vec<Rule> {
+    match (&col.editable_as, &col.editable_options) {
+        (Some(kind), Some(options)) if kind == "select" => {
+            with_options_rule(Some(option_values(options)), col.editable_rules.clone())
+        }
+        (Some(kind), _) if kind == "number" => with_numeric_rule(col.editable_rules.clone()),
+        _ => col.editable_rules.clone(),
+    }
+}
+
+/// The edited value once `rules` pass, as the validator returns it.
+async fn validate_cell(
+    page: &ResolvedPage,
+    table: &TableBuilder,
+    col: &Column,
+    cell_rules: Vec<Rule>,
+    value: Value,
+) -> Result<Value, AdminError> {
+    let data: Map<String, Value> = [(col.name.clone(), value)].into_iter().collect();
+    let rules = [(col.name.clone(), cell_rules)];
+    // `unique` / `exists` on an inline edit ask the table's own driver.
+    let mut validator = page.admin().validator().driver(driver(page, table)?);
+    if let Some(label) = &col.label {
+        validator = validator.attribute(col.name.clone(), label.clone());
+    }
+    let validated = validator.validate(&data, &rules).await?;
+    Ok(validated.get(&col.name).cloned().unwrap_or(Value::Null))
 }
 
 #[derive(Deserialize)]
