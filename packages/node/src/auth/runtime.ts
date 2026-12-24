@@ -46,7 +46,7 @@ export class AuthRuntime<U extends AuthUserRow = AuthUserRow> {
 		this.remember = {
 			name: `remember_${panel.id}`,
 			origin: settings.config.appUrl,
-			path: panel.prefix || "/",
+			path: this.home(),
 			secret: settings.config.secret,
 			seconds: settings.rememberSeconds,
 		};
@@ -62,6 +62,11 @@ export class AuthRuntime<U extends AuthUserRow = AuthUserRow> {
 
 	url(path: string): string {
 		return `${this.panel.prefix}/${path}`;
+	}
+
+	/** The panel root, `/` for a panel mounted at the site root. */
+	home(): string {
+		return this.panel.prefix || "/";
 	}
 
 	digest(row: AuthUserRow): Promise<string> {

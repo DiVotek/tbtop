@@ -44,7 +44,7 @@ export async function sendVerificationLink(auth: AuthRuntime, row: AuthUserRow):
 async function resend(auth: AuthRuntime, verify: Verify, ctx: ActionCtx): Promise<Effects> {
 	const row = await signedIn(auth, ctx.request);
 	if (!needsVerification(auth, row)) {
-		return Effects.make().redirect(auth.panel.prefix || "/");
+		return Effects.make().redirect(auth.home());
 	}
 	const key = `tbtop-verify|${row.id}`;
 	if ((await auth.limiter.attempts(key)) >= verify.maxAttempts) {
@@ -58,7 +58,7 @@ async function resend(auth: AuthRuntime, verify: Verify, ctx: ActionCtx): Promis
 
 async function logout(auth: AuthRuntime, ctx: ActionCtx): Promise<Effects> {
 	await auth.signOut(ctx.request);
-	return Effects.make().redirect(auth.panel.prefix || "/");
+	return Effects.make().redirect(auth.home());
 }
 
 async function verifyView(
@@ -74,7 +74,7 @@ async function verifyView(
 					.action("continue")
 					.label(t("auth.verify.continue"))
 					.color("primary")
-					.url(auth.panel.prefix || "/"),
+					.url(auth.home()),
 			]),
 		]);
 	}

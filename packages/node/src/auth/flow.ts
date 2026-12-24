@@ -29,7 +29,7 @@ const isLocalPath = (value: unknown): value is string =>
 /** The URL the guest was bounced from (taken out of the session), else the panel root. */
 export async function intendedOr(auth: AuthRuntime, request: Request): Promise<string> {
 	const intended = await pull(await auth.sessions(request), KEYS.intended);
-	return isLocalPath(intended) ? intended : auth.panel.prefix || "/";
+	return isLocalPath(intended) ? intended : auth.home();
 }
 
 /** redirect()->guest(): remembers a GET page visit, to resume it after signing in. */
