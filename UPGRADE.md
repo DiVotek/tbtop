@@ -110,6 +110,24 @@ Column::make('status')->badge(['paid' => ['color' => Color::Success]]);
 
 Import `registerIcon` instead; it takes the same arguments.
 
+### Go: MCP `describe("<namespace>")` lists operations without their types
+
+The codemode `run` tool's `describe("<namespace>")` now lists a namespace's operations by name
+and summary only. A script that relied on it for argument and answer types reads
+`describe("<operation>")`, or several at once with `describe(["<op>", "<op>"])`, before calling
+them. The registry is experimental; only Go has it.
+
+### Go: rebuild WebP variants once
+
+Variants made from a lossy WebP original came out washed out (white as light grey, black as dark
+grey) before 0.10.1. Rebuild them once after upgrading, from a command or a one-off job:
+
+```go
+res, err := panel.RegenerateMedia(ctx, nil, true) // nil = every profile, true = rebuild existing
+```
+
+Only a Go site with a media library and WebP uploads needs this; PHP and Node were not affected.
+
 ## 0.8 → 0.9
 
 ### `@inertiajs/react` is a peer dependency of `@tbtop/inertia-admin`

@@ -4,6 +4,44 @@ Every release of `tbtop/admin` (Packagist), `@tbtop/inertia-admin` (npm) and
 `@tbtop/admin` (npm, Node) — all three ship in lockstep from one tag. Versioning rules: [VERSIONING.md](VERSIONING.md).
 Upgrade steps for breaking releases: [UPGRADE.md](UPGRADE.md).
 
+## [0.10.1](https://github.com/DiVotek/tbtop/releases/tag/v0.10.1) — 2026-12-24
+
+### ⚠ Breaking changes
+
+- remove deprecated aliases and fail the page build on duplicate names; displayAlert meta ([#565](https://github.com/DiVotek/tbtop/pull/565))
+- **rust:** Rust port of tbtop/admin (Laravel for Rust) ([#562](https://github.com/DiVotek/tbtop/pull/562)) — `TableQuery` gains the public field `related`; a struct
+literal must add it (or start from `TableQuery::new()`).
+- **go,rust:** laravel-go v0.5 and laravel-rust 0.5, panels use the frameworks translations ([#572](https://github.com/DiVotek/tbtop/pull/572))
+- **go:** operations registry for MCP run and HTTP API (experimental) ([#570](https://github.com/DiVotek/tbtop/pull/570)) — describe("<namespace>") no longer declares its operations' types:
+read describe("<operation>") or describe(["<op>", "<op>"]) before calling them.
+- **go:** remove Panel.Strings, Panel.Messages and Panel.ValidationMessages; the panel reads tbtop-admin:: keys from the lang files ([#575](https://github.com/DiVotek/tbtop/pull/575))
+
+### Features
+
+- **media:** file-row media picker, list for multiple, collapsible()/collapsed() ([#557](https://github.com/DiVotek/tbtop/pull/557))
+- **fields:** Richtext::images() in PHP and Node ([#560](https://github.com/DiVotek/tbtop/pull/560))
+- **go:** adminauth package with sign-in, password reset, email verification, profile and 2FA ([#561](https://github.com/DiVotek/tbtop/pull/561))
+- **go:** install CLI and make:tbtop-resource generator ([#568](https://github.com/DiVotek/tbtop/pull/568))
+- **node:** media library ([#563](https://github.com/DiVotek/tbtop/pull/563))
+- **node:** auth pages: login, password reset, profile, email verification, 2FA ([#564](https://github.com/DiVotek/tbtop/pull/564))
+- **mcp:** experimental codemode run tool (Node, Go) ([#567](https://github.com/DiVotek/tbtop/pull/567))
+- **go:** the host's lang files translate the panel, and Ukrainian ships for Laravel's messages ([#574](https://github.com/DiVotek/tbtop/pull/574))
+- **mcp:** Go code calls the operations registry; lists can count matches ([#578](https://github.com/DiVotek/tbtop/pull/578))
+
+### Fixes
+
+- **go:** generator follow-ups from #568 review ([#569](https://github.com/DiVotek/tbtop/pull/569))
+- **i18n:** translate the DSL's default texts and the remaining hardcoded strings in all stacks ([#573](https://github.com/DiVotek/tbtop/pull/573))
+- **go:** lossy WebP originals keep their colours in variants ([#576](https://github.com/DiVotek/tbtop/pull/576))
+- restore and force delete act only on trashed rows inside the table scope ([#577](https://github.com/DiVotek/tbtop/pull/577))
+- **client:** a multiple select sends its dependsOn values ([#579](https://github.com/DiVotek/tbtop/pull/579))
+- an emptied list field saves, and a date range cannot span disabled days ([#580](https://github.com/DiVotek/tbtop/pull/580))
+- **client:** submit(form) from outside posts the target form; narrow-screen layout fixes ([#581](https://github.com/DiVotek/tbtop/pull/581))
+
+### Documentation
+
+- new root README and port headers ([#558](https://github.com/DiVotek/tbtop/pull/558))
+
 ## [0.9.3](https://github.com/DiVotek/tbtop/releases/tag/v0.9.3) — 2026-12-17
 
 ### Features

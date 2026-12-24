@@ -1,6 +1,6 @@
 [package]
 name = "tbtop-admin"
-version = "0.9.3"
+version = "0.10.1"
 edition = "2024"
 # The floor is set by laravel-rust 0.5.x (rust-version 1.99); this crate alone needs 1.88 (let chains).
 rust-version = "1.99"
