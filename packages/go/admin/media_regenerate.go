@@ -105,17 +105,7 @@ func (p *Panel) regenerate(ctx context.Context, row mediaRow, profiles []MediaPr
 	if err != nil {
 		return 0, err
 	}
-	sizes := maps.Clone(existing)
-	stale := []string{}
-	for _, profile := range wanted {
-		if old, had := existing[profile.Name]; had {
-			if fresh, ok := written[profile.Name]; !ok || fresh.Path != old.Path {
-				stale = append(stale, old.Path)
-			}
-		}
-		delete(sizes, profile.Name)
-	}
-	maps.Copy(sizes, written)
+	sizes, stale := mergeVariants(existing, written, wanted)
 	text, err := jsonText(sizes)
 	if err == nil {
 		// The upright size too: a phone photo stored before EXIF orientation was
@@ -133,4 +123,23 @@ func (p *Panel) regenerate(ctx context.Context, row mediaRow, profiles []MediaPr
 	deleteFiles(ctx, d, stale)
 
 	return len(written), nil
+}
+
+// mergeVariants is the row's sizes after a regeneration of wanted: existing with
+// wanted's entries replaced by written, and the paths of replaced files that no
+// written variant reuses.
+func mergeVariants(existing, written map[string]mediaVariant, wanted []MediaProfile) (map[string]mediaVariant, []string) {
+	sizes := maps.Clone(existing)
+	stale := []string{}
+	for _, profile := range wanted {
+		if old, had := existing[profile.Name]; had {
+			if fresh, ok := written[profile.Name]; !ok || fresh.Path != old.Path {
+				stale = append(stale, old.Path)
+			}
+		}
+		delete(sizes, profile.Name)
+	}
+	maps.Copy(sizes, written)
+
+	return sizes, stale
 }
