@@ -2,6 +2,7 @@
 import type { ActionBuilder } from "../action";
 import { Select } from "../fields/choices";
 import type { Field } from "../fields/field";
+import { oneOf } from "../meta";
 import { HasWhen, mixin } from "../mixin";
 import { includes, Node } from "../node";
 import { actionSearchDescendants, descendants, resolveActionNode } from "../walk";
@@ -109,9 +110,7 @@ export class TableBuilder<Q = unknown> {
 	 * below the lg breakpoint).
 	 */
 	filtersIn(mode: "modal" | "inline" | "aside"): this {
-		if (!FILTERS_IN.includes(mode)) {
-			throw new Error(`Invalid filters mode "${mode}". Allowed: ${FILTERS_IN.join(", ")}.`);
-		}
+		oneOf(mode, FILTERS_IN, "filters mode");
 		this.filtersInMode = mode;
 		return this;
 	}
@@ -139,11 +138,7 @@ export class TableBuilder<Q = unknown> {
 
 	/** Width of the filters modal: sm, md, lg, full. */
 	filtersFormWidth(width: string): this {
-		if (!FILTER_WIDTHS.includes(width)) {
-			throw new Error(
-				`Invalid filters form width "${width}". Allowed: ${FILTER_WIDTHS.join(", ")}.`,
-			);
-		}
+		oneOf(width, FILTER_WIDTHS, "filters form width");
 		return this.set("filtersFormWidth", width);
 	}
 
