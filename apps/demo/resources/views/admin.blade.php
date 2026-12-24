@@ -9,11 +9,12 @@
         <link rel="preconnect" href="https://fonts.bunny.net">
         <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600" rel="stylesheet" />
 
-        {{-- Inline script: resolve 'system' theme before paint to avoid flash --}}
+        {{-- Inline script: resolve the stored theme (else the panel's default) before paint to avoid flash --}}
+        @php($tbtopAppearance = \Tbtop\Admin\Panels\CurrentPanel::current()?->appearance() ?? [])
         <script>
             (function () {
-                var theme = document.cookie.match(/tbtop_theme=([^;]*)/);
-                var val = theme ? theme[1] : 'system';
+                var theme = document.cookie.match(/(?:^|;\s*)tbtop_theme=([^;]*)/);
+                var val = @js(($tbtopAppearance['darkMode'] ?? true) === false) ? 'light' : (theme ? theme[1] : @js($tbtopAppearance['defaultTheme'] ?? 'system'));
                 if (val === 'dark' || (val === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
                     document.documentElement.classList.add('dark');
                 } else {

@@ -4,11 +4,12 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
 
-        {{-- Resolve the stored theme before paint, so the panel never flashes light. --}}
+        {{-- Resolve the stored theme (else the panel's default) before paint, so the panel never flashes light. --}}
+        @php($tbtopAppearance = \Tbtop\Admin\Panels\CurrentPanel::current()?->appearance() ?? [])
         <script>
             (function () {
-                var match = document.cookie.match(/tbtop_theme=([^;]*)/);
-                var theme = match ? match[1] : 'system';
+                var match = document.cookie.match(/(?:^|;\s*)tbtop_theme=([^;]*)/);
+                var theme = @js(($tbtopAppearance['darkMode'] ?? true) === false) ? 'light' : (match ? match[1] : @js($tbtopAppearance['defaultTheme'] ?? 'system'));
                 var dark = theme === 'dark'
                     || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 

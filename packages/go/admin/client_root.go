@@ -53,6 +53,9 @@ func (m clientRoot) Handle(r *web.Request, next web.Next) *web.Response {
 		inertia.ViewData(r, "assets", assets)
 		inertia.ViewData(r, "lang", m.panel.currentLocale(r, m.panel.user(r)))
 		inertia.ViewData(r, "nonce", vite.CSPNonce(r.Context()))
+		appearance := m.panel.appearanceFor(r)
+		inertia.ViewData(r, "theme", fallbackTo(string(appearance.DefaultThemeMode), "system"))
+		inertia.ViewData(r, "darkMode", !appearance.DisableDarkMode)
 
 		return next(r)
 	})

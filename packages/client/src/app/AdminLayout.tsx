@@ -226,7 +226,8 @@ function renderArea(tree: StructureNode | null | undefined, fallback: ReactNode)
 	return tree ? <ChromeTree tree={tree} /> : fallback;
 }
 
-function ChromeTree({ tree }: { tree: StructureNode }) {
+/** Renders one server-authored chrome area (header, sidebar or footer). */
+export function ChromeTree({ tree }: { tree: StructureNode }) {
 	const t = useTranslation();
 	// Chrome trees are page-independent: server actions are rejected at
 	// serialization time, so no page basePath or data bag is needed here.

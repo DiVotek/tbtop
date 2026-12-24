@@ -3,11 +3,11 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        {{- /* The theme the user picked (or the system's) before paint, so a dark panel does not flash light. */}}
+        {{- /* The theme the user picked (else the panel's default) before paint, so a dark panel does not flash light. */}}
         <script{{with .Data.nonce}} nonce="{{.}}"{{end}}>
             (function () {
-                var theme = document.cookie.match(/tbtop_theme=([^;]*)/);
-                var value = theme ? theme[1] : 'system';
+                var theme = document.cookie.match(/(?:^|;\s*)tbtop_theme=([^;]*)/);
+                var value = {{if .Data.darkMode}}theme ? theme[1] : {{.Data.theme}}{{else}}'light'{{end}};
                 var dark = value === 'dark' || (value === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
                 document.documentElement.classList.toggle('dark', dark);
             })();

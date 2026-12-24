@@ -61,8 +61,10 @@ describe("CenterLayout", () => {
 		);
 		const wrapper = container.firstElementChild as HTMLElement;
 		expect(wrapper.className).toContain("min-h-screen");
-		expect(wrapper.className).toContain("items-center");
-		expect(wrapper.className).toContain("justify-center");
+		const content = wrapper.firstElementChild as HTMLElement;
+		expect(content.className).toContain("flex-1");
+		expect(content.className).toContain("items-center");
+		expect(content.className).toContain("justify-center");
 	});
 });
 
@@ -142,5 +144,63 @@ describe("AdminPage.layout: signed-in user", () => {
 		};
 		const { queryByTestId } = render(AdminPage.layout(<div />));
 		expect(queryByTestId("profile-trigger")).toBeNull();
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Sign-in screens share the panel's look: default theme and footer reach
+// center pages as they reach shell pages.
+// ---------------------------------------------------------------------------
+
+describe("AdminPage.layout: panel look on center pages", () => {
+	const footer = {
+		kind: "row",
+		options: {
+			children: [{ kind: "displayText", options: { content: "Footer note" }, meta: {} }],
+		},
+		meta: {},
+	};
+
+	function clearThemeCookie() {
+		document.cookie = "tbtop_theme=; path=/; max-age=0";
+		document.documentElement.classList.remove("dark");
+	}
+
+	test("a center-layout page applies the panel's default theme", () => {
+		clearThemeCookie();
+		currentProps = { layout: "center", tbtop: { appearance: { defaultTheme: "dark" } } };
+		render(AdminPage.layout(<div />));
+		expect(document.documentElement.classList.contains("dark")).toBe(true);
+	});
+
+	test("a saved theme still wins over the default on a center page", () => {
+		clearThemeCookie();
+		document.cookie = "tbtop_theme=light; path=/";
+		currentProps = { layout: "center", tbtop: { appearance: { defaultTheme: "dark" } } };
+		render(AdminPage.layout(<div />));
+		expect(document.documentElement.classList.contains("dark")).toBe(false);
+		clearThemeCookie();
+	});
+
+	test("a panel with dark mode off keeps a center page light", () => {
+		clearThemeCookie();
+		document.cookie = "tbtop_theme=dark; path=/";
+		currentProps = { layout: "center", tbtop: { appearance: { darkMode: false } } };
+		render(AdminPage.layout(<div />));
+		expect(document.documentElement.classList.contains("dark")).toBe(false);
+		clearThemeCookie();
+	});
+
+	test("a center-layout page renders the panel's chrome footer", () => {
+		currentProps = { layout: "center", tbtop: { chrome: { footer } } };
+		const { getByText, container } = render(AdminPage.layout(<p>Sign in</p>));
+		expect(getByText("Footer note")).toBeTruthy();
+		expect(container.querySelector("footer")?.textContent).toContain("Footer note");
+	});
+
+	test("a center-layout page without a footer renders no footer element", () => {
+		currentProps = { layout: "center", tbtop: { chrome: { footer: null } } };
+		const { container } = render(AdminPage.layout(<p>Sign in</p>));
+		expect(container.querySelector("footer")).toBeNull();
 	});
 });
