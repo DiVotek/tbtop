@@ -18,18 +18,7 @@ final class PageController
         $this->authorizePageGate($request);
 
         $resolved = ResolvedPage::fromRequest($request);
-        $pageRoute = $request->route()->getName();
-        $pageParams = ResolvedPage::routeParams($request);
-        $data = [];
-        foreach ($resolved->s->collectedForms() as $name => $form) {
-            // Forms register at construction, before any when() verdict — an
-            // excluded one is still here, and its record would ship to a
-            // browser that never receives the form.
-            if (! $form->isIncluded()) {
-                continue;
-            }
-            $data[$name] = UploadFieldUrl::applyToRecord($form->recordData(), $form->uploadFields(), $pageRoute, $pageParams);
-        }
+        $data = self::formData($resolved, $request);
 
         $layout = $resolved->page->layout();
         if (! in_array($layout, ['admin', 'center'], strict: true)) {
@@ -66,5 +55,29 @@ final class PageController
         }
 
         return Inertia::render('admin/page', $props)->rootView($panel->rootView());
+    }
+
+    /**
+     * Each included form's record, keyed by form name, with upload paths
+     * turned into URLs.
+     *
+     * @return array<string, mixed>
+     */
+    private static function formData(ResolvedPage $resolved, Request $request): array
+    {
+        $pageRoute = $request->route()->getName();
+        $pageParams = ResolvedPage::routeParams($request);
+        $data = [];
+        foreach ($resolved->s->collectedForms() as $name => $form) {
+            // Forms register at construction, before any when() verdict — an
+            // excluded one is still here, and its record would ship to a
+            // browser that never receives the form.
+            if (! $form->isIncluded()) {
+                continue;
+            }
+            $data[$name] = UploadFieldUrl::applyToRecord($form->recordData(), $form->uploadFields(), $pageRoute, $pageParams);
+        }
+
+        return $data;
     }
 }
