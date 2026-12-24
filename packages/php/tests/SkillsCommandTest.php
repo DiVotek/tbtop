@@ -78,3 +78,11 @@ it('takes an absolute --dir as given', function () {
     expect(File::exists($dir.'/tbtop-admin/SKILL.md'))->toBeTrue()
         ->and(File::get(base_path(SKILLS_SCRATCH.'/AGENTS.md')))->toContain('(elsewhere/tbtop-admin/SKILL.md)');
 });
+
+it('takes an absolute --agents as given', function () {
+    $agents = base_path(SKILLS_SCRATCH.'/docs/AGENTS.md');
+    File::ensureDirectoryExists(dirname($agents));
+
+    $this->artisan('tbtop:skills', skillsArgs(['--agents' => $agents]))->assertSuccessful();
+    expect(File::get($agents))->toContain('(../.agents/skills/tbtop-admin/SKILL.md)');
+});

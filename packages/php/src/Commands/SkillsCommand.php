@@ -69,15 +69,18 @@ class SkillsCommand extends Command
         return self::SUCCESS;
     }
 
-    /** The skills folder: --dir under the app root, as given when absolute; empty is the default. */
+    /** The skills folder: --dir from the app root; empty is the default. */
     private function skillsDir(): string
     {
         $option = (string) $this->option('dir');
-        if ($option === '') {
-            $option = '.agents/skills';
-        }
 
-        return preg_match('#^([a-zA-Z]:)?[/\\\\]#', $option) === 1 ? rtrim($option, '/\\') : base_path($option);
+        return self::appPath($option === '' ? '.agents/skills' : $option);
+    }
+
+    /** $path under the app root, or as given when absolute. */
+    private static function appPath(string $path): string
+    {
+        return preg_match('#^([a-zA-Z]:)?[/\\\\]#', $path) === 1 ? rtrim($path, '/\\') : base_path($path);
     }
 
     /**
@@ -112,7 +115,7 @@ class SkillsCommand extends Command
             return false;
         }
         $files = new Filesystem;
-        $path = base_path($option);
+        $path = self::appPath($option);
         $links = [];
         foreach (array_keys($skills) as $name) {
             $links[$name] = self::relative(dirname($path), $dir.'/'.$name.'/SKILL.md');
