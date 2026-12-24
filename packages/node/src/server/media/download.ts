@@ -1,4 +1,4 @@
-import { content, httpUrl } from "../mcp/download";
+import { content, declaredType, httpUrl } from "../mcp/download";
 import { allowsMime } from "../uploads/mime";
 import { publicHost } from "./addresses";
 import type { ResolvedMedia } from "./config";
@@ -38,7 +38,7 @@ async function answer(media: ResolvedMedia, url: URL): Promise<Response> {
 		await response.body?.cancel().catch(() => null);
 		throw new MediaRefusal("download_failed");
 	}
-	const header = (response.headers.get("content-type") ?? "").split(";")[0]?.trim() ?? "";
+	const header = declaredType(response);
 	if (header !== "" && !allowsMime(header.toLowerCase(), media.accept)) {
 		await response.body?.cancel().catch(() => null);
 		throw new MediaRefusal("mime_not_allowed");

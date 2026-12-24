@@ -12,10 +12,13 @@ export async function content(
 	if (typeof bytes === "string") {
 		return bytes;
 	}
-	const header = response.headers.get("content-type") ?? "";
-	const type = sniffMime(bytes, header.split(";")[0]?.trim() ?? "");
+	const type = sniffMime(bytes, declaredType(response));
 	return allowsMime(type, config.accept) ? { bytes, type } : "mime_not_allowed";
 }
+
+/** The Content-Type header without its parameters, as sent; "" when absent. */
+export const declaredType = (response: Response): string =>
+	(response.headers.get("content-type") ?? "").split(";")[0]?.trim() ?? "";
 
 export const httpUrl = (raw: string): URL | null => {
 	const url = URL.canParse(raw) ? new URL(raw) : null;
