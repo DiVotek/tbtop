@@ -228,7 +228,9 @@ describe("translatable containers (#490)", () => {
 describe("NumberField.signed()", () => {
 	test("ships signed: true and drops it again on signed(false)", () => {
 		const s = new S();
-		expect(s.number("delta").signed().toJSON().options?.signed).toBe(true);
-		expect(s.number("delta").signed().signed(false).toJSON().options?.signed).toBeUndefined();
+		const optionsOf = (field: { toJSON(): unknown }) =>
+			(field.toJSON() as { options?: Record<string, unknown> }).options ?? {};
+		expect(optionsOf(s.number("delta").signed()).signed).toBe(true);
+		expect(optionsOf(s.number("delta").signed().signed(false)).signed).toBeUndefined();
 	});
 });
