@@ -5,6 +5,7 @@
  */
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import { errorMessage } from "../data/envelope";
 import { type Translate, useTranslation } from "../i18n/i18n";
 import { uploadMediaItem } from "./mediaApiHelpers";
 import type { MediaItem, UploadTask, UploadTaskStatus } from "./types";
@@ -48,7 +49,8 @@ interface RunInput {
 	onUploaded: (item: MediaItem) => void;
 }
 
-async function runUpload(file: File, id: string, deps: RunInput): Promise<boolean> {
+/** Resolves to null on success, or to the reason the server gave for refusing the file. */
+async function runUpload(file: File, id: string, deps: RunInput): Promise<string | null> {
 	const { client, folderId, setTasks, onUploaded } = deps;
 	setTasks(setStatus(id, "uploading", 0));
 	try {
@@ -60,16 +62,23 @@ async function runUpload(file: File, id: string, deps: RunInput): Promise<boolea
 		});
 		setTasks(setStatus(id, "done", 100));
 		onUploaded(item);
-		return true;
-	} catch {
+		return null;
+	} catch (err) {
 		setTasks(setStatus(id, "error"));
-		return false;
+		return errorMessage(err, "");
 	}
 }
 
-function reportResult(t: Translate, failed: number): void {
-	toast[failed > 0 ? "error" : "success"](
-		failed > 0 ? t("media.upload.failed") : t("media.upload.done"),
+function reportResult(t: Translate, failures: string[]): void {
+	if (failures.length === 0) {
+		toast.success(t("media.upload.done"));
+		return;
+	}
+	// The server's reasons (wrong type, too large…), each once.
+	const reasons = [...new Set(failures.filter((reason) => reason !== ""))];
+	toast.error(
+		t("media.upload.failed"),
+		reasons.length > 0 ? { description: reasons.join(" · ") } : undefined,
 	);
 }
 
@@ -89,13 +98,14 @@ export function useUploadQueue({ folderId, onUploaded }: UseUploadQueueInput): U
 			// in-flight batch's progress rows.
 			setTasks((prev) => [...prev, ...queued.map((q) => q.task)]);
 			const deps: RunInput = { client, folderId, setTasks, onUploaded };
-			let failed = 0;
+			const failures: string[] = [];
 			for (const { file, task } of queued) {
-				if (!(await runUpload(file, task.id, deps))) {
-					failed++;
+				const failure = await runUpload(file, task.id, deps);
+				if (failure !== null) {
+					failures.push(failure);
 				}
 			}
-			reportResult(t, failed);
+			reportResult(t, failures);
 		},
 		[client, folderId, onUploaded, t],
 	);

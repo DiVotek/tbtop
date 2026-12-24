@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isTabletopError } from "../data/envelope";
-import type { Translate } from "../i18n/i18n";
+import { errorMessage } from "../data/envelope";
 import { useLatest } from "../lib/useLatest";
 import type { ClientActionContext } from "./types";
 
@@ -61,10 +60,9 @@ export function useAsyncQuery<T>(input: UseAsyncQueryInput<T>): {
 			},
 			onError: (err) => {
 				const keep = ticks.failed(silent);
+				const message = errorMessage(err, ctxRef.current.t("state.error"));
 				setState((prev) =>
-					keep && prev.kind === "loaded"
-						? prev
-						: { kind: "error", message: extractMessage(err, ctxRef.current.t) },
+					keep && prev.kind === "loaded" ? prev : { kind: "error", message },
 				);
 			},
 		});
@@ -128,18 +126,4 @@ function useRefetchTicks() {
 		}),
 		[tick, refetch, refetchSilently],
 	);
-}
-
-function extractMessage(err: unknown, t: Translate): string {
-	// A refusal the data client threw (403, 409…) carries the server's message.
-	if (isTabletopError(err) && err.message) {
-		return err.message;
-	}
-	if (err instanceof Error) {
-		return err.message;
-	}
-	if (typeof err === "string") {
-		return err;
-	}
-	return t("state.error");
 }

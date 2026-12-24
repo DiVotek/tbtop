@@ -109,6 +109,24 @@ export function isTabletopError(err: unknown): err is TabletopError {
 	);
 }
 
+/**
+ * The text to show for a caught error. The data client throws a plain
+ * TabletopError object (not an Error) for a non-2xx response, so
+ * `String(err)` would print "[object Object]": read its server message first.
+ */
+export function errorMessage(err: unknown, fallback: string): string {
+	if (isTabletopError(err) && err.message) {
+		return err.message;
+	}
+	if (err instanceof Error && err.message) {
+		return err.message;
+	}
+	if (typeof err === "string" && err.length > 0) {
+		return err;
+	}
+	return fallback;
+}
+
 async function safeJson(response: Response): Promise<unknown> {
 	try {
 		return await response.json();

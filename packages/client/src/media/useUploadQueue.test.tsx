@@ -96,4 +96,27 @@ describe("useUploadQueue", () => {
 			success.mockRestore();
 		}
 	});
+
+	test("a refused upload toasts the server's reason", async () => {
+		const failed = spyOn(toast, "error").mockImplementation(() => "id");
+		try {
+			const handler: FetchHandler = async () =>
+				new Response(JSON.stringify({ message: "This file type is not allowed." }), {
+					status: 422,
+					headers: { "Content-Type": "application/json" },
+				});
+			const { result } = renderHook(
+				() => useUploadQueue({ folderId: null, onUploaded: () => {} }),
+				{ wrapper: wrap(handler) },
+			);
+			await act(() => result.current.uploadFiles([fileNamed("a.exe"), fileNamed("b.exe")]));
+			expect(result.current.tasks.map((t) => t.status)).toEqual(["error", "error"]);
+			expect(failed).toHaveBeenCalledTimes(1);
+			expect(failed.mock.calls[0]?.[1]).toEqual({
+				description: "This file type is not allowed.",
+			});
+		} finally {
+			failed.mockRestore();
+		}
+	});
 });

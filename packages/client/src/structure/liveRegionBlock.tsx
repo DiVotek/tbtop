@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { isTabletopError } from "../data/envelope";
+import { errorMessage } from "../data/envelope";
 import { readDeps, useFieldDependencies } from "../fields/fieldDependencies";
 import type { RenderProps } from "../render/blockRegistry";
 import { useClientActionContext } from "./actionContext";
@@ -69,7 +69,7 @@ export function LiveRegionBlock({ options, renderChild }: RenderProps<LiveRegion
 					return;
 				}
 				setReloading(false);
-				setError(extractMessage(err, ctxRef.current.t("state.error")));
+				setError(errorMessage(err, ctxRef.current.t("state.error")));
 			},
 		);
 	}, [depsKey, query]);
@@ -88,18 +88,4 @@ export function LiveRegionBlock({ options, renderChild }: RenderProps<LiveRegion
 			{error !== null && <AsyncErrorBox testId="live-region-error" message={error} />}
 		</div>
 	);
-}
-
-function extractMessage(err: unknown, fallback: string): string {
-	// A refusal the data client threw (403, 409…) carries the server's message.
-	if (isTabletopError(err) && err.message) {
-		return err.message;
-	}
-	if (err instanceof Error) {
-		return err.message;
-	}
-	if (typeof err === "string") {
-		return err;
-	}
-	return fallback;
 }

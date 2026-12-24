@@ -352,8 +352,8 @@ describe("FolderTree: delete folder dialog", () => {
 			await user.click(getByTestId("confirm-dialog-confirm"));
 		});
 
-		// Error message should be visible in the tree
+		// The server's reason, not "[object Object]": the client throws a plain object.
 		const alert = await findByRole("alert");
-		expect(alert.textContent?.length).toBeGreaterThan(0);
+		expect(alert.textContent).toContain("Folder is not empty");
 	});
 });

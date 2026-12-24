@@ -7,7 +7,7 @@ import { UploadIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useAppTimeZone } from "../app/appTimeZone";
-import { isTabletopError } from "../data/envelope";
+import { errorMessage, isTabletopError } from "../data/envelope";
 import { formatDayNumeric } from "../fields/dateValue";
 import { OpenTagsForm } from "../fields/tagsOpen";
 import { type Translate, useLocale, useTranslation } from "../i18n/i18n";
@@ -151,7 +151,7 @@ function DetailShell({
 			setName(updated.name);
 			onUpdated(updated);
 		} catch (err) {
-			setError(err instanceof Error ? err.message : t("state.error"));
+			setError(errorMessage(err, t("state.error")));
 		} finally {
 			setBusy(false);
 		}
@@ -166,7 +166,7 @@ function DetailShell({
 			onClose();
 		} catch (err) {
 			setBusy(false);
-			setError(err instanceof Error ? err.message : t("entity.delete.failed"));
+			setError(errorMessage(err, t("entity.delete.failed")));
 		}
 	}
 

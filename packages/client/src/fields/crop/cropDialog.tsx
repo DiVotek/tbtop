@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import ReactCrop, { centerCrop, makeAspectCrop, type PercentCrop } from "react-image-crop";
+import { errorMessage } from "../../data/envelope";
 import { useTranslation } from "../../i18n/i18n";
 import { Button } from "../../ui/button";
 import { ModalShell } from "../../ui/modal-shell";
@@ -75,7 +76,7 @@ export function CropDialog({ file, options, onDone }: CropDialogProps) {
 		try {
 			onDone(await cropImage(file, toPixelArea(crop, img.naturalWidth, img.naturalHeight)));
 		} catch (err) {
-			setError(err instanceof Error ? err.message : String(err));
+			setError(errorMessage(err, t("state.error")));
 			setBusy(false);
 		}
 	};

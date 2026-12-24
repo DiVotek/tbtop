@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorMessage } from "../data/envelope";
 import { useDebouncedValue } from "../lib/useDebounce";
 import { useLatest } from "../lib/useLatest";
 import type { ClientActionContext } from "../structure/types";
@@ -54,7 +55,7 @@ export function useAsyncSearch({
 			onError: (err) =>
 				setState({
 					kind: "error",
-					message: err instanceof Error ? err.message : ctxRef.current.t("state.error"),
+					message: errorMessage(err, ctxRef.current.t("state.error")),
 				}),
 		});
 		return () => {

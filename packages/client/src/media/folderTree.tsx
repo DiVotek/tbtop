@@ -2,8 +2,10 @@
  * FolderTree — left-panel folder navigation with create/rename/delete via context menu.
  * Folder mutations use proper dialogs instead of window.prompt / window.confirm.
  */
+
 import { FolderIcon, FolderOpenIcon, FolderPlusIcon, MoreHorizontalIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { errorMessage } from "../data/envelope";
 import { useTranslation } from "../i18n/i18n";
 import { cn } from "../lib/cn";
 import { Button } from "../ui/button";
@@ -98,7 +100,7 @@ export function FolderTree({
 			await createFolder(client, name, parentId);
 			onMutated();
 		} catch (err) {
-			setError(err instanceof Error ? err.message : String(err));
+			setError(errorMessage(err, t("state.error")));
 		}
 	}
 
@@ -116,7 +118,7 @@ export function FolderTree({
 			await renameFolder(client, folder.id, name);
 			onMutated();
 		} catch (err) {
-			setError(err instanceof Error ? err.message : String(err));
+			setError(errorMessage(err, t("state.error")));
 		}
 	}
 
@@ -133,7 +135,7 @@ export function FolderTree({
 			}
 			onMutated();
 		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
+			const msg = errorMessage(err, t("state.error"));
 			setError(msg);
 		}
 	}
