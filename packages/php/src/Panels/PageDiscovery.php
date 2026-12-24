@@ -16,16 +16,20 @@ final class PageDiscovery
     /** @param list<array{in: string, for: string}> $roots @return list<class-string<Page>> */
     public function getPages(array $roots): array
     {
-        $path = $this->getCachePath();
-        if ($this->files->exists($path)) {
-            $index = $this->files->getRequire($path);
-            $key = $this->key($roots);
-            if (isset($index[$key]) && $this->isResolvable($index[$key])) {
-                return $index[$key];
-            }
-        }
+        return $this->indexed($roots) ?? $this->scan($roots);
+    }
 
-        return $this->scan($roots);
+    /** @param list<array{in: string, for: string}> $roots @return list<class-string<Page>>|null */
+    private function indexed(array $roots): ?array
+    {
+        $path = $this->getCachePath();
+        if (! $this->files->exists($path)) {
+            return null;
+        }
+        $index = $this->files->getRequire($path);
+        $key = $this->key($roots);
+
+        return isset($index[$key]) && $this->isResolvable($index[$key]) ? $index[$key] : null;
     }
 
     /**
