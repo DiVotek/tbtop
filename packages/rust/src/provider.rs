@@ -146,6 +146,29 @@ impl TabletopServiceProvider {
         }));
         self
     }
+
+    /// Each panel's web routes, and the MCP endpoints of the panels with an agent.
+    fn register_routes(&self, app: &mut Registrar) {
+        let panels: Vec<Arc<TabletopAdmin>> = self.panels.iter().cloned().map(Arc::new).collect();
+        let guard = self.guard.clone();
+        let excluded = self.excluded.clone();
+        let agents: Vec<Arc<TabletopAdmin>> =
+            panels.iter().filter(|p| p.mcp.is_some()).cloned().collect();
+        app.routing().web(move |route| {
+            for admin in &panels {
+                crate::server::routes::register(route, admin, guard.clone(), &excluded);
+            }
+        });
+        // MCP endpoints live in the `api` group: no session, no CSRF; the agent's token is
+        // its auth.
+        if !agents.is_empty() {
+            app.routing().api(move |route| {
+                for admin in &agents {
+                    crate::server::mcp::register(route, admin);
+                }
+            });
+        }
+    }
 }
 
 impl ServiceProvider for TabletopServiceProvider {
@@ -196,25 +219,7 @@ impl ServiceProvider for TabletopServiceProvider {
             );
         }
 
-        let panels: Vec<Arc<TabletopAdmin>> = self.panels.iter().cloned().map(Arc::new).collect();
-        let guard = self.guard.clone();
-        let excluded = self.excluded.clone();
-        let agents: Vec<Arc<TabletopAdmin>> =
-            panels.iter().filter(|p| p.mcp.is_some()).cloned().collect();
-        app.routing().web(move |route| {
-            for admin in &panels {
-                crate::server::routes::register(route, admin, guard.clone(), &excluded);
-            }
-        });
-        // MCP endpoints live in the `api` group: no session, no CSRF; the agent's token is
-        // its auth.
-        if !agents.is_empty() {
-            app.routing().api(move |route| {
-                for admin in &agents {
-                    crate::server::mcp::register(route, admin);
-                }
-            });
-        }
+        self.register_routes(app);
     }
 }
 
