@@ -120,44 +120,15 @@ func (c *skillsInstallCommand) Run(_ context.Context, out *console.Console) erro
 	if err != nil {
 		return err
 	}
-	var stale []string
-	names := map[string]bool{}
-	for _, s := range sources {
-		names[s.name] = true
-		target := filepath.Join(c.dir, s.name)
-		state, err := skillState(target, s.from)
-		if err != nil {
-			return err
-		}
-		switch {
-		case state == skillOwn:
-			out.Warnf("%s is the app's own skill (no %s): left as it is.", target, skillMarker)
-		case state == skillCurrent:
-			out.Verbosef("%s is up to date.", target)
-		case c.check:
-			stale = append(stale, s.name)
-		default:
-			if err := writeSkill(target, s.from); err != nil {
-				return err
-			}
-			out.Stepf("%s %s", map[skillStatus]string{skillMissing: "Installed", skillOutdated: "Updated"}[state], target)
-		}
-	}
-	removed, err := staleManagedSkills(c.dir, names)
+	stale, names, err := c.installSources(out, sources)
 	if err != nil {
 		return err
 	}
-	for _, name := range removed {
-		if c.check {
-			stale = append(stale, name)
-
-			continue
-		}
-		if err := os.RemoveAll(filepath.Join(c.dir, name)); err != nil {
-			return err
-		}
-		out.Stepf("Removed %s: no installed package ships it any more.", filepath.Join(c.dir, name))
+	pruned, err := c.pruneRemoved(out, names)
+	if err != nil {
+		return err
 	}
+	stale = append(stale, pruned...)
 	if len(stale) > 0 {
 		slices.Sort(stale)
 
@@ -168,6 +139,58 @@ func (c *skillsInstallCommand) Run(_ context.Context, out *console.Console) erro
 	}
 
 	return nil
+}
+
+// installSources writes each missing or outdated packaged skill, or with --check
+// lists it as stale; names are the packaged skills' folder names.
+func (c *skillsInstallCommand) installSources(out *console.Console, sources []skillSource) (stale []string, names map[string]bool, err error) {
+	names = map[string]bool{}
+	for _, s := range sources {
+		names[s.name] = true
+		target := filepath.Join(c.dir, s.name)
+		state, err := skillState(target, s.from)
+		if err != nil {
+			return nil, nil, err
+		}
+		switch {
+		case state == skillOwn:
+			out.Warnf("%s is the app's own skill (no %s): left as it is.", target, skillMarker)
+		case state == skillCurrent:
+			out.Verbosef("%s is up to date.", target)
+		case c.check:
+			stale = append(stale, s.name)
+		default:
+			if err := writeSkill(target, s.from); err != nil {
+				return nil, nil, err
+			}
+			out.Stepf("%s %s", map[skillStatus]string{skillMissing: "Installed", skillOutdated: "Updated"}[state], target)
+		}
+	}
+
+	return stale, names, nil
+}
+
+// pruneRemoved deletes the managed skills no package ships any more, or with
+// --check returns them as stale.
+func (c *skillsInstallCommand) pruneRemoved(out *console.Console, names map[string]bool) ([]string, error) {
+	removed, err := staleManagedSkills(c.dir, names)
+	if err != nil {
+		return nil, err
+	}
+	var stale []string
+	for _, name := range removed {
+		if c.check {
+			stale = append(stale, name)
+
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(c.dir, name)); err != nil {
+			return nil, err
+		}
+		out.Stepf("Removed %s: no installed package ships it any more.", filepath.Join(c.dir, name))
+	}
+
+	return stale, nil
 }
 
 type skillStatus int
