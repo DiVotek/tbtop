@@ -1,4 +1,6 @@
-import type { Upload } from "../../dsl";
+import { Upload } from "../../dsl";
+import { isConditionMet } from "../../dsl/inclusion";
+import { topLevelFields } from "../../dsl/record";
 import { diskFor, type FieldConfig, fieldConfig, type UploadOptions } from "./config";
 import { signedViewUrl } from "./signing";
 import type { StoredFile } from "./store";
@@ -24,22 +26,62 @@ export function uploadUrl(
 	return signedViewUrl(secret, `${scope.pagePath}/uploads/${field}/view`, { path });
 }
 
-/** UploadFieldUrl::applyToRecord(): stored paths become `{path, url}`, per locale and per file. */
-export async function withUploadUrls(
+/**
+ * UploadFieldUrl::applyToRecord(): stored paths become `{path, url}`, per locale
+ * and per file, for the form's own uploads and those in repeater rows, so a
+ * stored file shows its preview wherever it sits.
+ */
+export function withUploadUrls(
 	record: Record<string, unknown>,
-	fields: Upload[],
+	children: unknown[],
 	scope: UrlScope,
 ): Promise<Record<string, unknown>> {
+	return envelopeScope(record, children, { scope, top: true });
+}
+
+interface Level {
+	scope: UrlScope;
+	/** The form itself, where an absent upload ships as null; false in a repeater row. */
+	top: boolean;
+}
+
+async function envelopeScope(
+	record: Record<string, unknown>,
+	children: unknown[],
+	level: Level,
+): Promise<Record<string, unknown>> {
 	const out = { ...record };
-	for (const field of fields) {
-		const envelope = (path: string) => toEnvelope(scope, field, path);
-		const value = out[field.name];
-		out[field.name] = field.isTranslatableField()
-			? await perLocale(value, (v) => normalize(v, field.isMultiple(), envelope))
-			: await normalize(value, field.isMultiple(), envelope);
+	for (const field of topLevelFields(children)) {
+		const present = Object.hasOwn(out, field.name);
+		if (field instanceof Upload && (present || level.top)) {
+			out[field.name] = await envelopeUpload(field, out[field.name], level.scope);
+		} else if (!(field instanceof Upload) && present) {
+			out[field.name] = await envelopeRows(field.childFields(), out[field.name], level.scope);
+		}
 	}
 	return out;
 }
+
+/** A repeater's rows (or one nested record) with their uploads enveloped. */
+function envelopeRows(fields: unknown[], value: unknown, scope: UrlScope): Promise<unknown> {
+	const rows = fields.filter(isConditionMet);
+	const each = (row: unknown) =>
+		isRecord(row) ? envelopeScope(row, rows, { scope, top: false }) : Promise.resolve(row);
+	if (rows.length === 0) {
+		return Promise.resolve(value);
+	}
+	return Array.isArray(value) ? Promise.all(value.map(each)) : each(value);
+}
+
+function envelopeUpload(field: Upload, value: unknown, scope: UrlScope): Promise<unknown> {
+	const envelope = (path: string) => toEnvelope(scope, field, path);
+	return field.isTranslatableField()
+		? perLocale(value, (v) => normalize(v, field.isMultiple(), envelope))
+		: normalize(value, field.isMultiple(), envelope);
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	value !== null && typeof value === "object" && !Array.isArray(value);
 
 async function toEnvelope(scope: UrlScope, field: Upload, path: string): Promise<StoredFile> {
 	return {

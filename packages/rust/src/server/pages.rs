@@ -13,11 +13,11 @@ use super::context::{PanelRequest, PanelUser, ResolvedPage};
 /// `GET {page-path}` — the page as Inertia page `admin/page`.
 pub(crate) async fn show(page: ResolvedPage, inertia: Inertia) -> Result<Response, AdminError> {
     super::tables::check_tables(&page).await?;
-    let form_data: Map<String, Value> = page
-        .registry
-        .forms()
-        .map(|form| (form.name.clone(), Value::Object(form.seeded_record())))
-        .collect();
+    let mut form_data = Map::new();
+    for form in page.registry.forms() {
+        let record = super::upload_urls::with_upload_urls(&page, form, form.seeded_record())?;
+        form_data.insert(form.name.clone(), Value::Object(record));
+    }
     let params: Map<String, Value> = page
         .ctx()
         .params

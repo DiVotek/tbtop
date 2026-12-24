@@ -719,7 +719,7 @@ func (p *Panel) pageProps(res *resolved) (inertia.Props, error) {
 			continue
 		}
 		record := form.RecordData(ctx)
-		data[form.Name()] = p.withUploadURLs(res, record, form.Fields())
+		data[form.Name()] = p.withUploadURLs(res, record, form.IncludedChildren())
 	}
 	shared, err := p.sharedProps(res.ctx.Request, ctx)
 	if err != nil {

@@ -4,7 +4,9 @@ namespace Tbtop\Admin\Http;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Tbtop\Admin\Dsl\FormBuilder;
 
 /**
  * Serves a modal action's backend data query. The action's query closure runs
@@ -29,6 +31,21 @@ final class ActionDataController
 
         $ctx = BulkSelection::ctx($request, $resolved, $name);
 
-        return response()->json(['data' => $query($ctx)]);
+        $data = $query($ctx);
+        $body = $action->getSpec()['body'] ?? null;
+        if ($body instanceof FormBuilder && is_array($data)) {
+            // The modal's stored uploads ship with their URLs, as a page form's do.
+            $data = $body->applyUploadUrls($data, $this->pageRoute($request), ResolvedPage::routeParams($request));
+        }
+
+        return response()->json(['data' => $data]);
+    }
+
+    /** The page's route name, which the private-upload view route hangs under. */
+    private function pageRoute(Request $request): ?string
+    {
+        $name = $request->route()?->getName();
+
+        return $name === null ? null : Str::replaceLast('.actionData', '', $name);
     }
 }
