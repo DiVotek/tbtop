@@ -1,5 +1,5 @@
 import type { Field } from "./fields/field";
-import { resolvedMeta } from "./meta";
+import { oneOf, resolvedMeta } from "./meta";
 import { HasWhen, mixin, WithMeta } from "./mixin";
 import { Node } from "./node";
 
@@ -8,13 +8,6 @@ const MIN_POLL_SECONDS = 5;
 
 export type StatParams = Record<string, unknown>;
 type Lazy<T> = T | ((params: StatParams) => T | Promise<T>);
-
-function oneOf(value: string, allowed: string[], label: string): string {
-	if (!allowed.includes(value)) {
-		throw new Error(`Invalid ${label} "${value}". Allowed: ${allowed.join(", ")}.`);
-	}
-	return value;
-}
 
 /** A KPI tile with optional delta, icon, color and sparkline (Stat.php). */
 export class Stat {
@@ -43,7 +36,8 @@ export class Stat {
 	description(description: string | null, color?: string): this {
 		this.opts.description = description ?? undefined;
 		if (color !== undefined) {
-			this.opts.descriptionColor = oneOf(color, SEMANTIC, "description color");
+			oneOf(color, SEMANTIC, "description color");
+			this.opts.descriptionColor = color;
 		}
 		return this;
 	}
@@ -62,7 +56,8 @@ export class Stat {
 
 	/** Trend arrow after the description. */
 	trend(direction: "up" | "down"): this {
-		this.opts.trend = oneOf(direction, ["up", "down"], "trend direction");
+		oneOf(direction, ["up", "down"], "trend direction");
+		this.opts.trend = direction;
 		return this;
 	}
 
@@ -76,7 +71,8 @@ export class Stat {
 
 	/** Tint of the sparkline: success|warning|danger|primary. */
 	sparklineColor(color: string): this {
-		this.opts.sparklineColor = oneOf(color, [...SEMANTIC, "primary"], "sparkline color");
+		oneOf(color, [...SEMANTIC, "primary"], "sparkline color");
+		this.opts.sparklineColor = color;
 		return this;
 	}
 
@@ -120,7 +116,8 @@ export class Stat {
 
 	/** Lucide icon name, placed left (default) or right of the label. */
 	icon(name: string, position: "left" | "right" = "left"): this {
-		this.tail.icon = { name, position: oneOf(position, ["left", "right"], "icon position") };
+		oneOf(position, ["left", "right"], "icon position");
+		this.tail.icon = { name, position };
 		return this;
 	}
 
