@@ -9,7 +9,7 @@ import {
 	modalData,
 } from "../../dsl";
 import { normalizeDatetimeInput } from "../../dsl/datetimeInput";
-import { type Bag, bagOf } from "../bag";
+import { type Bag, bagOf, isBlank } from "../bag";
 import { withBulkSelection } from "../bulkSelection";
 import { applyEmbed, EMBED_ACTION } from "../embeds/apply";
 import { bindEmbeds } from "../embeds/rule";
@@ -206,11 +206,7 @@ async function modalRecord(ctx: EndpointCtx, name: string, payload: Bag): Promis
 	if (action === null || query === undefined) {
 		return [];
 	}
-	const filled = (need: string) => {
-		const value = payload[need];
-		return value != null && value !== "" && !(Array.isArray(value) && value.length === 0);
-	};
-	if (!action.getQueryNeeds().every(filled)) {
+	if (action.getQueryNeeds().some((need) => isBlank(payload[need]))) {
 		return [];
 	}
 	const data = await query(await actionCtx(ctx, action.name, payload));

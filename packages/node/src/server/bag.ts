@@ -11,3 +11,10 @@ export const bagOf = (value: unknown): Bag => (isBag(value) ? value : {});
 /** Whether `value` is a JSON scalar other than null: a string, number or boolean. */
 export const isScalar = (value: unknown): value is string | number | boolean =>
 	["string", "number", "boolean"].includes(typeof value);
+
+/** Whether a sent value counts as not given: undefined, null, `""` or `[]`. */
+export const isBlank = (value: unknown): boolean =>
+	value === undefined ||
+	value === null ||
+	value === "" ||
+	(Array.isArray(value) && value.length === 0);

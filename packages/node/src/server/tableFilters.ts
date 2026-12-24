@@ -1,5 +1,5 @@
 import type { Field } from "../dsl";
-import { isScalar } from "./bag";
+import { isBlank, isScalar } from "./bag";
 import type { Clause, QueryDriver } from "./driver";
 
 const EQUALITY_KINDS = ["select", "radio", "number", "date", "datetime", "time"];
@@ -20,7 +20,7 @@ export function applyFilters<Q>(
 	let q = on.query;
 	for (const field of fields) {
 		const value = values[field.name];
-		if (isEmpty(value)) {
+		if (isBlank(value)) {
 			continue;
 		}
 		const custom = field.filterClosure();
@@ -30,9 +30,6 @@ export function applyFilters<Q>(
 	}
 	return q;
 }
-
-const isEmpty = (v: unknown) =>
-	v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
 type Mapping = (name: string, value: unknown) => Clause[];
 
