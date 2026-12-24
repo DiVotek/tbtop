@@ -6,6 +6,7 @@ export { mixin } from "../mixin";
 /** What a mixin reaches on the field it lands on. */
 interface Bag {
 	name: string;
+	kind: string;
 	opts: Record<string, unknown>;
 	set(key: string, value: unknown): unknown;
 	rules(rules: string | string[]): unknown;
@@ -178,7 +179,8 @@ export class Multiple {
 	}
 }
 
-function chain<T>(field: T, rules: string): T {
+/** Appends `rules` to the field and returns it, for a fluent rule method. */
+export function chain<T>(field: T, rules: string): T {
 	bag(field as object).rules(rules);
 	return field;
 }
@@ -216,7 +218,7 @@ export class InputMode {
 	 */
 	inputMode(mode: InputModeValue): this {
 		if (!(INPUT_MODES as readonly string[]).includes(mode)) {
-			const kind = (this as unknown as { kind: string }).kind;
+			const kind = bag(this).kind;
 			const owner = kind.charAt(0).toUpperCase() + kind.slice(1);
 			throw new Error(
 				`${owner}::inputMode() expects one of ${INPUT_MODES.join(", ")}, got "${String(mode)}".`,
