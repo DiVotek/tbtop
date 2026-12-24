@@ -1,5 +1,5 @@
-import { currentContext, Upload } from "../../dsl";
-import { fieldsByKey, type Rules } from "../../dsl/ruleWalker";
+import { Upload } from "../../dsl";
+import { fieldsByKey, type Rules, valueKeys } from "../../dsl/ruleWalker";
 import type { SessionStore } from "../inertia/session";
 import type { HostRule } from "../validation/validator";
 import { ISSUED_RULE, issuedRule } from "./issued";
@@ -29,10 +29,4 @@ export async function bindUploads(
 		rules: bound,
 		hostRules: found ? { [ISSUED_RULE]: await issuedRule(session, records) } : {},
 	};
-}
-
-function valueKeys(field: Upload, key: string): string[] {
-	return field.isTranslatableField()
-		? currentContext().contentLocales.map((locale) => `${key}.${locale}`)
-		: [key];
 }

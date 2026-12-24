@@ -1,5 +1,5 @@
-import { collectAttributes, collectRules, currentContext, type Embed, Richtext } from "../../dsl";
-import { fieldsByKey, type Rules } from "../../dsl/ruleWalker";
+import { collectAttributes, collectRules, type Embed, Richtext } from "../../dsl";
+import { fieldsByKey, type Rules, valueKeys } from "../../dsl/ruleWalker";
 import { trans } from "../../i18n";
 import { trimInput } from "../endpoints/input";
 import type { SessionStore } from "../inertia/session";
@@ -81,12 +81,6 @@ function richtextsWithEmbeds(children: unknown[]): Map<string, Richtext> {
 			entry[1] instanceof Richtext && entry[1].getEmbeds().length > 0,
 	);
 	return new Map(entries);
-}
-
-function valueKeys(field: Richtext, key: string): string[] {
-	return field.isTranslatableField()
-		? currentContext().contentLocales.map((locale) => `${key}.${locale}`)
-		: [key];
 }
 
 /** The document with each embed's data narrowed to its declared keys, or the first error. */

@@ -88,6 +88,13 @@ export function fieldsByKey(children: unknown[], prefix = ""): Record<string, Fi
 	return out;
 }
 
+/** RuleWalker::valueKeys(): the keys a field's value is stored under, one per content locale when translatable. */
+export function valueKeys(field: Field, key: string): string[] {
+	return field.isTranslatableField()
+		? currentContext().contentLocales.map((locale) => `${key}.${locale}`)
+		: [key];
+}
+
 /** The fields a form submits, in order: layout walked through, containers as one entry. */
 export function submittedFields(children: unknown[]): Field[] {
 	const fields: Field[] = [];
