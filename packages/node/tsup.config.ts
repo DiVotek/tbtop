@@ -11,6 +11,7 @@ export default defineConfig({
 		sharp: "src/adapters/sharp.ts",
 		quickjs: "src/adapters/quickjs.ts",
 		testing: "src/testing/index.ts",
+		cli: "src/cli.ts",
 	},
 	format: ["esm"],
 	target: "es2022",
