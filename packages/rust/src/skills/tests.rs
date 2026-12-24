@@ -111,3 +111,16 @@ fn check_names_the_agents_file_as_given() {
     let run = install_skills(&app, skills(), Some(Path::new("docs/AGENTS.md")), true).unwrap();
     assert_eq!(run.stale, ["docs/AGENTS.md", "tbtop-admin"]);
 }
+
+#[test]
+fn leaves_a_file_in_the_way_of_a_skill_folder_alone() {
+    let app = app();
+    fs::create_dir_all(app.join(".agents/skills")).unwrap();
+    fs::write(app.join(".agents/skills/tbtop-admin"), "a file").unwrap();
+    let run = install_skills(&app, skills(), None, false).unwrap();
+    assert_eq!(
+        fs::read_to_string(app.join(".agents/skills/tbtop-admin")).unwrap(),
+        "a file"
+    );
+    assert_eq!(run.warnings.len(), 1);
+}

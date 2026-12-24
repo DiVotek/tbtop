@@ -91,3 +91,12 @@ it('creates the folder of a custom --agents file', function () {
     $this->artisan('tbtop:skills', skillsArgs(['--agents' => SKILLS_SCRATCH.'/new/AGENTS.md']))->assertSuccessful();
     expect(File::exists(base_path(SKILLS_SCRATCH.'/new/AGENTS.md')))->toBeTrue();
 });
+
+it('leaves a file in the way of a skill folder alone', function () {
+    $skills = base_path(SKILLS_SCRATCH.'/.agents/skills');
+    File::ensureDirectoryExists($skills);
+    File::put($skills.'/tbtop-admin', 'a file');
+
+    $this->artisan('tbtop:skills', skillsArgs())->assertSuccessful();
+    expect(File::get($skills.'/tbtop-admin'))->toBe('a file');
+});

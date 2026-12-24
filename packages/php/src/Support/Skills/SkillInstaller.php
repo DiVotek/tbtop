@@ -41,11 +41,11 @@ final class SkillInstaller
         return $skills;
     }
 
-    /** missing, outdated, current or own (the app's folder, left alone). */
+    /** missing, outdated, current or own (the app's folder, or a file in the way: left alone). */
     public function state(string $from, string $target): string
     {
         if (! $this->files->isDirectory($target)) {
-            return 'missing';
+            return $this->files->exists($target) ? 'own' : 'missing';
         }
         if (! $this->files->exists($target.'/'.self::MARKER)) {
             return 'own';

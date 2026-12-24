@@ -93,6 +93,13 @@ describe("installSkills", () => {
 		expect(await read("docs/AGENTS.md")).toContain("demo/SKILL.md");
 	});
 
+	test("leaves a file in the way of a skill folder alone", async () => {
+		await mkdir(join(app, ".agents/skills"), { recursive: true });
+		await writeFile(join(app, ".agents/skills/demo"), "a file");
+		await installSkills(source, app);
+		expect(await read(".agents/skills/demo")).toBe("a file");
+	});
+
 	test("refuses an AGENTS.md block without its end marker", async () => {
 		await writeFile(join(app, "AGENTS.md"), "<!-- BEGIN tbtop-admin skills: broken\n");
 		await expect(installSkills(source, app)).rejects.toThrow("no end marker");

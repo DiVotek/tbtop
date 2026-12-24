@@ -56,7 +56,7 @@ function sameContents(a: Map<string, string>, b: Map<string, string>): boolean {
 
 export async function skillState(from: string, target: string): Promise<SkillState> {
 	if (!(await isDir(target))) {
-		return "missing";
+		return (await exists(target)) ? "own" : "missing";
 	}
 	if (!(await exists(join(target, SKILL_MARKER)))) {
 		return "own";

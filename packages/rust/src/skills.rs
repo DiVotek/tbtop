@@ -110,9 +110,9 @@ pub fn install_skills(
     for (name, skill) in SKILLS {
         let target = dir.join(name);
         let files = files(skill);
-        let state = if !target.is_dir() {
+        let state = if !target.exists() {
             "Installed"
-        } else if !target.join(MARKER).is_file() {
+        } else if !target.is_dir() || !target.join(MARKER).is_file() {
             run.warnings.push(format!(
                 "{} is the app's own skill (no {MARKER}): left as it is and not listed.",
                 target.display()
