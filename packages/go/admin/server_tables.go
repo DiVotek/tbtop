@@ -153,30 +153,15 @@ func reorder(c *endpointCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ids := []any{}
-	seen := map[string]bool{}
 	list, _ := body["ids"].([]any)
-	for _, id := range list {
-		if isKeyValue(id) {
-			ids = append(ids, id)
-			seen[phpString(id)] = true
-		}
-	}
+	ids, distinct := keyIDs(list)
 	st := c.step(table, nil)
 	query, err := st.base()
 	if err != nil {
 		return nil, err
 	}
-	scoped, err := st.driver.Where(query, Clause{Target: Target{Field: st.driver.KeyName()}, Op: "in", Value: ids})
-	if err != nil {
+	if err := checkReorderScope(st, query, ids, distinct, len(list)); err != nil {
 		return nil, err
-	}
-	inScope, err := st.driver.Count(st.ctx, scoped)
-	if err != nil {
-		return nil, err
-	}
-	if inScope != len(ids) || len(seen) != len(ids) || len(ids) != len(list) {
-		return nil, unprocessable("One or more ids are outside the table scope.")
 	}
 	fallback := NewEffects().RefreshTable(table.Name())
 	if using := table.ReorderClosure(); using != nil {
@@ -194,6 +179,38 @@ func reorder(c *endpointCtx) (any, error) {
 	}
 
 	return effectsBody(nil, fallback), nil
+}
+
+// keyIDs keeps the key-shaped ids of list, in order, and counts the distinct ones.
+func keyIDs(list []any) ([]any, int) {
+	ids := []any{}
+	seen := map[string]bool{}
+	for _, id := range list {
+		if isKeyValue(id) {
+			ids = append(ids, id)
+			seen[phpString(id)] = true
+		}
+	}
+
+	return ids, len(seen)
+}
+
+// checkReorderScope refuses a reorder unless every id is key-shaped, distinct and
+// inside the table's scoped query.
+func checkReorderScope(st tableStep, query any, ids []any, distinct, listed int) error {
+	scoped, err := st.driver.Where(query, Clause{Target: Target{Field: st.driver.KeyName()}, Op: "in", Value: ids})
+	if err != nil {
+		return err
+	}
+	inScope, err := st.driver.Count(st.ctx, scoped)
+	if err != nil {
+		return err
+	}
+	if inScope != len(ids) || distinct != len(ids) || len(ids) != listed {
+		return unprocessable("One or more ids are outside the table scope.")
+	}
+
+	return nil
 }
 
 // filterOptions is POST tables/{table}/filters/{field}/options: a Query-backed select filter.
