@@ -62,17 +62,19 @@ export function FormBlock({ options }: FormRenderProps) {
 		ctx,
 	});
 
+	const renderBody = (record: unknown) => (
+		<FormControllerBody
+			initial={normalizeFormRecord(record)}
+			schema={options.schema}
+			guardUnsaved={options.guardUnsaved ?? true}
+			formName={options.formName}
+		>
+			{options.children}
+		</FormControllerBody>
+	);
+
 	if (hasModalData) {
-		return (
-			<FormControllerBody
-				initial={normalizeFormRecord(modalData)}
-				schema={options.schema}
-				guardUnsaved={options.guardUnsaved ?? true}
-				formName={options.formName}
-			>
-				{options.children}
-			</FormControllerBody>
-		);
+		return renderBody(modalData);
 	}
 	if (state.kind === "loading") {
 		return <>{options.loading ?? <FormSkeleton />}</>;
@@ -81,16 +83,7 @@ export function FormBlock({ options }: FormRenderProps) {
 		const fallback = <FormError message={state.message} />;
 		return <>{renderAsyncError(options.error, state.message, fallback)}</>;
 	}
-	return (
-		<FormControllerBody
-			initial={normalizeFormRecord(state.data)}
-			schema={options.schema}
-			guardUnsaved={options.guardUnsaved ?? true}
-			formName={options.formName}
-		>
-			{options.children}
-		</FormControllerBody>
-	);
+	return renderBody(state.data);
 }
 
 interface BodyProps {
