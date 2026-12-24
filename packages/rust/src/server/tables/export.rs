@@ -50,20 +50,9 @@ pub(crate) async fn download(
     page: ResolvedPage,
 ) -> Result<Response, AdminError> {
     let table = find_table(&page, &route.table)?;
-    let params = table
-        .header_actions
-        .iter()
-        .chain(&table.bulk_actions)
-        .filter(|a| a.name == route.action)
-        .find_map(|a| export_params(&a.clone().into_node().to_value()))
-        .ok_or_else(|| AdminError::not_found("Export action not found."))?;
+    let params = find_export(&table, &route.action)?;
     let requested = query.format.as_deref().unwrap_or("csv");
-    let Some(format) = ExportFormat::parse(requested).filter(|f| {
-        params
-            .formats
-            .iter()
-            .any(|offered| offered.eq_ignore_ascii_case(f.extension()))
-    }) else {
+    let Some(format) = offered_format(&params, requested) else {
         return Ok(respond::message(
             StatusCode::UNPROCESSABLE_ENTITY,
             format!("Export format \"{requested}\" is not offered."),
@@ -71,10 +60,11 @@ pub(crate) async fn download(
     };
 
     let driver = driver(&page, &table)?;
+    let key = driver.key_for(source(&table));
     let mut tq = query.table.to_query(&table)?;
     if !query.ids.is_empty() {
         tq.clauses.push(crate::server::driver::Clause::In {
-            field: driver.key_for(source(&table)).to_string(),
+            field: key.to_string(),
             values: query.ids.iter().cloned().map(Value::String).collect(),
         });
     }
@@ -90,7 +80,7 @@ pub(crate) async fn download(
     }
     tq.page = 1;
     tq.per_page = total.max(1);
-    tq.select = Some(table.selected_fields(driver.key_for(source(&table))));
+    tq.select = Some(table.selected_fields(key));
     let res = driver.query(source(&table), &tq).await?;
     let Some(columns) = export_columns(&table, &query.columns) else {
         return Ok(respond::message(
@@ -101,7 +91,7 @@ pub(crate) async fn download(
     let locale = content_locale(&page);
     let projection = Projection {
         table: &table,
-        key: driver.key_for(source(&table)),
+        key,
         locale: &locale,
     };
     let bytes = encode(format, &columns, &projection, &res.rows)?;
@@ -109,6 +99,27 @@ pub(crate) async fn download(
         .filename
         .unwrap_or_else(|| format!("{}-{}", route.table, chrono::Utc::now().format("%Y-%m-%d")));
     attachment(format, &format!("{stem}.{}", format.extension()), bytes)
+}
+
+/// The export params of the table's header or bulk action called `action`.
+fn find_export(table: &TableBuilder, action: &str) -> Result<ExportParams, AdminError> {
+    table
+        .header_actions
+        .iter()
+        .chain(&table.bulk_actions)
+        .filter(|a| a.name == action)
+        .find_map(|a| export_params(&a.clone().into_node().to_value()))
+        .ok_or_else(|| AdminError::not_found("Export action not found."))
+}
+
+/// The `requested` format, when the action offers it.
+fn offered_format(params: &ExportParams, requested: &str) -> Option<ExportFormat> {
+    ExportFormat::parse(requested).filter(|f| {
+        params
+            .formats
+            .iter()
+            .any(|offered| offered.eq_ignore_ascii_case(f.extension()))
+    })
 }
 
 /// The rows' picked columns as a CSV or XLSX file: each cell the value the table shows
