@@ -199,9 +199,8 @@ export function renderFilterField(node: StructureNode, opts: RenderFilterFieldOp
 		return null;
 	}
 	const value = filterValues[name] ?? null;
-	const options = node.name
-		? { name, ...(node.options as Record<string, unknown>) }
-		: (node.options as Record<string, unknown>);
+	// name is non-empty here (the guard above returned otherwise).
+	const options: Record<string, unknown> = { name, ...(node.options as Record<string, unknown>) };
 	const label = (options as { label?: string }).label;
 	const field = (
 		<div
