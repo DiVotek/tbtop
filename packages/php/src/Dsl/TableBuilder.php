@@ -906,19 +906,24 @@ final class TableBuilder implements JsonSerializable
     {
         $leading = true;
         foreach ($this->columnObjects as $col) {
-            foreach ($col->groupColumns() as $child) {
-                if ($child->isSticky()) {
-                    throw new InvalidArgumentException(
-                        "Column \"{$child->name}\": sticky() goes on the group \"{$col->name}\", not on its children.",
-                    );
-                }
-            }
+            self::assertNoStickyGroupChildren($col);
             if ($col->isSticky() && ! $leading) {
                 throw new InvalidArgumentException(
                     "Column \"{$col->name}\": sticky columns must come first in columns().",
                 );
             }
             $leading = $leading && $col->isSticky();
+        }
+    }
+
+    private static function assertNoStickyGroupChildren(Column $group): void
+    {
+        foreach ($group->groupColumns() as $child) {
+            if ($child->isSticky()) {
+                throw new InvalidArgumentException(
+                    "Column \"{$child->name}\": sticky() goes on the group \"{$group->name}\", not on its children.",
+                );
+            }
         }
     }
 
