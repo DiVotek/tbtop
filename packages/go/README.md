@@ -246,5 +246,6 @@ go test ./...
 The reference is the doc comments: `go doc github.com/DiVotek/tbtop/packages/go/admin` starts
 with an overview, and every exported name is documented (a test keeps it that way). Runnable
 examples live in `admin/example_test.go`. For agents, [`skills/tbtop-admin-go`](skills) is a
-skill that points them at `go doc` for the installed version; `laravel skills:install` writes it,
-and the skills of the app's panel packages, into `.agents/skills/` (see [skills/README.md](skills/README.md)).
+short map of where each part of the DSL lives in the installed module.
+`laravel skills:install` writes it, and the skills of the app's panel packages, into
+`.agents/skills/` and lists them in a marked block of `AGENTS.md` (see [skills/README.md](skills/README.md)).
