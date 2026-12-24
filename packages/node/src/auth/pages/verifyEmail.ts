@@ -1,6 +1,6 @@
 import { type ActionCtx, Effects, type S } from "../../dsl";
 import { definePage, type PageDef } from "../../server/page";
-import type { AuthUserRow } from "../config";
+import { type AuthUserRow, nowSeconds } from "../config";
 import { hmac, sha1 } from "../crypto";
 import { mailUrl, signedIn, withRole } from "../flow";
 import type { AuthRuntime } from "../runtime";
@@ -34,7 +34,7 @@ export async function sendVerificationLink(auth: AuthRuntime, row: AuthUserRow):
 	if (verify === null) {
 		return;
 	}
-	const expires = Math.floor(Date.now() / 1000) + verify.expire * 60;
+	const expires = nowSeconds() + verify.expire * 60;
 	const path = `${auth.url(verify.path)}/${encodeURIComponent(String(row.id))}/${await sha1(row.email)}`;
 	const signed = `${path}?expires=${expires}`;
 	const url = `${signed}&signature=${await verifySignature(auth, signed)}`;
