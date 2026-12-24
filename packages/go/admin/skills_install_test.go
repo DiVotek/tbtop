@@ -149,7 +149,7 @@ func TestSkillsInstallListsSkillsInAgentsFile(t *testing.T) {
 	got := readFile(t, "AGENTS.md")
 	for _, want := range []string{
 		"# My app\n\nOur own rules.\n\n<!-- BEGIN skills:install",
-		"- [tbtop-admin-go](.agents/skills/tbtop-admin-go/SKILL.md): Map of what the tbtop admin Go DSL",
+		"- [tbtop-admin-go](.agents/skills/tbtop-admin-go/SKILL.md): Where each part of the tbtop admin Go DSL",
 		"- [shop-go](.agents/skills/shop-go/SKILL.md): Builds shop pages.\n<!-- END skills:install -->\n",
 	} {
 		if !strings.Contains(got, want) {
