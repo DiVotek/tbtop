@@ -8,6 +8,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use super::data::{get, has};
+use super::decimal;
 use super::messages::SizeKind;
 use crate::dsl::rules::{Pattern, Rule};
 
@@ -59,7 +60,8 @@ pub(crate) fn check(
         Rule::Size(n) => size() == *n,
         Rule::Digits(len) => digits(value).is_some_and(|d| d == *len),
         Rule::DigitsBetween(lo, hi) => digits(value).is_some_and(|d| (*lo..=*hi).contains(&d)),
-        Rule::MultipleOf(n) => *n != 0.0 && as_number(value).is_some_and(|v| (v % n).abs() < 1e-9),
+        Rule::MultipleOf(n) => is_numeric(value) && decimal::is_multiple_of(&text(value), *n),
+        Rule::Decimal(lo, hi) => is_numeric(value) && decimal::has_places(&text(value), *lo, *hi),
         Rule::Gt(p) => compare(input, p).is_some_and(|(a, b)| a > b),
         Rule::Gte(p) => compare(input, p).is_some_and(|(a, b)| a >= b),
         Rule::Lt(p) => compare(input, p).is_some_and(|(a, b)| a < b),

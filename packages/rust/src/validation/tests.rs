@@ -755,3 +755,57 @@ fn shared_driver_handle_is_usable() {
     let driver: Arc<dyn QueryDriver> = Arc::new(posts());
     let _ = Validator::new().driver(driver.as_ref());
 }
+
+/// Laravel compares `multiple_of` in exact decimals (BigDecimal), so a price of 19.99 is a
+/// multiple of 0.01 whether it comes as a string or a JSON number.
+#[tokio::test]
+async fn multiple_of_is_exact_for_decimal_steps() {
+    for value in [
+        json!("19.99"),
+        json!(19.99),
+        json!("0.3"),
+        json!(0.3),
+        json!(10),
+        json!("-4.5"),
+        json!("1e2"),
+    ] {
+        assert!(passes(value.clone(), "multiple_of:0.01").await, "{value}");
+    }
+    for value in [json!("19.995"), json!(0.001), json!("abc")] {
+        assert_eq!(
+            errors_of(json!({ "price": value }), &[("price", "multiple_of:0.01")]).await,
+            bag(&[("price", &["The price field must be a multiple of 0.01."])]),
+        );
+    }
+    assert!(!passes(json!(5), "multiple_of:0").await);
+}
+
+/// `decimal:min[,max]` counts the digits after the point as written, like Laravel.
+#[tokio::test]
+async fn decimal_rule_counts_places() {
+    for (rule, value) in [
+        ("decimal:2", json!("19.99")),
+        ("decimal:2", json!("-0.10")),
+        ("decimal:2", json!(19.99)),
+        ("decimal:0,2", json!("19")),
+        ("decimal:0,2", json!("19.9")),
+        ("decimal:0,2", json!("+.5")),
+        ("decimal:0,2", json!(20)),
+        ("decimal:1,3", json!("1.555")),
+    ] {
+        assert!(passes(value.clone(), rule).await, "{rule} {value}");
+    }
+    assert_eq!(
+        errors_of(json!({ "price": "19.9" }), &[("price", "decimal:2")]).await,
+        bag(&[("price", &["The price field must have 2 decimal places."])]),
+    );
+    for value in [json!("19.999"), json!("abc"), json!("1e3")] {
+        assert_eq!(
+            errors_of(json!({ "price": value }), &[("price", "decimal:0,2")]).await,
+            bag(&[("price", &["The price field must have 0-2 decimal places."])]),
+        );
+    }
+    assert_eq!(Rule::parse("decimal:0,2"), Rule::Decimal(0, Some(2)));
+    assert_eq!(Rule::Decimal(2, None).params(), vec!["2".to_string()]);
+    assert!(Rule::try_parse("decimal:a").is_err());
+}
