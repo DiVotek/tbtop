@@ -4,9 +4,13 @@
 embedded in it. An app installs them, together with the skills of its panel packages, with:
 
 ```sh
-laravel skills:install          # writes or updates .agents/skills/<name>/
-laravel skills:install --check  # CI: fails when an installed skill is missing or out of date
+laravel skills:install          # writes or updates .agents/skills/<name>/ and the list in AGENTS.md
+laravel skills:install --check  # CI: fails when an installed skill or the list is missing or out of date
 ```
+
+The list is a block between `<!-- BEGIN skills:install … -->` and `<!-- END skills:install -->`: one
+line per skill with its description, so an agent sees every skill without loading one. Text outside
+the markers is the app's own. `--agents path` names another file; `--agents ""` skips it.
 
 Rerun it after `go get -u`. Installed folders carry a `.installed-by-skills-install` marker; the
 command replaces only those, so the app's own skills stay as they are.

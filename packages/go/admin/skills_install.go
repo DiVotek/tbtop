@@ -99,19 +99,21 @@ func (a *Admin) packageSkills() ([]skillSource, error) {
 }
 
 type skillsInstallCommand struct {
-	admin *Admin
-	dir   string
-	check bool
+	admin  *Admin
+	dir    string
+	agents string
+	check  bool
 }
 
 func (*skillsInstallCommand) Name() string { return "skills:install" }
 
 func (*skillsInstallCommand) Description() string {
-	return "Write or update the agent skills of the admin and its panel packages in .agents/skills"
+	return "Write or update the agent skills of the admin and its panel packages in .agents/skills, listed in AGENTS.md"
 }
 
 func (c *skillsInstallCommand) Flags(flags *goflag.FlagSet) {
 	flags.StringVar(&c.dir, "dir", filepath.Join(".agents", "skills"), "The skills `folder`, relative to the working directory")
+	flags.StringVar(&c.agents, "agents", "AGENTS.md", "The agents `file` that lists the skills; empty leaves it alone")
 	flags.BoolVar(&c.check, "check", false, "Write nothing; fail when a skill is missing or out of date (for CI)")
 }
 
@@ -157,6 +159,13 @@ func (c *skillsInstallCommand) Run(_ context.Context, out *console.Console) erro
 			return err
 		}
 		out.Stepf("Removed %s: no installed package ships it any more.", filepath.Join(c.dir, name))
+	}
+	agentsStale, err := c.syncAgentsFile(out, sources)
+	if err != nil {
+		return err
+	}
+	if agentsStale {
+		stale = append(stale, c.agents)
 	}
 	if len(stale) > 0 {
 		slices.Sort(stale)
