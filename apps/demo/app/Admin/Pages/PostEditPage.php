@@ -66,7 +66,8 @@ class PostEditPage extends Page
                 ]),
             ])
                 ->record($post->toArray())
-                ->autosave('saveDraft', idle: 5, max: 30)
+                // Drafts only: a published post is saved on purpose, with Save.
+                ->autosave($post->published ? null : 'saveDraft', idle: 5, max: 30)
                 ->onSubmit(function (ActionCtx $ctx): Effects {
                     Post::findOrFail($ctx->params['post'] ?? null)->update($ctx->form);
 
