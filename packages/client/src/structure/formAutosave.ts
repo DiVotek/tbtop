@@ -222,10 +222,17 @@ export class AutosaveEngine {
 	}
 }
 
-/** No HTTP status (fetch threw: offline, DNS, reset) or a "try again later" one. */
+/**
+ * fetch's own failure (a TypeError: offline, DNS, reset) or a "try again
+ * later" status. The admin client rejects with `{status, message}` for every
+ * HTTP error; anything else (a bug) stops autosave instead of looping.
+ */
 export function isRetryable(err: unknown): boolean {
+	if (err instanceof TypeError) {
+		return true;
+	}
 	const status = isBag(err) ? err.status : undefined;
-	return typeof status !== "number" || RETRY_STATUSES.has(status);
+	return typeof status === "number" && RETRY_STATUSES.has(status);
 }
 
 function errorMessage(err: unknown): string | undefined {

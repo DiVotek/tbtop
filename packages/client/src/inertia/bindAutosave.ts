@@ -27,7 +27,11 @@ export function bindAutosave(form: StructureNode, basePath: string): BoundAutosa
 }
 
 function namesIn(nodes: StructureNode[]): string[] {
-	return nodes.flatMap((node) =>
-		node.name ? [node.name] : namesIn(structureChildren(node.options as Bag)),
-	);
+	// Every name counts, a named container's children too: a key wrongly
+	// counted as rendered only costs a write-back, a missed one could overwrite
+	// what the user types.
+	return nodes.flatMap((node) => [
+		...(node.name ? [node.name] : []),
+		...namesIn(structureChildren(node.options as Bag)),
+	]);
 }

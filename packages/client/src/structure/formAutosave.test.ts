@@ -227,6 +227,8 @@ describe("autosave helpers", () => {
 		expect(isRetryable({ status: 409 })).toBe(false);
 		expect(isRetryable({ status: 422 })).toBe(false);
 		expect(isRetryable({ status: 500 })).toBe(false);
+		expect(isRetryable(new Error("bug"))).toBe(false);
+		expect(isRetryable({ response: { status: 503 } })).toBe(false);
 	});
 
 	test("readAutosaveSpec", () => {
