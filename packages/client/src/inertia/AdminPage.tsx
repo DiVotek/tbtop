@@ -5,10 +5,10 @@ import { AdminLayout } from "../app/AdminLayout";
 import { type Appearance, MAX_WIDTH_CLASS } from "../app/appearance";
 import { AppTimeZoneProvider } from "../app/appTimeZone";
 import { AuthUserProvider } from "../app/authUser";
-import { CenterLayout } from "../app/CenterLayout";
+import { CenterLayoutShell } from "../app/CenterLayout";
+import type { BrandLogo } from "../app/chromeContext";
 import { PanelFavicon } from "../app/PanelFavicon";
 import { PageParamsProvider } from "../app/pageParams";
-import { StylePresetSync } from "../app/ThemeSync";
 import { ClientProvider } from "../data/client";
 import { setRoutesBase } from "../data/entityRoutes";
 import { I18nProvider, useTranslation } from "../i18n/i18n";
@@ -54,6 +54,8 @@ interface AdminPageProps {
 		timezone?: string;
 		appearance?: Appearance | null;
 		user?: AuthUser | null;
+		brand?: string | null;
+		brandLogo?: BrandLogo | null;
 	};
 	[key: string]: unknown;
 }
@@ -219,12 +221,15 @@ export function LayoutDispatcher({ children }: { children: ReactNode }) {
 			    own provider. Shared even for center (chrome-less) — one shape. */}
 			<ClientProvider apiBase={apiBase}>
 				{props.layout === "center" ? (
-					<>
-						{/* AdminLayout syncs the style itself; auth pages need it too
-						    when the host's Blade predates the server-side class. */}
-						<StylePresetSync preset={tbtop?.appearance?.stylePreset} />
-						<CenterLayout>{children}</CenterLayout>
-					</>
+					<CenterLayoutShell
+						appearance={tbtop?.appearance}
+						user={tbtop?.user}
+						brand={tbtop?.brand}
+						brandLogo={tbtop?.brandLogo}
+						homeUrl={tbtop?.prefix}
+					>
+						{children}
+					</CenterLayoutShell>
 				) : (
 					<AdminLayout>{children}</AdminLayout>
 				)}

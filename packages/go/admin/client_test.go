@@ -215,3 +215,18 @@ func TestAPackagesPluginIsLeftOutOnAHostClientPanel(t *testing.T) {
 	withDefault.Packages = []admin.Package{pluginPackage{plugin: ownBundle("tbtop-cms")}}
 	install(t, withDefault).Get("/admin/posts").AssertOK().AssertSee("/vendor/tbtop-cms/assets/main-1.js")
 }
+
+func TestTheRootViewPaintsThePanelsDefaultThemeBeforeTheClient(t *testing.T) {
+	panel := postsPanel()
+	panel.Appearance.DefaultThemeMode = admin.ThemeDark
+	install(t, panel).Get("/admin/posts").AssertOK().
+		AssertSee(`var value = theme && theme[1] ? theme[1] : "dark";`)
+
+	panel = postsPanel()
+	panel.Appearance.DisableDarkMode = true
+	install(t, panel).Get("/admin/posts").AssertOK().
+		AssertSee(`var value = 'light';`)
+
+	install(t, postsPanel()).Get("/admin/posts").AssertOK().
+		AssertSee(`var value = theme && theme[1] ? theme[1] : "system";`)
+}
