@@ -9,6 +9,12 @@ interface UseFormControllerInput {
 	schema?: FormSchema;
 }
 
+/** What a manual save needs from the form's autosave. */
+export interface AutosaveGate {
+	settle: () => Promise<Bag>;
+	release: () => void;
+}
+
 export interface FormControllerInternal extends FormController {
 	syncInitial: (record: Bag) => void;
 	touched: Set<string>;
@@ -26,6 +32,13 @@ export interface FormControllerInternal extends FormController {
 	 * and must commit them as a single data change, not one `set` per field.
 	 */
 	setMany: (mutate: (data: Bag) => Bag) => void;
+	/**
+	 * Moves the baseline to `saved` without touching what was typed since
+	 * `submitted` was captured, nor touched/errors: autosave's quiet commit.
+	 */
+	rebase: (saved: Bag, submitted: Bag) => void;
+	/** Installs the form's autosave (see useFormAutosave); null removes it. */
+	setAutosave: (autosave: AutosaveGate | null) => void;
 }
 
 // oxlint-disable-next-line max-lines-per-function -- hook: 5 useCallbacks must stay inline (hook rules)
@@ -61,6 +74,21 @@ export function useFormController(input: UseFormControllerInput): FormController
 		setFieldErrors({});
 	}, []);
 	const { beginSubmit, syncInitial } = useSubmission(input.initial, data, reset);
+
+	const rebase = useCallback((saved: Bag, submitted: Bag) => {
+		baselineRef.current = saved;
+		setInitial({ ...saved });
+		setData((current) => rebaseEdits(saved, submitted, current));
+	}, []);
+	const autosaveRef = useRef<AutosaveGate | null>(null);
+	const setAutosave = useCallback((autosave: AutosaveGate | null) => {
+		autosaveRef.current = autosave;
+	}, []);
+	const settleAutosave = useCallback(
+		(): Promise<Bag> => autosaveRef.current?.settle() ?? Promise.resolve({}),
+		[],
+	);
+	const releaseAutosave = useCallback(() => autosaveRef.current?.release(), []);
 
 	const markTouched = useCallback((field: string) => {
 		setTouched((prev) => {
@@ -102,6 +130,10 @@ export function useFormController(input: UseFormControllerInput): FormController
 		set,
 		setMany,
 		reset,
+		rebase,
+		setAutosave,
+		settleAutosave,
+		releaseAutosave,
 		beginSubmit,
 		syncInitial,
 		touched,

@@ -3,6 +3,7 @@ import { router } from "@inertiajs/react";
 import { lookupForm } from "../structure/formRegistry";
 import { normalizeFormRecord } from "../structure/normalizeFormRecord";
 import type { ClientActionContext, FormSubmission, StructureNode } from "../structure/types";
+import { afterAutosave } from "./afterAutosave";
 import { settleSubmittedForm } from "./effects";
 import { liftNestedErrors } from "./fieldErrors";
 import { pageBasePath } from "./pageBasePath";
@@ -24,26 +25,37 @@ export function submitHandler(
 	formName: string,
 	target: SubmitTarget,
 ): (ctx: ClientActionContext) => Promise<void> {
-	return (ctx) =>
-		new Promise<void>((resolve, reject) => {
-			const mounted = target.remote ? lookupForm(formName) : undefined;
-			if (target.remote && !mounted) {
-				reject(new Error(`Form "${formName}" is not on this page.`));
-				return;
-			}
-			const form = mounted ? mounted.handle : ctx.form;
-			const node = mounted ? mounted.node : target.formNode;
-			const data = serializeFormData(form?.data ?? {}, node) as Record<
+	return async (ctx) => {
+		const mounted = target.remote ? lookupForm(formName) : undefined;
+		if (target.remote && !mounted) {
+			throw new Error(`Form "${formName}" is not on this page.`);
+		}
+		const form = mounted ? mounted.handle : ctx.form;
+		const node = mounted ? mounted.node : target.formNode;
+		await afterAutosave(form, (written) => {
+			const data = serializeFormData({ ...form?.data, ...written }, node) as Record<
 				string,
 				FormDataConvertible
 			>;
 			const submission = form?.beginSubmit?.();
-			router.post(
-				`${basePath}/forms/${formName}`,
-				data,
-				visitOptions({ basePath, formName, form, node, submission, ctx, resolve, reject }),
-			);
+			return new Promise<void>((resolve, reject) => {
+				router.post(
+					`${basePath}/forms/${formName}`,
+					data,
+					visitOptions({
+						basePath,
+						formName,
+						form,
+						node,
+						submission,
+						ctx,
+						resolve,
+						reject,
+					}),
+				);
+			});
 		});
+	};
 }
 
 interface VisitInput {

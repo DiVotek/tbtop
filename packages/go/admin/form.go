@@ -16,6 +16,7 @@ type FormBuilder struct {
 	record   map[string]any
 	submit   ActionHandler
 	guard    *bool
+	autosave *formAutosave
 	// inputType is the typed input (FormFor, OnSubmit[F]), nil for a map.
 	inputType    reflect.Type
 	inputChecked bool
@@ -87,6 +88,9 @@ func (f *FormBuilder) Wire(ctx *Ctx) (any, error) {
 		options["guardUnsaved"] = *f.guard
 	} else if ctx != nil && !ctx.UnsavedGuard {
 		options["guardUnsaved"] = false
+	}
+	if autosave := f.autosave.wire(); autosave != nil {
+		options["autosave"] = autosave
 	}
 
 	return newNode("form", options, f.name, nil).Wire(ctx)

@@ -2,6 +2,7 @@ import { unwrapData } from "../data/envelope";
 import type { Translate } from "../i18n/i18n";
 import type { ClientActionContext, StructureNode } from "../structure/types";
 import type { ModalSize } from "../ui/modal-shell";
+import { afterAutosave, withWritten } from "./afterAutosave";
 import { type ConfirmSpec, confirmModal } from "./confirmModal";
 import { getCustomAction } from "./customActions";
 import { executeEffects, readEffects } from "./effects";
@@ -171,6 +172,14 @@ interface ServerHandlerInput {
 }
 
 function serverHandler({ basePath, name, needs, formNode }: ServerHandlerInput): Handler {
+	const run = serverRun({ basePath, name, needs, formNode });
+	if (!needs.includes("form")) {
+		return run;
+	}
+	return (ctx) => afterAutosave(ctx.form, (written) => run(withWritten(ctx, written)));
+}
+
+function serverRun({ basePath, name, needs, formNode }: ServerHandlerInput): Handler {
 	return async (ctx) => {
 		const payload = actionPayload(ctx, needs, formNode);
 		const body = (await ctx.client.post(`${basePath}/actions/${name}`, { payload })) as {

@@ -70,6 +70,8 @@ function toFormController(handle: FormControllerInternal): FormController {
 		set: handle.set,
 		reset: handle.reset,
 		beginSubmit: handle.beginSubmit,
+		settleAutosave: handle.settleAutosave,
+		releaseAutosave: handle.releaseAutosave,
 		setFieldError: handle.setFieldError,
 	};
 }

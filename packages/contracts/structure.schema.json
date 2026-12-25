@@ -45,7 +45,21 @@
 					"if": { "properties": { "kind": { "const": "form" } } },
 					"then": {
 						"properties": {
-							"options": { "required": ["name", "children"] }
+							"options": {
+								"required": ["name", "children"],
+								"properties": {
+									"autosave": {
+										"type": "object",
+										"required": ["action", "idle", "max"],
+										"properties": {
+											"action": { "type": "string", "minLength": 1 },
+											"idle": { "type": "integer", "minimum": 1 },
+											"max": { "type": "integer", "minimum": 1 }
+										},
+										"additionalProperties": false
+									}
+								}
+							}
 						}
 					}
 				},
