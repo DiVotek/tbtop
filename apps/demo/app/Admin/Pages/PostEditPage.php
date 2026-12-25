@@ -32,6 +32,16 @@ class PostEditPage extends Page
         return $s->stack([
             $s->form('post', [
                 $s->row([
+                    $s->unsavedIndicator(),
+                    // Autosave runs this button's action in the background (see ->autosave below).
+                    $s->action('saveDraft')->label('Save draft')
+                        ->withoutValidation()
+                        ->handle(function (ActionCtx $ctx): Effects {
+                            $post = Post::findOrFail($ctx->request->route('post'));
+                            $post->update(array_intersect_key($ctx->form, array_flip(['title', 'intro', 'body'])));
+
+                            return Effects::make()->notify('Draft saved');
+                        }, needs: ['form']),
                     $s->action('unpublish')->label('Unpublish')
                         ->withoutValidation()
                         ->handle(function (ActionCtx $ctx): Effects {
@@ -56,6 +66,7 @@ class PostEditPage extends Page
                 ]),
             ])
                 ->record($post->toArray())
+                ->autosave('saveDraft', idle: 5, max: 30)
                 ->onSubmit(function (ActionCtx $ctx): Effects {
                     Post::findOrFail($ctx->params['post'] ?? null)->update($ctx->form);
 
