@@ -28,6 +28,7 @@ function replacements(name: string, params: string[], attribute: string): Record
 		size: { size: first },
 		digits: { digits: first },
 		multiple_of: { value: first },
+		decimal: { decimal: params.join("-") },
 		same: { other: first },
 		different: { other: first },
 		required_if: { other: first, value: second },

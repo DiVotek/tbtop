@@ -29,6 +29,7 @@ pub(crate) mod translate;
 #[cfg(any(feature = "database", test))]
 pub mod sql_driver;
 pub(crate) mod tables;
+mod upload_urls;
 pub(crate) mod uploads;
 
 pub use admin::{LOCALE_SESSION_KEY, PanelGate, TabletopAdmin};

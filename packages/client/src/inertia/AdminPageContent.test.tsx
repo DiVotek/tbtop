@@ -9,15 +9,17 @@
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import * as inertiaReact from "@inertiajs/react";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { registerBlock } from "../render/blockRegistry";
 
 type PageProps = Record<string, unknown>;
 let currentProps: PageProps = {};
+let currentUrl = "/admin/posts";
 
 mock.module("@inertiajs/react", () => ({
 	...inertiaReact,
-	usePage: () => ({ props: currentProps, url: "/admin/posts", flash: {} }),
+	usePage: () => ({ props: currentProps, url: currentUrl, flash: {} }),
 	router: { post: mock(() => {}), on: mock(() => () => {}) },
 	Head: () => null,
 }));
@@ -315,5 +317,46 @@ describe("AdminPage: materialize failures", () => {
 		const { container, getAllByTestId } = render(<AdminPage />);
 		expect(getAllByTestId("page-content-error-boundary")).toHaveLength(2);
 		expect(container.querySelectorAll('[data-testid$="-error"]')).toHaveLength(0);
+	});
+});
+
+describe("AdminPage: content survives a query-only URL change", () => {
+	afterEach(() => {
+		currentUrl = "/admin/posts";
+	});
+
+	// Named tabs (and table state) write the query with replaceState, so a
+	// failed submit redirects back to "/admin/settings?tab[...]=..." while the
+	// page was first visited without it. The content must not remount then, or
+	// what the person typed and the server's field errors are thrown away.
+	test("typed form values stay when only the query string of page.url changes", async () => {
+		const settings = (data: PageProps) => ({
+			...BASE_PROPS,
+			structure: {
+				kind: "form",
+				name: "settings",
+				meta: {},
+				options: {
+					name: "settings",
+					children: [
+						{ kind: "text", name: "site", meta: {}, options: { label: "Site" } },
+					],
+				},
+			},
+			data,
+		});
+		currentUrl = "/admin/settings";
+		currentProps = settings({ settings: { site: "saved" } });
+		const { getByLabelText, rerender } = render(<AdminPage />);
+		await waitFor(() => getByLabelText("Site"));
+		const input = getByLabelText("Site") as HTMLInputElement;
+		await userEvent.setup().clear(input);
+		await userEvent.setup().type(input, "typed");
+
+		currentUrl = "/admin/settings?tab%5Bsettings%5D=webhooks";
+		currentProps = { ...settings({ settings: { site: "saved" } }) };
+		rerender(<AdminPage />);
+
+		expect((getByLabelText("Site") as HTMLInputElement).value).toBe("typed");
 	});
 });

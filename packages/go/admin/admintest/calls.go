@@ -39,7 +39,7 @@ func postAction(v *visit, name string, needs []string, form string, data, row Ba
 	v.t.Helper()
 	payload := Bag{}
 	if has(needs, "form") {
-		payload["form"] = data
+		payload["form"] = v.posted(form, data)
 	}
 	if len(row) > 0 {
 		payload["row"] = row
@@ -73,7 +73,7 @@ func postAction(v *visit, name string, needs []string, form string, data, row Ba
 // effects, or a redirect.
 func submitForm(v *visit, form string, data Bag) *Result {
 	v.t.Helper()
-	res := v.http.submit(v.endpoint("form", form), data, v.url)
+	res := v.http.submit(v.endpoint("form", form), v.posted(form, data), v.url)
 	location := res.Header.Get("Location")
 	back := location != "" && sameURL(location, v.url)
 	r := &Result{t: v.t, response: res, subject: "Form [" + form + "]", labels: v.labels(form), errors: map[string][]string{}}

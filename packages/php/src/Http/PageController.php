@@ -7,7 +7,6 @@ use Inertia\Inertia;
 use Inertia\Response;
 use Tbtop\Admin\Navigation\BreadcrumbsBuilder;
 use Tbtop\Admin\Panels\CurrentPanel;
-use Tbtop\Admin\Uploads\UploadFieldUrl;
 
 final class PageController
 {
@@ -75,7 +74,7 @@ final class PageController
             if (! $form->isIncluded()) {
                 continue;
             }
-            $data[$name] = UploadFieldUrl::applyToRecord($form->recordData(), $form->uploadFields(), $pageRoute, $pageParams);
+            $data[$name] = $form->applyUploadUrls($form->recordData(), $pageRoute, $pageParams);
         }
 
         return $data;

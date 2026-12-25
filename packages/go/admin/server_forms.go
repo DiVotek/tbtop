@@ -286,7 +286,12 @@ func actionData(c *endpointCtx) (any, error) {
 		return nil, err
 	}
 
-	return map[string]any{"data": ModalData(c.ctx(), data, action)}, nil
+	modal := ModalData(c.ctx(), data, action)
+	if body := action.ModalBody(); body != nil && modal != nil {
+		modal = c.panel.withUploadURLs(c.res, modal, actionSearchChildren(body))
+	}
+
+	return map[string]any{"data": modal}, nil
 }
 
 // declaredKeysOnly keeps the keys the rules declare, values as-is.

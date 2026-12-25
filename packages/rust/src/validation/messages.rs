@@ -81,6 +81,7 @@ fn plain(name: &str) -> Option<&'static str> {
         "json" => "The :attribute field must be a valid JSON string.",
         "lowercase" => "The :attribute field must be lowercase.",
         "multiple_of" => "The :attribute field must be a multiple of :value.",
+        "decimal" => "The :attribute field must have :decimal decimal places.",
         "not_regex" | "regex" => "The :attribute field format is invalid.",
         "numeric" => "The :attribute field must be a number.",
         "present" => "The :attribute field must be present.",
