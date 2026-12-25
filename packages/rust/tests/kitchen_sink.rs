@@ -827,3 +827,11 @@ fn diff_values(path: &str, expected: &Value, actual: &Value, out: &mut Vec<Strin
         _ => out.push(format!("DIFF {path}: expected {expected}, got {actual}")),
     }
 }
+
+#[test]
+fn form_unsaved_guard_uses_the_client_key() {
+    let s = S::new();
+    let node = serde_json::to_value(s.form("a", ()).unsaved_guard(false).into_node()).unwrap();
+    assert_eq!(node["options"]["guardUnsaved"], json!(false));
+    assert!(node["options"].get("unsavedGuard").is_none());
+}
