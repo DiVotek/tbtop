@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { AutosaveEngine, type AutosaveStatus, isRetryable, readAutosaveSpec } from "./formAutosave";
+import {
+	AutosaveEngine,
+	AutosaveNetworkError,
+	type AutosaveStatus,
+	isRetryable,
+	readAutosaveSpec,
+} from "./formAutosave";
 
 type Bag = Record<string, unknown>;
 
@@ -131,7 +137,7 @@ describe("AutosaveEngine answers", () => {
 
 	test("retries a lost connection with backoff", async () => {
 		const h = harness();
-		h.answer(() => Promise.reject(new TypeError("Failed to fetch")));
+		h.answer(() => Promise.reject(new AutosaveNetworkError("Failed to fetch")));
 		type(h, "x");
 		jest.advanceTimersByTime(10_000);
 		await flush();
@@ -188,6 +194,18 @@ describe("AutosaveEngine answers", () => {
 	});
 });
 
+test("a synchronous throw while posting stops autosave instead of escaping", async () => {
+	const h = harness();
+	h.answer(() => {
+		throw new TypeError("serializer broke");
+	});
+	type(h, "x");
+	jest.advanceTimersByTime(10_000);
+	await flush();
+	expect(h.stops).toEqual(["serializer broke"]);
+	expect(h.statuses.at(-1)).toEqual({ state: "stopped" });
+});
+
 describe("AutosaveEngine and a manual save", () => {
 	test("settle waits for the running save, hands over what it wrote, and holds", async () => {
 		const h = harness();
@@ -222,7 +240,8 @@ describe("AutosaveEngine and a manual save", () => {
 
 describe("autosave helpers", () => {
 	test("isRetryable: no status or a try-later status", () => {
-		expect(isRetryable(new TypeError("Failed to fetch"))).toBe(true);
+		expect(isRetryable(new AutosaveNetworkError("Failed to fetch"))).toBe(true);
+		expect(isRetryable(new TypeError("x is undefined"))).toBe(false);
 		expect(isRetryable({ status: 503 })).toBe(true);
 		expect(isRetryable({ status: 409 })).toBe(false);
 		expect(isRetryable({ status: 422 })).toBe(false);

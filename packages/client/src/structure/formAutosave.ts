@@ -139,8 +139,7 @@ export class AutosaveEngine {
 		}
 		this.deps.onStatus({ state: "saving" });
 		this.written = {};
-		this.inflight = this.deps
-			.post(data)
+		this.inflight = attempt(() => this.deps.post(data))
 			.then(
 				(body) => this.landed(data, body),
 				(err: unknown) => this.failed(err),
@@ -222,17 +221,30 @@ export class AutosaveEngine {
 	}
 }
 
+/** A request that never reached the server (offline, DNS, reset): retried. */
+export class AutosaveNetworkError extends Error {}
+
 /**
- * fetch's own failure (a TypeError: offline, DNS, reset) or a "try again
- * later" status. The admin client rejects with `{status, message}` for every
- * HTTP error; anything else (a bug) stops autosave instead of looping.
+ * A lost connection or a "try again later" status. The admin client rejects
+ * with `{status, message}` for every HTTP error, and the post wraps fetch's own
+ * failure in AutosaveNetworkError; anything else (a bug) stops autosave
+ * instead of looping.
  */
 export function isRetryable(err: unknown): boolean {
-	if (err instanceof TypeError) {
+	if (err instanceof AutosaveNetworkError) {
 		return true;
 	}
 	const status = isBag(err) ? err.status : undefined;
 	return typeof status === "number" && RETRY_STATUSES.has(status);
+}
+
+/** A synchronous throw (a field's serializer) becomes a rejection, so it reaches failed(). */
+function attempt<T>(run: () => Promise<T>): Promise<T> {
+	try {
+		return run();
+	} catch (err: unknown) {
+		return Promise.reject(err);
+	}
 }
 
 function errorMessage(err: unknown): string | undefined {

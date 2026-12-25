@@ -3,7 +3,12 @@ import { toast } from "sonner";
 import { useParams } from "../app/pageParams";
 import { useClient } from "../data/client";
 import { useTranslation } from "../i18n/i18n";
-import { AutosaveEngine, type AutosaveSpec, type AutosaveStatus } from "./formAutosave";
+import {
+	AutosaveEngine,
+	AutosaveNetworkError,
+	type AutosaveSpec,
+	type AutosaveStatus,
+} from "./formAutosave";
 import type { FormControllerInternal } from "./formController";
 
 type Bag = Record<string, unknown>;
@@ -90,7 +95,11 @@ function engineDeps(live: Live, setStatus: (status: AutosaveStatus) => void) {
 				return Promise.resolve(null);
 			}
 			const payload = { form: autosave.serialize(data), params };
-			return client.post(autosave.endpoint, { payload });
+			// fetch rejects with a TypeError only when the request never got an
+			// answer; an HTTP error arrives as the client's {status, message}.
+			return client.post(autosave.endpoint, { payload }).catch((err: unknown) => {
+				throw err instanceof TypeError ? new AutosaveNetworkError(err.message) : err;
+			});
 		},
 		writable: (key: string) => live.current.autosave?.writable(key) ?? false,
 		commit: (saved: Bag, submitted: Bag) => live.current.ctrl.rebase(saved, submitted),
