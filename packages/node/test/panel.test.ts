@@ -271,13 +271,13 @@ describe("root view", () => {
 		const doc = await html({});
 		expect(doc).toContain('<html lang="en" class="style-preset-vega">');
 		expect(doc).toContain("document.cookie.match(/(?:^|;\\s*)tbtop_theme=([^;]*)/)");
-		expect(doc).toContain('var t=m?m[1]:"system";');
+		expect(doc).toContain('var t=m&&m[1]?m[1]:"system";');
 	});
 
 	test("appearance picks the preset and the default theme; dark mode off stays light", async () => {
 		const doc = await html({ appearance: { stylePreset: "nova", defaultThemeMode: "dark" } });
 		expect(doc).toContain('class="style-preset-nova"');
-		expect(doc).toContain('var t=m?m[1]:"dark";');
+		expect(doc).toContain('var t=m&&m[1]?m[1]:"dark";');
 		expect(await html({ appearance: { darkMode: false } })).toContain('var t="light";');
 	});
 

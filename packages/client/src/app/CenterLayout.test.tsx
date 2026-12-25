@@ -7,7 +7,7 @@
  * props (data-testid, asChild) would leak into every later test file and
  * break actions that rely on asChild forwarding (M-95).
  */
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import * as inertiaReact from "@inertiajs/react";
 import { render } from "@testing-library/react";
 
@@ -164,29 +164,27 @@ describe("AdminPage.layout: panel theme on center pages", () => {
 		document.documentElement.classList.remove("dark");
 	}
 
+	beforeEach(clearThemeCookie);
+	afterEach(clearThemeCookie);
+
 	test("a center-layout page applies the panel's default theme", () => {
-		clearThemeCookie();
 		currentProps = { layout: "center", tbtop: { appearance: { defaultTheme: "dark" } } };
 		render(AdminPage.layout(<div />));
 		expect(document.documentElement.classList.contains("dark")).toBe(true);
 	});
 
 	test("a saved theme still wins over the default on a center page", () => {
-		clearThemeCookie();
 		document.cookie = "tbtop_theme=light; path=/";
 		currentProps = { layout: "center", tbtop: { appearance: { defaultTheme: "dark" } } };
 		render(AdminPage.layout(<div />));
 		expect(document.documentElement.classList.contains("dark")).toBe(false);
-		clearThemeCookie();
 	});
 
 	test("a panel with dark mode off keeps a center page light", () => {
-		clearThemeCookie();
 		document.cookie = "tbtop_theme=dark; path=/";
 		currentProps = { layout: "center", tbtop: { appearance: { darkMode: false } } };
 		render(AdminPage.layout(<div />));
 		expect(document.documentElement.classList.contains("dark")).toBe(false);
-		clearThemeCookie();
 	});
 
 	test("a center-layout page stays chrome-less: the panel's footer is not drawn", () => {

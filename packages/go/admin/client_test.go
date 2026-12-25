@@ -220,7 +220,7 @@ func TestTheRootViewPaintsThePanelsDefaultThemeBeforeTheClient(t *testing.T) {
 	panel := postsPanel()
 	panel.Appearance.DefaultThemeMode = admin.ThemeDark
 	install(t, panel).Get("/admin/posts").AssertOK().
-		AssertSee(`var value = theme ? theme[1] : "dark";`)
+		AssertSee(`var value = theme && theme[1] ? theme[1] : "dark";`)
 
 	panel = postsPanel()
 	panel.Appearance.DisableDarkMode = true
@@ -228,5 +228,5 @@ func TestTheRootViewPaintsThePanelsDefaultThemeBeforeTheClient(t *testing.T) {
 		AssertSee(`var value = 'light';`)
 
 	install(t, postsPanel()).Get("/admin/posts").AssertOK().
-		AssertSee(`var value = theme ? theme[1] : "system";`)
+		AssertSee(`var value = theme && theme[1] ? theme[1] : "system";`)
 }

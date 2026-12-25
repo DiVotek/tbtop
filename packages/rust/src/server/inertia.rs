@@ -28,7 +28,7 @@ impl PanelInertia {
         format!(
             "<script>(function(){{\
             var m=document.cookie.match(/(?:^|;\\s*)tbtop_theme=([^;]*)/);\
-            var t=m?m[1]:\"{default_theme}\";\
+            var t=m&&m[1]?m[1]:\"{default_theme}\";\
             var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);\
             document.documentElement.classList.toggle('dark',d);\
             }})();</script>"

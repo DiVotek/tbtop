@@ -14,7 +14,7 @@
         <script>
             (function () {
                 var theme = document.cookie.match(/(?:^|;\s*)tbtop_theme=([^;]*)/);
-                var val = @js(($tbtopAppearance['darkMode'] ?? true) === false) ? 'light' : (theme ? theme[1] : @js($tbtopAppearance['defaultTheme'] ?? 'system'));
+                var val = @js(($tbtopAppearance['darkMode'] ?? true) === false) ? 'light' : (theme && theme[1] ? theme[1] : @js($tbtopAppearance['defaultTheme'] ?? 'system'));
                 if (val === 'dark' || (val === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
                     document.documentElement.classList.add('dark');
                 } else {

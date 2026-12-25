@@ -7,7 +7,7 @@
         <script{{with .Data.nonce}} nonce="{{.}}"{{end}}>
             (function () {
                 var theme = document.cookie.match(/(?:^|;\s*)tbtop_theme=([^;]*)/);
-                var value = {{if .Data.darkMode}}theme ? theme[1] : {{.Data.theme}}{{else}}'light'{{end}};
+                var value = {{if .Data.darkMode}}theme && theme[1] ? theme[1] : {{.Data.theme}}{{else}}'light'{{end}};
                 var dark = value === 'dark' || (value === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
                 document.documentElement.classList.toggle('dark', dark);
             })();
