@@ -377,7 +377,7 @@ impl FormBuilder {
 
     /// The fields the form keeps at the record's top level: layout containers are
     /// transparent, repeater rows are their own level (PHP `RecordDefaults::topLevelFields`).
-    fn top_level_fields(&self) -> Vec<&FieldBuilder> {
+    pub(crate) fn top_level_fields(&self) -> Vec<&FieldBuilder> {
         let mut out = Vec::new();
         for child in &self.children {
             match child {

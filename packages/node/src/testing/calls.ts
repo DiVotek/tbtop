@@ -2,6 +2,7 @@ import { fail } from "./assert";
 import type { TestResponse } from "./client";
 import { FormTester } from "./formTester";
 import { ModalTester } from "./modalTester";
+import { postedValues } from "./posted";
 import { type Effect, Result } from "./result";
 import { type Bag, bag, type PageVisit } from "./visit";
 import * as wire from "./wire";
@@ -50,7 +51,7 @@ export async function postAction(
 ): Promise<Result> {
 	const { name, needs } = action;
 	const payload: Bag = {
-		...(needs.includes("form") ? { form: call.form } : {}),
+		...(needs.includes("form") ? { form: posted(visit, action.form, call.form) } : {}),
 		...(Object.keys(call.row).length > 0 ? { row: call.row } : {}),
 		...(call.selection.length > 0 || needs.includes("selection")
 			? { selection: call.selection }
@@ -71,7 +72,11 @@ export async function postAction(
 
 /** A form submit: back to the page with the session's errors or flashed effects, or a redirect. */
 export async function submitForm(visit: PageVisit, form: string, data: Bag): Promise<Result> {
-	const response = await visit.http.submit(visit.endpoint("form", form), data, visit.url);
+	const response = await visit.http.submit(
+		visit.endpoint("form", form),
+		visit.rendered ? postedValues(visit.trees(), form, data) : data,
+		visit.url,
+	);
 	const location = response.headers.get("location");
 	const back = location !== null && sameUrl(location, visit.url);
 	const followed = back ? bag((await visit.http.visit(visit.url)).json) : {};
@@ -144,3 +149,7 @@ const isRedirect = (status: number) => status >= 300 && status < 400;
 
 const sameUrl = (a: string, b: string) =>
 	new URL(a, "http://localhost").href === new URL(b, "http://localhost").href;
+
+function posted(visit: PageVisit, form: string | null, data: Bag): Bag {
+	return form !== null && visit.rendered ? postedValues(visit.trees(), form, data) : data;
+}
