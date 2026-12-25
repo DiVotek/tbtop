@@ -184,6 +184,11 @@ return [
             'hiddenFieldErrors' => 'Hidden fields have errors: {fields}',
         ],
         'unsaved' => 'Unsaved changes',
+        'autosave' => [
+            'saving' => 'Saving…',
+            'saved_at' => 'Saved at {time}',
+            'failed' => 'Autosave stopped. Save your changes manually.',
+        ],
     ],
     'table' => [
         'summary' => [

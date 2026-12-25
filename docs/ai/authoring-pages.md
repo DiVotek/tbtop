@@ -516,8 +516,29 @@ Returned by `$s->form(string $name, array $children)`.
 | `record` | `record(array $record): self` | Pre-fills the form with initial data (lands in page props) |
 | `onSubmit` | `onSubmit(Closure $handler): self` | Handler called on form submit; receives `ActionCtx` and returns `Effects` — or a URL string, which becomes a plain redirect (see [Effects vs server redirect vs string href](#effects-vs-server-redirect-vs-string-href--which-to-return)) |
 | `guardUnsaved` | `guardUnsaved(bool $enabled): self` | Per-form override of the unsaved-changes navigation guard (panel default applies when not called) |
+| `autosave` | `autosave(?string $action, int $idle = 10, int $max = 60): self` | Runs the page action `$action` in the background `$idle` s after the last change, at least every `$max` s while typing; off by default, `null` leaves it off for this render |
 
 The `onSubmit` handler follows the same signature as action handlers — see **Action handler context** below.
+
+#### Autosave
+
+`->autosave('saveDraft')` names a page action that is rendered on the page (usually the
+"Save draft" button): a server action that needs the form, usually `->withoutValidation()`. Go:
+`.Autosave("saveDraft").AutosaveTiming(10, 60)`; Rust: `.autosave("saveDraft").autosave_timing(10, 60)`
+(an empty name leaves it off); Node: `.autosave("saveDraft", { idle, max })`.
+
+- The run is quiet: no reload, no toast, no redirect; focus, the open tab and text typed while it
+  runs stay. Of the action's effects only `setFormData` on keys **no field renders** (a
+  `lock_version` kept in the record) is applied — the answer can never overwrite what the user is
+  typing. Every other effect is ignored, so one action can serve the button and autosave.
+- A lost connection or 408/425/429/502/503/504 is retried with backoff (5 s, doubling, at most
+  60 s). Any other refusal — 409 conflict, 403, 422, 500, a `haltModal` effect — stops autosave
+  and shows its message once; it starts again once the form is clean (a manual save).
+- Submit and every form action wait for a running autosave, merge what it wrote back (the new
+  lock version) into their payload, and hold autosave until they finish.
+- The `unsavedIndicator` block shows "Saving…" and then "Saved at 12:41". The tab-close warning
+  is the unsaved-changes guard, which covers the seconds before the next autosave.
+- To turn it off per record, pass `null` (Go/Rust: `""`): `->autosave($page->isDraft() ? 'saveDraft' : null)`.
 
 ```php
 // from apps/demo/app/Admin/Pages/SettingsPage.php

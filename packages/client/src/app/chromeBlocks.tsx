@@ -1,7 +1,8 @@
 import { Link } from "@inertiajs/react";
 import { ChevronDownIcon } from "lucide-react";
-import { useLocale, useTranslation } from "../i18n/i18n";
+import { type Translate, useLocale, useTranslation } from "../i18n/i18n";
 import type { RenderProps } from "../render/blockRegistry";
+import { useAutosaveStatus } from "../structure/useFormAutosave";
 import { useFormDirty } from "../structure/useFormDirty";
 import {
 	DropdownMenu,
@@ -231,9 +232,13 @@ export function UnsavedIndicatorBlock({ options }: RenderProps<UnsavedIndicatorO
 	if (process.env.NODE_ENV !== "production" && isDirty === null) {
 		console.warn('[tbtop] "unsavedIndicator" rendered outside a form — nothing to track.');
 	}
+	const autosave = useAutosaveStatus();
 	if (!isDirty) {
-		return null;
+		return autosave?.state === "saved" && autosave.savedAt ? (
+			<AutosavedHint savedAt={autosave.savedAt} t={t} />
+		) : null;
 	}
+	const saving = autosave?.state === "saving";
 	return (
 		<span
 			className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
@@ -241,7 +246,22 @@ export function UnsavedIndicatorBlock({ options }: RenderProps<UnsavedIndicatorO
 			data-testid="unsaved-indicator"
 		>
 			<span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden />
-			{options?.label ?? t("form.unsaved")}
+			{saving ? t("form.autosave.saving") : (options?.label ?? t("form.unsaved"))}
+		</span>
+	);
+}
+
+/** A clean form whose last save was an autosave: "Saved at 12:41" instead of nothing. */
+function AutosavedHint({ savedAt, t }: { savedAt: Date; t: Translate }) {
+	const time = savedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+	return (
+		<span
+			className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+			aria-live="polite"
+			data-testid="autosaved-indicator"
+		>
+			<span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+			{t("form.autosave.saved_at").replace("{time}", time)}
 		</span>
 	);
 }

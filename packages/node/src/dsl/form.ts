@@ -96,6 +96,7 @@ export class FormBuilder<C extends readonly unknown[] = readonly unknown[]> {
 	private recordValue: Record<string, unknown> = {};
 	private submitFn?: ActionHandler;
 	private guard: boolean | null = null;
+	private autosaveSpec: { action: string; idle: number; max: number } | null = null;
 
 	constructor(
 		readonly name: string,
@@ -117,6 +118,37 @@ export class FormBuilder<C extends readonly unknown[] = readonly unknown[]> {
 	/** Per-form override of the unsaved-changes navigation guard. */
 	guardUnsaved(enabled: boolean): this {
 		this.guard = enabled;
+		return this;
+	}
+
+	/**
+	 * Saves the form in the background by running the page action `action`
+	 * (a server action that needs the form, usually `.withoutValidation()`):
+	 * `idle` seconds after the last change, and at least every `max` seconds
+	 * while the user keeps typing. Off by default; `null` leaves it off for
+	 * this render (e.g. once the record is published).
+	 *
+	 * The run is quiet: no reload, no toast, the page keeps focus and what is
+	 * typed meanwhile. Of the action's effects only setFormData on values no
+	 * field renders (a lock version in the record) is applied. A lost
+	 * connection is retried; a refusal (conflict, forbidden, validation,
+	 * haltModal) stops autosave with one message. Submit and form actions
+	 * wait for a running autosave.
+	 */
+	autosave(action: string | null, timing: { idle?: number; max?: number } = {}): this {
+		if (action === null || action === "") {
+			this.autosaveSpec = null;
+			return this;
+		}
+		const idle = timing.idle ?? 10;
+		const max = timing.max ?? 60;
+		if (!Number.isInteger(idle) || idle < 1) {
+			throw new Error("Form autosave idle must be at least 1 second.");
+		}
+		if (!Number.isInteger(max) || max < idle) {
+			throw new Error("Form autosave max must be at least its idle seconds.");
+		}
+		this.autosaveSpec = { action, idle, max };
 		return this;
 	}
 
@@ -197,6 +229,9 @@ export class FormBuilder<C extends readonly unknown[] = readonly unknown[]> {
 			options.guardUnsaved = this.guard;
 		} else if (!currentContext().unsavedGuard) {
 			options.guardUnsaved = false;
+		}
+		if (this.autosaveSpec !== null) {
+			options.autosave = { ...this.autosaveSpec };
 		}
 		return new Node("form", options, this.name).when(this.isIncluded());
 	}

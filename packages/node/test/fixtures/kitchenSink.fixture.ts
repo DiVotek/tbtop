@@ -399,6 +399,7 @@ function postForm(s: S) {
 			]),
 		])
 		.record({ title: "Hello" })
+		.autosave("saveDraft", { idle: 15, max: 90 })
 		.onSubmit(() => Effects.make());
 }
 
