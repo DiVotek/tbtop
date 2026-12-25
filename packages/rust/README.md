@@ -61,6 +61,18 @@ Without the table, the fields come from the model's struct in `src/models`. The 
 through `SqlDriver::insert`, `update`, `trash`, `delete` and `find`, which bind each value as its
 column's type on SQLite, PostgreSQL and MySQL; the generated file is the app's to change.
 
+### Agent skills
+
+```bash
+cargo run -- tbtop:skills [--check] [--dir .agents/skills] [--agents AGENTS.md]
+```
+
+Writes the crate's agent skill (a short map of where each part of the DSL lives in the crate
+source, for the version the app builds against) into `.agents/skills/tbtop-admin` and lists it in
+a managed block of `AGENTS.md`. Rerun it after an upgrade; `--check` fails when the copy is out of
+date, for CI. Text outside the block and skills folders the command did not write are left alone;
+`--agents ""` skips the agents file.
+
 ## Usage
 
 ```rust

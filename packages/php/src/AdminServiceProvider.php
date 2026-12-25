@@ -17,6 +17,7 @@ use Tbtop\Admin\Commands\InstallCommand;
 use Tbtop\Admin\Commands\MakePageCommand;
 use Tbtop\Admin\Commands\MakeResourceCommand;
 use Tbtop\Admin\Commands\RegenerateMediaCommand;
+use Tbtop\Admin\Commands\SkillsCommand;
 use Tbtop\Admin\Http\PanelErrorPage;
 use Tbtop\Admin\Mcp\CallSession;
 use Tbtop\Admin\Panels\CurrentPanel;
@@ -43,7 +44,8 @@ class AdminServiceProvider extends PackageServiceProvider
             ->hasCommand(MakePageCommand::class)
             ->hasCommand(MakeResourceCommand::class)
             ->hasCommand(InstallCommand::class)
-            ->hasCommand(RegenerateMediaCommand::class);
+            ->hasCommand(RegenerateMediaCommand::class)
+            ->hasCommand(SkillsCommand::class);
     }
 
     public function packageRegistered(): void

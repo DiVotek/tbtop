@@ -205,7 +205,7 @@
     "name": "rolldown-runtime"
   },
   "app.tsx": {
-    "file": "assets/app-CUsELP0h.js",
+    "file": "assets/app-LtkWM_Ky.js",
     "name": "app",
     "src": "app.tsx",
     "isEntry": true,
@@ -217,7 +217,7 @@
       "_jsx-runtime-DsDUoChv.js"
     ],
     "css": [
-      "assets/app-DVQGMLTc.css"
+      "assets/app-BZj4nUkN.css"
     ]
   }
 }
