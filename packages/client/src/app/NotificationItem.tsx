@@ -10,8 +10,8 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslation } from "../i18n/i18n";
 import { cn } from "../lib/cn";
+import { isExternalUrl } from "../lib/externalUrl";
 import { relativeTime } from "../lib/relativeTime";
-import { isExternalUrl } from "../structure/actionBlock";
 import { resolveColorClasses } from "../structure/table/colorRegistry";
 import { NodeIcon } from "../ui/node-icon";
 import type { AdminNotification, NotificationActionLink } from "./useNotifications";

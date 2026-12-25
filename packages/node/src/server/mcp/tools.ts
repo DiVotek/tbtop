@@ -1,4 +1,5 @@
 import { currentContext, type FormBuilder } from "../../dsl";
+import { bagOf } from "../bag";
 import type { ServerOptions } from "../endpoints";
 import { requireDriver } from "../endpoints/types";
 import type { MediaLibrary } from "../media/library";
@@ -36,13 +37,10 @@ function fileKinds(env: ToolEnv): FileKinds {
 
 type Args = Record<string, unknown>;
 
-const bag = (value: unknown): Args =>
-	value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Args) : {};
-
 /** Resolves `page` with its params behind its gate: the first step of every tool. */
 async function open(env: ToolEnv, args: Args) {
 	const page = env.pages.find(String(args.page ?? ""));
-	const params = routeParams(page, bag(args.params));
+	const params = routeParams(page, bagOf(args.params));
 	return { page, params, resolved: await env.pages.resolve(page, params) };
 }
 
@@ -138,11 +136,11 @@ async function execute(env: ToolEnv, args: Args) {
 	}
 	const execution = new Execution({ ...target, pages: env.pages, options: env.options });
 	const input =
-		form === null ? bag(args.form) : await formInput(env, { form, execution, files }, args);
+		form === null ? bagOf(args.form) : await formInput(env, { form, execution, files }, args);
 	if (action === null) {
 		return execution.form(name, input);
 	}
-	const payload = { form: input, row: bag(args.row), selection: selectionKeys(args.selection) };
+	const payload = { form: input, row: bagOf(args.row), selection: selectionKeys(args.selection) };
 	return execution.action(
 		name,
 		Object.fromEntries(Object.entries(payload).filter(([, v]) => Object.keys(v).length > 0)),
@@ -156,7 +154,7 @@ async function formInput(
 	args: Args,
 ): Promise<Args> {
 	const { form, execution, files } = at;
-	const input = bag(args.form);
+	const input = bagOf(args.form);
 	assertSendable(form, input, files);
 	if (files.length === 0) {
 		return input;

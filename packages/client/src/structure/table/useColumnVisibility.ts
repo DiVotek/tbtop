@@ -3,6 +3,7 @@
  * localStorage under a table-name-derived key. Extracted from tableBlock.tsx.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { isBag } from "../../lib/isBag";
 import type { TableColumn } from "../types";
 import { tableStateKey } from "./useColumnLayout";
 import { belowVisibleFrom } from "./visibleFrom";
@@ -35,7 +36,7 @@ function resolveVisible(
 }
 
 function isOverridesShape(value: unknown): value is Record<string, boolean> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
+	return isBag(value);
 }
 
 function readOverrides(key: string): Record<string, boolean> {

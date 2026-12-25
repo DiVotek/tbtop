@@ -1,4 +1,5 @@
 import { Effects } from "../dsl";
+import { bagOf } from "./bag";
 import { isSafeKey, own } from "./safeKeys";
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
@@ -50,9 +51,7 @@ export async function readBody(request: Request): Promise<Record<string, unknown
 		return {};
 	}
 	const body: unknown = await request.json().catch(() => ({}));
-	return body !== null && typeof body === "object" && !Array.isArray(body)
-		? (body as Record<string, unknown>)
-		: {};
+	return bagOf(body);
 }
 
 export function effectsBody(result: unknown, fallback: Effects): { effects: unknown } {

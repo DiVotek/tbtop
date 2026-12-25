@@ -163,7 +163,13 @@ final class FormBuilder implements JsonSerializable
      */
     public function findCreatableSelect(string $name): ?Select
     {
-        return self::searchCreatable($this->children, $name);
+        $found = self::searchNamed(
+            $this->children,
+            $name,
+            static fn (Field $f): bool => $f instanceof Select && $f->creatableClosure() !== null,
+        );
+
+        return $found instanceof Select ? $found : null;
     }
 
     /**
@@ -172,7 +178,13 @@ final class FormBuilder implements JsonSerializable
      */
     public function findQueryableSelect(string $name): ?Select
     {
-        return self::searchQueryableSelect($this->children, $name);
+        $found = self::searchNamed(
+            $this->children,
+            $name,
+            static fn (Field $f): bool => $f instanceof Select && $f->queryClosure() !== null,
+        );
+
+        return $found instanceof Select ? $found : null;
     }
 
     /**
@@ -181,7 +193,13 @@ final class FormBuilder implements JsonSerializable
      */
     public function findRelationField(string $name): ?Relation
     {
-        return self::searchRelation($this->children, $name);
+        $found = self::searchNamed(
+            $this->children,
+            $name,
+            static fn (Field $f): bool => $f instanceof Relation && $f->queryClosure() !== null,
+        );
+
+        return $found instanceof Relation ? $found : null;
     }
 
     /**
@@ -222,14 +240,8 @@ final class FormBuilder implements JsonSerializable
      */
     public function findLiveRegion(string $name): ?LiveRegionBuilder
     {
-        return self::searchLiveRegion($this->children, $name);
-    }
-
-    /** @param  list<mixed>  $children */
-    private static function searchLiveRegion(array $children, string $name): ?LiveRegionBuilder
-    {
         $found = self::searchAny(
-            $children,
+            $this->children,
             static fn (mixed $c): bool => $c instanceof LiveRegionBuilder && $c->name === $name,
         );
 
@@ -262,42 +274,6 @@ final class FormBuilder implements JsonSerializable
         }
 
         return $out;
-    }
-
-    /** @param  list<mixed>  $children */
-    private static function searchCreatable(array $children, string $name): ?Select
-    {
-        $found = self::searchNamed(
-            $children,
-            $name,
-            static fn (Field $f): bool => $f instanceof Select && $f->creatableClosure() !== null,
-        );
-
-        return $found instanceof Select ? $found : null;
-    }
-
-    /** @param  list<mixed>  $children */
-    private static function searchQueryableSelect(array $children, string $name): ?Select
-    {
-        $found = self::searchNamed(
-            $children,
-            $name,
-            static fn (Field $f): bool => $f instanceof Select && $f->queryClosure() !== null,
-        );
-
-        return $found instanceof Select ? $found : null;
-    }
-
-    /** @param  list<mixed>  $children */
-    private static function searchRelation(array $children, string $name): ?Relation
-    {
-        $found = self::searchNamed(
-            $children,
-            $name,
-            static fn (Field $f): bool => $f instanceof Relation && $f->queryClosure() !== null,
-        );
-
-        return $found instanceof Relation ? $found : null;
     }
 
     /**

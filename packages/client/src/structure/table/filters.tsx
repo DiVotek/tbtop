@@ -32,6 +32,11 @@ const FORM_COLS_CLASS: Record<number, string> = {
 	12: "grid-cols-1 sm:grid-cols-12",
 };
 
+/** The grid classes for a formColumns count; none (flex layout) when unset. */
+function formColsClass(formColumns: number | undefined): string | undefined {
+	return formColumns ? (FORM_COLS_CLASS[formColumns] ?? FORM_COLS_CLASS[1]) : undefined;
+}
+
 interface FiltersProps {
 	filters: StructureNode[];
 	filterValues: Record<string, unknown>;
@@ -76,9 +81,7 @@ export function InlineFilters({
 }: FiltersProps) {
 	const t = useTranslation();
 	const initialFilterValues = useRef(filterValues).current;
-	const gridClass = formColumns
-		? (FORM_COLS_CLASS[formColumns] ?? FORM_COLS_CLASS[1])
-		: undefined;
+	const gridClass = formColsClass(formColumns);
 	return (
 		<div className="flex items-end gap-2 flex-wrap" data-testid="table-filters-inline">
 			<FieldDependencyProvider data={filterValues} initial={initialFilterValues}>
@@ -123,9 +126,7 @@ export function ModalFilters({
 	const t = useTranslation();
 	const [open, setOpen] = useState(false);
 	const initialFilterValues = useRef(filterValues).current;
-	const gridClass = formColumns
-		? (FORM_COLS_CLASS[formColumns] ?? FORM_COLS_CLASS[1])
-		: undefined;
+	const gridClass = formColsClass(formColumns);
 
 	function handleDone() {
 		if (deferred) {
@@ -198,9 +199,8 @@ export function renderFilterField(node: StructureNode, opts: RenderFilterFieldOp
 		return null;
 	}
 	const value = filterValues[name] ?? null;
-	const options = node.name
-		? { name, ...(node.options as Record<string, unknown>) }
-		: (node.options as Record<string, unknown>);
+	// name is non-empty here (the guard above returned otherwise).
+	const options: Record<string, unknown> = { name, ...(node.options as Record<string, unknown>) };
 	const label = (options as { label?: string }).label;
 	const field = (
 		<div

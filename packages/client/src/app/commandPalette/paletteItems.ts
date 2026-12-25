@@ -1,5 +1,5 @@
 import { router } from "@inertiajs/react";
-import { isExternalUrl } from "../../structure/actionBlock";
+import { isExternalUrl } from "../../lib/externalUrl";
 import type { NavGroup } from "../chromeContext";
 import { getPaletteCommand } from "./handlers";
 import type { CommandPaletteData, PaletteCommand, PaletteItem } from "./types";

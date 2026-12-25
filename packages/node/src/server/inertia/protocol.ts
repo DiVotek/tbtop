@@ -1,3 +1,5 @@
+import { commaList } from "../commaList";
+
 /** The Inertia page object (v3) the client's `createInertiaApp` boots from and visits into. */
 export interface InertiaPage {
 	component: string;
@@ -45,8 +47,8 @@ export function partialProps(
 	if (request.headers.get("x-inertia-partial-component") !== component) {
 		return props;
 	}
-	const only = list(request.headers.get("x-inertia-partial-data"));
-	const except = list(request.headers.get("x-inertia-partial-except"));
+	const only = commaList(request.headers.get("x-inertia-partial-data") ?? "");
+	const except = commaList(request.headers.get("x-inertia-partial-except") ?? "");
 	return Object.fromEntries(
 		Object.entries(props).filter(
 			([key]) =>
@@ -54,10 +56,6 @@ export function partialProps(
 				((only.length === 0 || only.includes(key)) && !except.includes(key)),
 		),
 	);
-}
-
-function list(header: string | null): string[] {
-	return (header ?? "").split(",").flatMap((part) => (part.trim() === "" ? [] : [part.trim()]));
 }
 
 /** JSON for a visit, the root HTML for a first load. */

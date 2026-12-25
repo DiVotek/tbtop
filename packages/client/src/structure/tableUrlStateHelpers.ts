@@ -1,5 +1,7 @@
 /** Internal write/read helpers for tableUrlState.ts. */
 
+import { isBag } from "../lib/isBag";
+
 const URL_NS = "t";
 
 export type WriteScalarInput = {
@@ -135,7 +137,7 @@ function applyNestedFilter(
 		arr[idx] = value;
 		filters[field] = arr;
 	} else {
-		const obj = isRecord(current) ? current : {};
+		const obj = isBag(current) ? current : {};
 		obj[sub] = value;
 		filters[field] = obj;
 	}
@@ -167,10 +169,6 @@ function applyScalarFilter({
 	if (value) {
 		filters[field] = value;
 	}
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function escapeRegex(s: string): string {

@@ -134,34 +134,44 @@ func (c *endpointCtx) checkTableArgs(table *TableBuilder, args map[string]any) (
 	if err := checkPerPage(table, args["perPage"]); err != nil {
 		return nil, err
 	}
+	if err := checkTableSearchArgs(table, described, args); err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
+// checkTableSearchArgs refuses a filter, columnSearch or search the description
+// does not list, or a search that is not text.
+func checkTableSearchArgs(table *TableBuilder, described, args map[string]any) error {
 	filterNames := []string{}
 	for _, f := range table.FilterFields() {
 		filterNames = append(filterNames, f.FieldName())
 	}
 	for _, key := range sortedKeys(bag(args["filters"])) {
 		if !slices.Contains(filterNames, key) {
-			return nil, agentErr("Unknown filter %q for table %q.", key, table.Name())
+			return agentErr("Unknown filter %q for table %q.", key, table.Name())
 		}
 	}
 	columnSearch, _ := described["columnSearch"].([]string)
 	for _, key := range sortedKeys(bag(args["columnSearch"])) {
 		if !slices.Contains(columnSearch, key) {
-			return nil, agentErr("Column %q is not searchable in table %q.", key, table.Name())
+			return agentErr("Column %q is not searchable in table %q.", key, table.Name())
 		}
 		if v := bag(args["columnSearch"])[key]; v != nil && !isText(v) {
-			return nil, agentErr("columnSearch %q must be text for table %q.", key, table.Name())
+			return agentErr("columnSearch %q must be text for table %q.", key, table.Name())
 		}
 	}
 	if isSent(args["search"]) {
 		if described["search"] == nil {
-			return nil, agentErr("Table %q has no search.", table.Name())
+			return agentErr("Table %q has no search.", table.Name())
 		}
 		if !isText(args["search"]) {
-			return nil, agentErr("search must be text for table %q.", table.Name())
+			return agentErr("search must be text for table %q.", table.Name())
 		}
 	}
 
-	return out, nil
+	return nil
 }
 
 func checkPerPage(table *TableBuilder, perPage any) error {

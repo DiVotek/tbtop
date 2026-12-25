@@ -92,6 +92,18 @@ function filterByAccept(items: MediaItem[], accept: string[] | undefined): Media
 	return items.filter((item) => matchesAccept(item.mime, accept));
 }
 
+// Form values may arrive as JSON numbers (e.g. settings-backed forms);
+// coerce to strings so id comparisons never mix types.
+function resolveIds(v: MediaPickerValue | null | undefined): string[] {
+	if (!v) {
+		return [];
+	}
+	if (Array.isArray(v)) {
+		return (v as Array<string | number>).map(String);
+	}
+	return [String(v as string | number)];
+}
+
 // ─── MediaPickerForm ──────────────────────────────────────────────────────────
 
 export function MediaPickerForm({
@@ -118,18 +130,6 @@ export function MediaPickerForm({
 	// Multiple mode: the id a row's Replace swaps out; the picker then selects one.
 	const [replaceId, setReplaceId] = useState<string | null>(null);
 	const run = useLatest();
-
-	// Form values may arrive as JSON numbers (e.g. settings-backed forms);
-	// coerce to strings so id comparisons never mix types.
-	function resolveIds(v: MediaPickerValue | null | undefined): string[] {
-		if (!v) {
-			return [];
-		}
-		if (Array.isArray(v)) {
-			return (v as Array<string | number>).map(String);
-		}
-		return [String(v as string | number)];
-	}
 	const ids = resolveIds(value);
 
 	// Fetch items for known ids when value changes externally (e.g. form pre-fill)

@@ -1,3 +1,4 @@
+import { isBag } from "../lib/isBag";
 import type { StructureNode } from "../structure/types";
 import type { OptionMap } from "./asyncOptions";
 import type { LabeledOption } from "./optionLabel";
@@ -101,7 +102,7 @@ function labelOf(
 }
 
 function isLocaleMap(value: unknown): value is Bag {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
+	return isBag(value);
 }
 
 function localized(map: Bag, locales: SummaryLocales): string {

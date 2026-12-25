@@ -47,14 +47,15 @@ final class EmbedFieldCollisions
         foreach ($richtext->getEmbeds() as $embed) {
             foreach (self::fieldsUnder($embed->includedFields()) as $inner) {
                 $key = self::key($inner);
-                if ($key !== null && isset($owners[$key])) {
+                if ($key === null) {
+                    continue;
+                }
+                if (isset($owners[$key])) {
                     throw new LogicException(
                         "Field \"{$inner->name}\" in embed \"{$embed->kind}\" of richtext \"{$richtext->name}\" shares its name with a field of {$owners[$key]}; the field endpoints resolve by name, so rename one.",
                     );
                 }
-                if ($key !== null) {
-                    $owners[$key] = "embed \"{$embed->kind}\"";
-                }
+                $owners[$key] = "embed \"{$embed->kind}\"";
             }
         }
     }

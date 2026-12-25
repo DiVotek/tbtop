@@ -288,14 +288,18 @@ func (fs Fields) condition(q *db.Query, node Where, negate bool) (*db.Query, err
 
 func lastSegment(name string) string { return name[strings.LastIndex(name, ".")+1:] }
 
+// oppositeOp is each comparison's negation; sqlOp its SQL operator.
+var (
+	oppositeOp = map[string]string{"eq": "ne", "ne": "eq", "lt": "gte", "lte": "gt", "gt": "lte", "gte": "lt"}
+	sqlOp      = map[string]string{"eq": "=", "ne": "!=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}
+)
+
 // compare adds column op value, or its opposite.
 func compare(q *db.Query, column string, node Where, negate bool) (*db.Query, error) {
 	value := node.Value
 	refuse := func(want string) error {
 		return argsRefusal{fmt.Sprintf("where: %s %s takes %s.", node.Field, node.Op, want)}
 	}
-	opposite := map[string]string{"eq": "ne", "ne": "eq", "lt": "gte", "lte": "gt", "gt": "lte", "gte": "lt"}
-	sql := map[string]string{"eq": "=", "ne": "!=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}
 	switch node.Op {
 	case "eq", "ne", "lt", "lte", "gt", "gte":
 		if !scalar(value) {
@@ -303,15 +307,15 @@ func compare(q *db.Query, column string, node Where, negate bool) (*db.Query, er
 		}
 		op := node.Op
 		if negate {
-			op = opposite[op]
+			op = oppositeOp[op]
 		}
 		// A row without a value is not equal to it either, and what "not
 		// lt" negates (lt) never matched it: both keep the row.
 		if op == "ne" || (negate && node.Op != "ne") {
-			return orNull(q, column, func(g *db.Query) *db.Query { return g.Where(column, sql[op], value) }), nil
+			return orNull(q, column, func(g *db.Query) *db.Query { return g.Where(column, sqlOp[op], value) }), nil
 		}
 
-		return q.Where(column, sql[op], value), nil
+		return q.Where(column, sqlOp[op], value), nil
 	case "between":
 		pair, ok := value.([]any)
 		if !ok || len(pair) != 2 || !scalar(pair[0]) || !scalar(pair[1]) {

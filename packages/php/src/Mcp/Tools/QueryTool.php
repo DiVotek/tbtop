@@ -8,6 +8,7 @@ use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
+use Tbtop\Admin\Dsl\TableBuilder;
 use Tbtop\Admin\Http\ResolvedPage;
 use Tbtop\Admin\Http\TableController;
 use Tbtop\Admin\Mcp\AgentError;
@@ -84,18 +85,7 @@ final class QueryTool extends Tool
                 throw new AgentError("Table \"{$name}\" has no query on this page.");
             }
 
-            $args = [];
-            foreach (array_keys(self::QUERY_KEYS) as $arg) {
-                $args[$arg] = $request->get($arg);
-            }
-            $args = TableArguments::check($table, $args);
-            $query = [];
-            foreach (self::QUERY_KEYS as $arg => $key) {
-                if ($args[$arg] !== null) {
-                    $query[$key] = $args[$arg];
-                }
-            }
-
+            $query = self::tableQuery($table, $request);
             $response = RouteBoundRequest::run(
                 $pages->routeName($class, '.table'),
                 [...$params, 'tbtopTable' => $name],
@@ -106,6 +96,29 @@ final class QueryTool extends Tool
 
             return (array) $response->getData(true)['data'];
         });
+    }
+
+    /**
+     * The row arguments, checked against the table, as the table endpoint's
+     * query string; arguments not sent are left out.
+     *
+     * @return array<string, mixed>
+     */
+    private static function tableQuery(TableBuilder $table, Request $request): array
+    {
+        $args = [];
+        foreach (array_keys(self::QUERY_KEYS) as $arg) {
+            $args[$arg] = $request->get($arg);
+        }
+        $args = TableArguments::check($table, $args);
+        $query = [];
+        foreach (self::QUERY_KEYS as $arg => $key) {
+            if ($args[$arg] !== null) {
+                $query[$key] = $args[$arg];
+            }
+        }
+
+        return $query;
     }
 
     /**

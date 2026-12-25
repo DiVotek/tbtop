@@ -93,20 +93,7 @@ pub fn run(options: &Options) -> Result<String, String> {
         patch(dir, "Cargo.toml", |src| add_dependency(src, options))?,
     );
 
-    let panel = templates::PANEL
-        .replace(
-            "{{media_use}}",
-            if options.media {
-                templates::MEDIA_USE
-            } else {
-                ""
-            },
-        )
-        .replace(
-            "{{media}}",
-            if options.media { templates::MEDIA } else { "" },
-        )
-        .replace("{{prefix}}", &options.prefix);
+    let panel = panel_source(options);
     note(
         "src/admin/mod.rs",
         write(dir, "src/admin/mod.rs", &panel, options.force)?,
@@ -152,8 +139,31 @@ pub fn run(options: &Options) -> Result<String, String> {
     );
     note("src/app.rs", patch(dir, "src/app.rs", add_provider)?);
 
+    Ok(summary(dir, &options.prefix, &report))
+}
+
+/// `src/admin/mod.rs`: the panel template with the media library when asked for.
+fn panel_source(options: &Options) -> String {
+    templates::PANEL
+        .replace(
+            "{{media_use}}",
+            if options.media {
+                templates::MEDIA_USE
+            } else {
+                ""
+            },
+        )
+        .replace(
+            "{{media}}",
+            if options.media { templates::MEDIA } else { "" },
+        )
+        .replace("{{prefix}}", &options.prefix)
+}
+
+/// The report `run` prints: one line per file, a warning without a user model, next steps.
+fn summary(dir: &Path, prefix: &str, report: &[(String, Outcome)]) -> String {
     let mut out = String::new();
-    for (path, outcome) in &report {
+    for (path, outcome) in report {
         let line = match outcome {
             Outcome::Written => format!("  wrote    {path}"),
             Outcome::Kept => format!("  kept     {path} (exists; --force overwrites it)"),
@@ -173,10 +183,9 @@ pub fn run(options: &Options) -> Result<String, String> {
     let _ = write!(
         out,
         "\nNext:\n  cargo run -- migrate\n  cargo run -- admin:user\n  cargo run -- serve   \
-         # then open {prefix}\n\nResources: cargo run -- make:tbtop-resource Article\n",
-        prefix = options.prefix
+         # then open {prefix}\n\nResources: cargo run -- make:tbtop-resource Article\n"
     );
-    Ok(out)
+    out
 }
 
 fn io(e: std::io::Error) -> String {

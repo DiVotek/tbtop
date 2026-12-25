@@ -16,7 +16,8 @@ use serde_json::{Map, Value, json};
 
 use crate::dsl::callback::from_async;
 use crate::dsl::{
-    AuthUser, Callback, Color, Effects, FormSubmitCtx, IntoNode, Node, Rule, S, TextVariant,
+    AuthUser, Callback, Color, Effects, FormBuilder, FormSubmitCtx, IntoNode, Node, Rule, S,
+    TextVariant,
 };
 use crate::error::AdminError;
 use crate::server::admin::INTENDED_SESSION_KEY;
@@ -652,14 +653,13 @@ impl Page for ProfilePage {
     }
 
     async fn structure(&self, s: &S) -> Result<Node, AdminError> {
+        let (name, email) = s.ctx.user.as_ref().map_or_else(
+            || (String::new(), String::new()),
+            |user| (user.name.clone(), user.email.clone()),
+        );
         let mut record = Map::new();
-        if let Some(ref user) = s.ctx.user {
-            record.insert("name".into(), Value::String(user.name.clone()));
-            record.insert("email".into(), Value::String(user.email.clone()));
-        } else {
-            record.insert("name".into(), Value::String(String::new()));
-            record.insert("email".into(), Value::String(String::new()));
-        }
+        record.insert("name".into(), Value::String(name));
+        record.insert("email".into(), Value::String(email));
 
         let profile_handler = Arc::clone(&self.on_update_profile);
         let profile_form = s
@@ -690,38 +690,41 @@ impl Page for ProfilePage {
         ];
 
         if let Some(ref pw_handler) = self.on_update_password {
-            let pw_handler = Arc::clone(pw_handler);
-            let pw_form = s
-                .form(
-                    "password",
-                    (
-                        s.password("current_password")
-                            .label("Current password")
-                            .required(),
-                        s.password("password")
-                            .label("New password")
-                            .required()
-                            .rules([Rule::min(8), Rule::Confirmed]),
-                        s.password("password_confirmation")
-                            .label("Confirm password")
-                            .required(),
-                        s.actions_row([s
-                            .action("savePassword")
-                            .label("Update password")
-                            .color(Color::Primary)
-                            .submit()]),
-                    ),
-                )
-                .unsaved_guard(false)
-                .record(json!({
-                    "current_password": "",
-                    "password": "",
-                    "password_confirmation": "",
-                }))
-                .on_submit(move |ctx: FormSubmitCtx| pw_handler(ctx));
+            let pw_form = password_form(s, Arc::clone(pw_handler));
             children.push(s.section().title("Password").schema(pw_form).into_node());
         }
 
         Ok(s.stack(children))
     }
+}
+
+/// The profile page's change-password form, starting empty.
+fn password_form(s: &S, pw_handler: AuthSubmitHandler) -> FormBuilder {
+    s.form(
+        "password",
+        (
+            s.password("current_password")
+                .label("Current password")
+                .required(),
+            s.password("password")
+                .label("New password")
+                .required()
+                .rules([Rule::min(8), Rule::Confirmed]),
+            s.password("password_confirmation")
+                .label("Confirm password")
+                .required(),
+            s.actions_row([s
+                .action("savePassword")
+                .label("Update password")
+                .color(Color::Primary)
+                .submit()]),
+        ),
+    )
+    .unsaved_guard(false)
+    .record(json!({
+        "current_password": "",
+        "password": "",
+        "password_confirmation": "",
+    }))
+    .on_submit(move |ctx: FormSubmitCtx| pw_handler(ctx))
 }

@@ -110,34 +110,11 @@ func model(name string, st *ast.StructType) *Model {
 			if !ident.IsExported() {
 				continue
 			}
-			field := ModelField{Name: ident.Name, Type: types(f.Type)}
-			_, field.Pointer = f.Type.(*ast.StarExpr)
-			jsonName, _, _ := strings.Cut(tag.Get("json"), ",")
-			field.JSON = jsonName
-			if rel := tag.Get("model"); strings.HasPrefix(rel, "belongs_to") {
-				field.BelongsTo = ColumnOf(ident.Name) + "_id"
-				for _, opt := range strings.Split(rel, ",") {
-					if fk, ok := strings.CutPrefix(opt, "foreign_key="); ok {
-						field.BelongsTo = fk
-					}
-				}
-				m.Fields = append(m.Fields, field)
-
+			field, ok := modelField(ident.Name, f.Type, tag)
+			if !ok {
 				continue
 			}
-			if tag.Get("model") != "" {
-				continue // has_many and the other relationships
-			}
-			column, opts, _ := strings.Cut(tag.Get("db"), ",")
-			if column == "-" {
-				continue
-			}
-			if column == "" {
-				column = ColumnOf(ident.Name)
-			}
-			field.Column = column
-			field.Default = strings.Contains(","+opts+",", ",default,")
-			if ident.Name == "ID" {
+			if ident.Name == "ID" && field.Column != "" {
 				hasID = true
 			}
 			m.Fields = append(m.Fields, field)
@@ -148,6 +125,39 @@ func model(name string, st *ast.StructType) *Model {
 	}
 
 	return m
+}
+
+// modelField reads one exported struct field: a belongs_to relation, or a
+// column (Column set). ok is false for other relations and db:"-" fields.
+func modelField(name string, typ ast.Expr, tag reflect.StructTag) (ModelField, bool) {
+	field := ModelField{Name: name, Type: types(typ)}
+	_, field.Pointer = typ.(*ast.StarExpr)
+	jsonName, _, _ := strings.Cut(tag.Get("json"), ",")
+	field.JSON = jsonName
+	if rel := tag.Get("model"); strings.HasPrefix(rel, "belongs_to") {
+		field.BelongsTo = ColumnOf(name) + "_id"
+		for _, opt := range strings.Split(rel, ",") {
+			if fk, ok := strings.CutPrefix(opt, "foreign_key="); ok {
+				field.BelongsTo = fk
+			}
+		}
+
+		return field, true
+	}
+	if tag.Get("model") != "" {
+		return field, false // has_many and the other relationships
+	}
+	column, opts, _ := strings.Cut(tag.Get("db"), ",")
+	if column == "-" {
+		return field, false
+	}
+	if column == "" {
+		column = ColumnOf(name)
+	}
+	field.Column = column
+	field.Default = strings.Contains(","+opts+",", ",default,")
+
+	return field, true
 }
 
 // Columns are the model's columns as a table would hold them, for a model

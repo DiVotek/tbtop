@@ -1,3 +1,4 @@
+import { isBag } from "../lib/isBag";
 import { getBlockDescriptor } from "../render/blockRegistry";
 import { structureChildren } from "./structureChildren";
 import type { StructureNode } from "./types";
@@ -78,8 +79,4 @@ function collectInto(node: StructureNode, scope: Scope): void {
 
 function asStringList(value: unknown): string[] {
 	return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
-}
-
-function isBag(value: unknown): value is Bag {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

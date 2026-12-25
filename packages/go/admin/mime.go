@@ -38,35 +38,8 @@ func sniffMime(data []byte, claimed string) string {
 			return s.mime
 		}
 	}
-	at := func(from, to int) string {
-		if len(data) < to {
-			return ""
-		}
-
-		return string(data[from:to])
-	}
-	if at(0, 4) == "RIFF" {
-		switch at(8, 12) {
-		case "WEBP":
-			return "image/webp"
-		case "WAVE":
-			return "audio/wav"
-		case "AVI ":
-			return "video/x-msvideo"
-		}
-
-		return "application/octet-stream"
-	}
-	if at(4, 8) == "ftyp" {
-		brand := at(8, 12)
-		switch {
-		case strings.HasPrefix(brand, "avi"):
-			return "image/avif"
-		case strings.HasPrefix(brand, "hei") || brand == "mif1":
-			return "image/heic"
-		}
-
-		return "video/mp4"
+	if mime, ok := containerMime(data); ok {
+		return mime
 	}
 	head := data
 	if len(head) > 1024 {
@@ -86,6 +59,43 @@ func sniffMime(data []byte, claimed string) string {
 	}
 
 	return claimed
+}
+
+// containerMime is the type of a RIFF or ISO-BMFF (ftyp) container, by its
+// brand; ok is false for any other content.
+func containerMime(data []byte) (string, bool) {
+	at := func(from, to int) string {
+		if len(data) < to {
+			return ""
+		}
+
+		return string(data[from:to])
+	}
+	if at(0, 4) == "RIFF" {
+		switch at(8, 12) {
+		case "WEBP":
+			return "image/webp", true
+		case "WAVE":
+			return "audio/wav", true
+		case "AVI ":
+			return "video/x-msvideo", true
+		}
+
+		return "application/octet-stream", true
+	}
+	if at(4, 8) == "ftyp" {
+		brand := at(8, 12)
+		switch {
+		case strings.HasPrefix(brand, "avi"):
+			return "image/avif", true
+		case strings.HasPrefix(brand, "hei") || brand == "mif1":
+			return "image/heic", true
+		}
+
+		return "video/mp4", true
+	}
+
+	return "", false
 }
 
 // textClaim is a claimed type the content may keep without a signature: plain

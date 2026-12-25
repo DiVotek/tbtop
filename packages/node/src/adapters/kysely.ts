@@ -6,6 +6,9 @@ import type { HostRule } from "../server/validation/validator";
 /** Any select over the host schema; the driver only adds clauses to it. */
 type Builder<DB> = SelectQueryBuilder<DB, keyof DB & string, object>;
 
+/** Untyped on purpose: table names are only known at runtime. */
+const untypedDb = <DB>(db: Kysely<DB>) => db as unknown as Kysely<Record<string, Row>>;
+
 /** `!` escapes LIKE wildcards: a backslash breaks MySQL's string literal unless NO_BACKSLASH_ESCAPES. */
 const like = (text: string) => `%${text.replaceAll(/[%_!]/g, (c) => `!${c}`)}%`;
 
@@ -54,8 +57,7 @@ export function kyselyDriver<DB>(db: Kysely<DB>, keyName = "id"): QueryDriver<Bu
 				.offset((page - 1) * perPage)
 				.execute()) as Row[],
 		update: async (qb, key, values) => {
-			// Untyped on purpose: the table name is only known at runtime.
-			const untyped = db as unknown as Kysely<Record<string, Row>>;
+			const untyped = untypedDb(db);
 			await untyped
 				.updateTable(tableOf(qb))
 				.set(values)
@@ -68,7 +70,7 @@ export function kyselyDriver<DB>(db: Kysely<DB>, keyName = "id"): QueryDriver<Bu
 /** Counted as a subquery without ORDER BY: Postgres refuses an ungrouped ORDER BY beside count(*). */
 async function countScoped<DB>(db: Kysely<DB>, qb: Builder<DB>): Promise<number> {
 	const scoped = qb.clearOrderBy().clearSelect().select(sql<number>`1`.as("one"));
-	const row = await (db as unknown as Kysely<Record<string, Row>>)
+	const row = await untypedDb(db)
 		.selectFrom(scoped.as("scoped"))
 		.select((eb) => eb.fn.countAll<number>().as("count"))
 		.executeTakeFirst();
@@ -107,7 +109,7 @@ function tableOf<DB>(qb: Builder<DB>): string {
  * Table and column names come from rule strings the developer wrote.
  */
 export function kyselyRules<DB>(db: Kysely<DB>): Record<string, HostRule> {
-	const untyped = db as unknown as Kysely<Record<string, Row>>;
+	const untyped = untypedDb(db);
 	const count = async (
 		table: string,
 		where: [string, unknown[]][],

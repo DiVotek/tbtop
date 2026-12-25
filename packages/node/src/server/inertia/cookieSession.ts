@@ -1,3 +1,4 @@
+import { fromBase64url, toBase64url } from "../../auth/crypto";
 import { own } from "../safeKeys";
 import { cookieAttributes, readCookie, withCookie } from "./cookies";
 import type { SessionResolver, SessionStore } from "./session";
@@ -87,12 +88,12 @@ async function seal(key: CryptoKey, data: Data, lifetime: number): Promise<strin
 	const payload: Sealed = { v: data, e: Date.now() + lifetime };
 	const plain = new TextEncoder().encode(JSON.stringify(payload));
 	const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain));
-	return `${base64url(iv)}.${base64url(sealed)}`;
+	return `${toBase64url(iv)}.${toBase64url(sealed)}`;
 }
 
 /** A tampered, expired or malformed cookie is no session (null), never an error. */
 async function open(key: CryptoKey, raw: string): Promise<Sealed | null> {
-	const [iv, sealed] = raw.split(".").map(fromBase64url);
+	const [iv, sealed] = raw.split(".").map((part) => fromBase64url(part) ?? undefined);
 	if (iv === undefined || sealed === undefined) {
 		return null;
 	}
@@ -108,20 +109,4 @@ function live(data: unknown): Sealed | null {
 	const { v, e } = (data ?? {}) as Partial<Sealed>;
 	const fresh = typeof e === "number" && e > Date.now();
 	return fresh && v !== null && typeof v === "object" ? { v, e } : null;
-}
-
-function base64url(bytes: Uint8Array): string {
-	return btoa(String.fromCharCode(...bytes))
-		.replaceAll("+", "-")
-		.replaceAll("/", "_")
-		.replace(/=+$/, "");
-}
-
-function fromBase64url(text: string): Uint8Array<ArrayBuffer> | undefined {
-	try {
-		const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
-		return Uint8Array.from(binary, (c) => c.charCodeAt(0));
-	} catch {
-		return undefined;
-	}
 }

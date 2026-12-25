@@ -14,9 +14,7 @@ final class MediaIngest
     {
         $config = $this->config();
 
-        if (! MimePolicy::allows((string) $file->getMimeType(), $this->accept($config))) {
-            throw new MediaIngestException(MediaIngestException::MIME_NOT_ALLOWED);
-        }
+        $this->assertAccepted($file, $config);
 
         return $this->persist($file, $config, $folderId, $name, $alt, (string) $file->getMimeType(), (int) $file->getSize());
     }
@@ -46,9 +44,7 @@ final class MediaIngest
     {
         $config = $this->config();
 
-        if (! MimePolicy::allows((string) $file->getMimeType(), $this->accept($config))) {
-            throw new MediaIngestException(MediaIngestException::MIME_NOT_ALLOWED);
-        }
+        $this->assertAccepted($file, $config);
 
         $disk = $this->disk($config);
         $path = $this->storeSanitized($file, $disk);
@@ -90,6 +86,14 @@ final class MediaIngest
             ...$image,
             'alt' => $alt,
         ]);
+    }
+
+    /** @param array<string, mixed> $config */
+    private function assertAccepted(UploadedFile $file, array $config): void
+    {
+        if (! MimePolicy::allows((string) $file->getMimeType(), $this->accept($config))) {
+            throw new MediaIngestException(MediaIngestException::MIME_NOT_ALLOWED);
+        }
     }
 
     private function storeSanitized(UploadedFile $file, string $disk): string

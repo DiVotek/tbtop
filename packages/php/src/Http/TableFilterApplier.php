@@ -77,52 +77,45 @@ final class TableFilterApplier
         $kind = self::resolveKind($field);
         $name = $field->name;
 
-        if (in_array($kind, self::LIKE_KINDS, true)) {
-            // The query string is browser-supplied: ?filters[title][]=x is an
-            // array, which would 500 on the string term. Ignore it instead.
-            if (is_scalar($value)) {
-                ContainsMatch::where($builder, $name, (string) $value);
-            }
+        // Same order as valueShape(), so the description matches the branch taken.
+        match (true) {
+            in_array($kind, self::LIKE_KINDS, true) => self::applyLike($name, $value, $builder),
+            in_array($kind, self::EQUALITY_KINDS, true) => self::applyEquality($name, $value, $builder),
+            $kind === 'boolean' => self::applyBoolean($name, $value, $builder),
+            $kind === 'tags', $kind === 'in' => self::applyIn($name, $value, $builder),
+            $kind === 'daterange' => self::applyDaterange($name, $value, $builder),
+            default => throw new InvalidArgumentException(
+                "No default filter mapping for field kind \"{$kind}\" (field \"{$name}\"). "
+                .'Add a filterUsing() closure or use a supported kind.'
+            ),
+        };
+    }
 
-            return;
+    private static function applyLike(string $name, mixed $value, EloquentBuilder|QueryBuilder $builder): void
+    {
+        // The query string is browser-supplied: ?filters[title][]=x is an
+        // array, which would 500 on the string term. Ignore it instead.
+        if (is_scalar($value)) {
+            ContainsMatch::where($builder, $name, (string) $value);
         }
+    }
 
-        if (in_array($kind, self::EQUALITY_KINDS, true)) {
-            if (is_array($value)) {
-                // A multiple select sends an array; where() would bind only its first value.
-                self::applyIn($name, $value, $builder);
-
-                return;
-            }
-            $builder->where($name, $value);
-
-            return;
-        }
-
-        if ($kind === 'boolean') {
-            if (is_scalar($value)) {
-                $builder->where($name, self::castBoolean($value));
-            }
-
-            return;
-        }
-
-        if ($kind === 'tags' || $kind === 'in') {
+    private static function applyEquality(string $name, mixed $value, EloquentBuilder|QueryBuilder $builder): void
+    {
+        if (is_array($value)) {
+            // A multiple select sends an array; where() would bind only its first value.
             self::applyIn($name, $value, $builder);
 
             return;
         }
+        $builder->where($name, $value);
+    }
 
-        if ($kind === 'daterange') {
-            self::applyDaterange($name, $value, $builder);
-
-            return;
+    private static function applyBoolean(string $name, mixed $value, EloquentBuilder|QueryBuilder $builder): void
+    {
+        if (is_scalar($value)) {
+            $builder->where($name, self::castBoolean($value));
         }
-
-        throw new InvalidArgumentException(
-            "No default filter mapping for field kind \"{$kind}\" (field \"{$name}\"). "
-            .'Add a filterUsing() closure or use a supported kind.'
-        );
     }
 
     /** @param  array<string, mixed>|mixed  $value */

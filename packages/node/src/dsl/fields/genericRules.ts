@@ -1,9 +1,4 @@
-type RuleSink = { rules(rules: string | string[]): unknown };
-
-function chain<T>(field: T, rule: string): T {
-	(field as unknown as RuleSink).rules(rule);
-	return field;
-}
+import { chain } from "./concerns";
 
 /** Rules every field takes (HasGenericRules.php): all server-only. */
 export class GenericRules {

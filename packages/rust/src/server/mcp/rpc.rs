@@ -13,7 +13,7 @@ use crate::error::AdminError;
 use crate::server::admin::TabletopAdmin;
 use crate::server::signing::UrlSigner;
 
-use super::codemode;
+use super::codemode::{self, Codemode};
 use super::tools::{self, Call};
 use super::{McpConfig, McpRequest, McpToolCall, ToolError};
 
@@ -285,26 +285,7 @@ impl Server {
                     && let Some(codemode) = &self.config.codemode
                 {
                     let code = args.get("code").and_then(Value::as_str).unwrap_or_default();
-                    let answered = match codemode.start(code, &self.direct(call)) {
-                        Err(refusal) => refusal,
-                        Ok(mut script) => {
-                            while let Some(host) = script.next().await {
-                                let until = tokio::time::Instant::from_std(host.deadline());
-                                let running = self.call(call, &host.name, host.args());
-                                // Past the deadline the script has stopped waiting: drop the call.
-                                let Ok(outcome) = tokio::time::timeout_at(until, running).await
-                                else {
-                                    continue;
-                                };
-                                let name = host.name.clone();
-                                host.reply(&self.answer(outcome.unwrap_or_else(|| {
-                                    Err(ToolError::Agent(format!("Unknown tool \"{name}\".")))
-                                })));
-                            }
-                            script.finish().await
-                        }
-                    };
-                    return Some(result(answered));
+                    return Some(result(self.run_script(call, codemode, code).await));
                 }
                 match self.call(call, name, args).await {
                     None => {
@@ -319,6 +300,31 @@ impl Server {
                 &format!("Method \"{method}\" not found."),
             ),
         })
+    }
+
+    /// Runs a codemode script, answering each tool call it makes; the script's outcome.
+    async fn run_script(&self, call: &Call<'_>, codemode: &Codemode, code: &str) -> Value {
+        let mut script = match codemode.start(code, &self.direct(call)) {
+            Err(refusal) => return refusal,
+            Ok(script) => script,
+        };
+        while let Some(host) = script.next().await {
+            let until = tokio::time::Instant::from_std(host.deadline());
+            let running = self.call(call, &host.name, host.args());
+            // Past the deadline the script has stopped waiting: drop the call.
+            let Ok(outcome) = tokio::time::timeout_at(until, running).await else {
+                continue;
+            };
+            let name = host.name.clone();
+            host.reply(
+                &self.answer(
+                    outcome.unwrap_or_else(|| {
+                        Err(ToolError::Agent(format!("Unknown tool \"{name}\".")))
+                    }),
+                ),
+            );
+        }
+        script.finish().await
     }
 
     fn instructions(&self) -> &str {
