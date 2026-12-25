@@ -245,5 +245,9 @@ class InstallCommand extends Command
         $this->line('     A page that overrides middleware() replaces that stack, so list it there too, including the sign-in and password reset pages;');
         $this->line('     without it the page gets no validation errors or shared props (a failed sign-in shows no message),');
         $this->line('     and the next visit to a panel page reloads the whole page.');
+        $this->newLine();
+
+        $this->line('  6. Give coding agents the skill for this version (Laravel Boost picks it up on its own):');
+        $this->line('       php artisan tbtop:skills   # writes .agents/skills/tbtop-admin and lists it in AGENTS.md');
     }
 }

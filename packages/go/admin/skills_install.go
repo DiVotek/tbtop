@@ -122,8 +122,12 @@ func (c *skillsInstallCommand) Run(_ context.Context, out *console.Console) erro
 	if err != nil {
 		return err
 	}
+	if c.dir == "" {
+		c.dir = filepath.Join(".agents", "skills")
+	}
 	var stale []string
 	names := map[string]bool{}
+	listed := sources[:0:0]
 	for _, s := range sources {
 		names[s.name] = true
 		target := filepath.Join(c.dir, s.name)
@@ -133,7 +137,9 @@ func (c *skillsInstallCommand) Run(_ context.Context, out *console.Console) erro
 		}
 		switch {
 		case state == skillOwn:
-			out.Warnf("%s is the app's own skill (no %s): left as it is.", target, skillMarker)
+			out.Warnf("%s is the app's own skill (no %s): left as it is and not listed.", target, skillMarker)
+
+			continue
 		case state == skillCurrent:
 			out.Verbosef("%s is up to date.", target)
 		case c.check:
@@ -144,6 +150,7 @@ func (c *skillsInstallCommand) Run(_ context.Context, out *console.Console) erro
 			}
 			out.Stepf("%s %s", map[skillStatus]string{skillMissing: "Installed", skillOutdated: "Updated"}[state], target)
 		}
+		listed = append(listed, s)
 	}
 	removed, err := staleManagedSkills(c.dir, names)
 	if err != nil {
@@ -160,7 +167,7 @@ func (c *skillsInstallCommand) Run(_ context.Context, out *console.Console) erro
 		}
 		out.Stepf("Removed %s: no installed package ships it any more.", filepath.Join(c.dir, name))
 	}
-	agentsStale, err := c.syncAgentsFile(out, sources)
+	agentsStale, err := c.syncAgentsFile(out, listed)
 	if err != nil {
 		return err
 	}

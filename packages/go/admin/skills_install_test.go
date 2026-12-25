@@ -176,3 +176,25 @@ func TestSkillsInstallListsSkillsInAgentsFile(t *testing.T) {
 	empty.CommandArgs([]string{"skills:install", "--agents", ""}).AssertSuccessful()
 	empty.CommandArgs([]string{"skills:install"}).AssertFailed().AssertErrorOutputContains("end marker")
 }
+
+// A same-named skill of the app's own is not listed, and an empty --dir is the default.
+func TestSkillsInstallDoesNotListTheAppsOwnSkill(t *testing.T) {
+	client := skillsClient(t, fstest.MapFS{
+		"shop-go/SKILL.md": {Data: []byte("---\nname: shop-go\ndescription: Builds shop pages.\n---\n")},
+	})
+	if err := os.MkdirAll(filepath.Join(".agents", "skills", "shop-go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(".agents", "skills", "shop-go", "SKILL.md"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	client.CommandArgs([]string{"skills:install", "--dir", ""}).AssertSuccessful()
+	got := readFile(t, "AGENTS.md")
+	if strings.Contains(got, "shop-go") || !strings.Contains(got, "tbtop-admin-go/SKILL.md") {
+		t.Fatalf("AGENTS.md:\n%s", got)
+	}
+	if _, err := os.Stat("tbtop-admin-go"); err == nil {
+		t.Fatal("an empty --dir wrote into the working directory")
+	}
+}

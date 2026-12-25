@@ -13,7 +13,7 @@ readme = "README.md"
 keywords = ["admin", "laravel", "inertia", "dashboard", "crud"]
 categories = ["web-programming", "web-programming::http-server"]
 # The tests read the contract in packages/contracts, outside the crate: ship only the library.
-include = ["src/**/*.rs", "database/**/*.rs", "client/bundle/**", "lang/**", "resources/**", "Cargo.toml", "README.md"]
+include = ["src/**/*.rs", "database/**/*.rs", "client/bundle/**", "lang/**", "resources/**", "skills/**", "Cargo.toml", "README.md"]
 
 [lib]
 name = "tbtop_admin"

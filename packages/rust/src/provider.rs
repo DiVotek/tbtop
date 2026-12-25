@@ -192,6 +192,9 @@ impl ServiceProvider for TabletopServiceProvider {
             app.commands().add::<crate::RegenerateMedia>();
         }
 
+        // `tbtop:skills`: the crate's agent skills, copied into the app and listed in AGENTS.md.
+        app.commands().add::<crate::InstallSkills>();
+
         // `make:tbtop-resource`: pages over a database table, written into the app.
         #[cfg(feature = "database")]
         app.commands().add::<crate::scaffold::MakeResource>();
