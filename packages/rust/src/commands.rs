@@ -3,6 +3,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use std::path::{Path, PathBuf};
+
 use laravel::console::{Console, clap};
 use laravel::container::Inject;
 
@@ -65,6 +67,56 @@ impl RegenerateMedia {
                 "{failed} media item(s) failed; see the warnings above."
             ));
             return 1;
+        }
+        0
+    }
+}
+
+/// Write or update the agent skills of tbtop-admin in .agents/skills, listed in AGENTS.md.
+///
+/// The skills are compiled into the crate, so the copy matches the version the app builds
+/// against. Rerun after an upgrade; `--check` fails when the copy is out of date (for CI).
+#[derive(clap::Parser)]
+#[command(name = "tbtop:skills")]
+pub struct InstallSkills {
+    /// Write nothing; fail when a skill or the AGENTS.md list is missing or out of date.
+    #[arg(long)]
+    check: bool,
+    /// The skills folder, relative to the app root.
+    #[arg(long, default_value = ".agents/skills")]
+    dir: PathBuf,
+    /// The agents file that lists the skills; empty leaves it alone.
+    #[arg(long, default_value = "AGENTS.md")]
+    agents: String,
+}
+
+#[laravel::console::command]
+impl InstallSkills {
+    async fn handle(self, console: &mut Console) -> u8 {
+        let agents = (!self.agents.is_empty()).then(|| Path::new(&self.agents));
+        let run = match crate::skills::install_skills(Path::new("."), &self.dir, agents, self.check)
+        {
+            Ok(run) => run,
+            Err(e) => {
+                console.error(e.to_string());
+                return 1;
+            }
+        };
+        for line in &run.warnings {
+            console.warn(line);
+        }
+        for line in &run.log {
+            console.info(line);
+        }
+        if !run.stale.is_empty() {
+            console.error(format!(
+                "Out of date: {}; run cargo run -- tbtop:skills.",
+                run.stale.join(", ")
+            ));
+            return 1;
+        }
+        if self.check {
+            console.info("Skills are up to date.");
         }
         0
     }

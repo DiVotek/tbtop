@@ -171,3 +171,18 @@ to their own endpoint as `multipart/form-data`, and the form then submits the
 stored paths as JSON.
 
 `apps/node-demo` in this repo is a complete host on Bun with Vite.
+
+## Agent skills
+
+The package ships an agent skill: a short map of where each part of the DSL
+lives in `node_modules/@tbtop/admin` (the source ships too). Install it into the
+app and list it in `AGENTS.md`:
+
+```bash
+npx tbtop-admin skills            # writes .agents/skills/tbtop-admin and the AGENTS.md block
+npx tbtop-admin skills --check    # for CI: fails when the copy is older than the package
+```
+
+Rerun it after an upgrade. `--dir=` picks another skills folder; `--agents=`
+another agents file, or none when empty. Text outside the block in
+`AGENTS.md` and skills folders the command did not write are left alone.

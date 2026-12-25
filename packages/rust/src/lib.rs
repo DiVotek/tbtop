@@ -13,11 +13,12 @@ pub mod provider;
 #[cfg(feature = "database")]
 pub mod scaffold;
 pub mod server;
+pub mod skills;
 pub mod validation;
 pub mod wire;
 
 pub use async_trait::async_trait;
-pub use commands::RegenerateMedia;
+pub use commands::{InstallSkills, RegenerateMedia};
 pub use error::AdminError;
 pub use error::{DriverError, StorageError};
 pub use laravel;

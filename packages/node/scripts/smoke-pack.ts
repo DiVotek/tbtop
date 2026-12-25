@@ -100,6 +100,9 @@ try {
 	await run(["node", "runtime.mjs"], work);
 	await run(["npx", "tsc", "-p", "."], work);
 	console.log("types: the packed .d.ts compile under NodeNext without @types/bun");
+	await run(["npx", "tbtop-admin", "skills"], work);
+	await run(["npx", "tbtop-admin", "skills", "--check"], work);
+	console.log("bin: tbtop-admin skills installs the packed skills");
 } finally {
 	await rm(work, { recursive: true, force: true });
 }
