@@ -4,7 +4,7 @@ Host guide for the TypeScript server of tbtop admin. The package is published
 to npm in lockstep with `@tbtop/inertia-admin`. These pages will move to the
 docs site later.
 
-- [Getting started](getting-started.md): install, mount the handler, boot the client, sign in.
+- [Getting started](getting-started.md): install, mount the handler, boot the client, sign in, agent skills.
 - [Data, auth and uploads](data.md): the query driver, sessions, host rules, disks, notifications.
 - [Media library](media.md): the library page, the media field, its API, variants and URL import.
 - [The panel](panel.md): navigation, chrome, palette, appearance, locales, several panels.
