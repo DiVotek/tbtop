@@ -1,7 +1,7 @@
 import { Head, router, usePage } from "@inertiajs/react";
 import { type ReactNode, useCallback, useEffect, useMemo } from "react";
 import { Toaster, toast } from "sonner";
-import { AdminLayout, ChromeTree, type ChromeTrees } from "../app/AdminLayout";
+import { AdminLayout } from "../app/AdminLayout";
 import { type Appearance, MAX_WIDTH_CLASS } from "../app/appearance";
 import { AppTimeZoneProvider } from "../app/appTimeZone";
 import { AuthUserProvider } from "../app/authUser";
@@ -54,7 +54,6 @@ interface AdminPageProps {
 		timezone?: string;
 		appearance?: Appearance | null;
 		user?: AuthUser | null;
-		chrome?: ChromeTrees | null;
 		brand?: string | null;
 		brandLogo?: BrandLogo | null;
 	};
@@ -219,13 +218,10 @@ export function LayoutDispatcher({ children }: { children: ReactNode }) {
 			onLocaleChange={persistLocale}
 		>
 			{/* Chrome action blocks resolve their client here, outside AdminPage's
-			    own provider. Shared even for center (footer only) — one shape. */}
+			    own provider. Shared even for center (chrome-less) — one shape. */}
 			<ClientProvider apiBase={apiBase}>
 				{props.layout === "center" ? (
 					<CenterLayoutShell
-						footer={
-							tbtop?.chrome?.footer ? <ChromeTree tree={tbtop.chrome.footer} /> : null
-						}
 						appearance={tbtop?.appearance}
 						user={tbtop?.user}
 						brand={tbtop?.brand}

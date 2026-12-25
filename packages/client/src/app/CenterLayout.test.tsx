@@ -61,10 +61,8 @@ describe("CenterLayout", () => {
 		);
 		const wrapper = container.firstElementChild as HTMLElement;
 		expect(wrapper.className).toContain("min-h-screen");
-		const content = wrapper.firstElementChild as HTMLElement;
-		expect(content.className).toContain("flex-1");
-		expect(content.className).toContain("items-center");
-		expect(content.className).toContain("justify-center");
+		expect(wrapper.className).toContain("items-center");
+		expect(wrapper.className).toContain("justify-center");
 	});
 });
 
@@ -148,11 +146,11 @@ describe("AdminPage.layout: signed-in user", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Sign-in screens share the panel's look: default theme and footer reach
-// center pages as they reach shell pages.
+// Sign-in screens share the panel's look: the default theme reaches center
+// pages as it reaches shell pages; chrome areas (footer included) do not.
 // ---------------------------------------------------------------------------
 
-describe("AdminPage.layout: panel look on center pages", () => {
+describe("AdminPage.layout: panel theme on center pages", () => {
 	const footer = {
 		kind: "row",
 		options: {
@@ -191,16 +189,10 @@ describe("AdminPage.layout: panel look on center pages", () => {
 		clearThemeCookie();
 	});
 
-	test("a center-layout page renders the panel's chrome footer", () => {
+	test("a center-layout page stays chrome-less: the panel's footer is not drawn", () => {
 		currentProps = { layout: "center", tbtop: { chrome: { footer } } };
-		const { getByText, container } = render(AdminPage.layout(<p>Sign in</p>));
-		expect(getByText("Footer note")).toBeTruthy();
-		expect(container.querySelector("footer")?.textContent).toContain("Footer note");
-	});
-
-	test("a center-layout page without a footer renders no footer element", () => {
-		currentProps = { layout: "center", tbtop: { chrome: { footer: null } } };
-		const { container } = render(AdminPage.layout(<p>Sign in</p>));
+		const { queryByText, container } = render(AdminPage.layout(<p>Sign in</p>));
+		expect(queryByText("Footer note")).toBeNull();
 		expect(container.querySelector("footer")).toBeNull();
 	});
 });

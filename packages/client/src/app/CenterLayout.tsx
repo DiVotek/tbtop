@@ -11,27 +11,22 @@ import { StylePresetSync, ThemeSync } from "./ThemeSync";
 
 interface CenterLayoutProps {
 	children: ReactNode;
-	/** The panel's footer, under the centered content; omitted when null. */
-	footer?: ReactNode;
 }
 
 /**
  * Chrome-less layout: full-viewport container with content centered
- * both horizontally and vertically. No sidebar, header or nav; the
- * panel's footer, when it has one, sits at the bottom.
+ * both horizontally and vertically. No sidebar, header, footer, or nav.
  */
-export function CenterLayout({ children, footer }: CenterLayoutProps) {
+export function CenterLayout({ children }: CenterLayoutProps) {
 	return (
-		<div className="flex min-h-screen flex-col bg-background text-foreground">
-			<div className="flex flex-1 items-center justify-center">{children}</div>
-			{footer ? <footer>{footer}</footer> : null}
+		<div className="flex min-h-screen items-center justify-center bg-background text-foreground">
+			{children}
 		</div>
 	);
 }
 
 interface CenterLayoutShellProps {
 	children: ReactNode;
-	footer?: ReactNode;
 	appearance?: Appearance | null;
 	user?: ChromeUser | null;
 	brand?: string | null;
@@ -41,11 +36,10 @@ interface CenterLayoutShellProps {
 
 /**
  * The sign-in screens' shell: the panel's look (default theme, dark-mode
- * policy, style preset, density) and footer, as on every other page.
+ * policy, style preset, density), as on every other page. No chrome areas.
  */
 export function CenterLayoutShell({
 	children,
-	footer,
 	appearance,
 	user,
 	brand,
@@ -71,7 +65,7 @@ export function CenterLayoutShell({
 				{/* AdminLayout syncs the style itself; auth pages need it too
 				    when the host's root view predates the server-side class. */}
 				<StylePresetSync preset={appearance?.stylePreset} />
-				<CenterLayout footer={footer}>{children}</CenterLayout>
+				<CenterLayout>{children}</CenterLayout>
 			</ChromeDataContext.Provider>
 		</DensityContext.Provider>
 	);
