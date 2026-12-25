@@ -587,7 +587,7 @@ impl IntoNode for FormBuilder {
         opts.insert("name".into(), Value::String(self.name.clone()));
         opts.insert("children".into(), Value::Array(children));
         if let Some(guard) = self.unsaved_guard {
-            opts.insert("unsavedGuard".into(), Value::Bool(guard));
+            opts.insert("guardUnsaved".into(), Value::Bool(guard));
         }
         if let Some(autosave) = self.autosave.wire() {
             opts.insert("autosave".into(), autosave);
