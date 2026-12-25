@@ -189,7 +189,7 @@ func postForm(s *admin.S) *admin.FormBuilder {
 			s.Action("save").Label("Save").Color("primary").Keybinding("mod+s").Submit(),
 			s.Action("cancel").Label("Cancel").URL("/admin/posts"),
 		),
-	).Record(map[string]any{"title": "Hello"}).OnSubmit(func(ctx *admin.ActionCtx, _ map[string]any) (admin.Outcome, error) { return noEffects(ctx) })
+	).Record(map[string]any{"title": "Hello"}).Autosave("saveDraft").AutosaveTiming(15, 90).OnSubmit(func(ctx *admin.ActionCtx, _ map[string]any) (admin.Outcome, error) { return noEffects(ctx) })
 }
 
 func postsTable(s *admin.S) *admin.TableBuilder {

@@ -241,7 +241,7 @@ class KitchenSinkPage extends Page
                             ->keybinding('mod+s')->submit(),
                         $s->action('cancel')->label('Cancel')->url('/admin/posts'),
                     ]),
-                ])->record(['title' => 'Hello'])->onSubmit(fn () => Effects::make()),
+                ])->record(['title' => 'Hello'])->autosave('saveDraft', idle: 15, max: 90)->onSubmit(fn () => Effects::make()),
             ]),
             $s->tabs([
                 ['name' => 'main', 'label' => 'Main', 'body' => $s->displayText('Tab body')->variant('subheading'), 'icon' => 'star', 'badge' => '3', 'active' => true],

@@ -504,6 +504,8 @@ fn post_form(s: &S) -> Node {
             ],
         )
         .record(json!({ "title": "Hello" }))
+        .autosave("saveDraft")
+        .autosave_timing(15, 90)
         .on_submit(|_: FormSubmitCtx| async { Ok(Effects::new()) });
 
     (form).into_node()
@@ -826,4 +828,28 @@ fn diff_values(path: &str, expected: &Value, actual: &Value, out: &mut Vec<Strin
         }
         _ => out.push(format!("DIFF {path}: expected {expected}, got {actual}")),
     }
+}
+
+#[test]
+fn form_autosave_wire_and_off_switch() {
+    let s = S::new();
+    let on = serde_json::to_value(s.form("a", ()).autosave("saveDraft").into_node()).unwrap();
+    assert_eq!(
+        on["options"]["autosave"],
+        json!({ "action": "saveDraft", "idle": 10, "max": 60 })
+    );
+    let off = serde_json::to_value(
+        s.form("b", ())
+            .autosave_timing(5, 30)
+            .autosave("")
+            .into_node(),
+    )
+    .unwrap();
+    assert!(off["options"].get("autosave").is_none());
+}
+
+#[test]
+#[should_panic(expected = "max must be at least")]
+fn form_autosave_timing_rejects_max_below_idle() {
+    let _ = S::new().form("a", ()).autosave_timing(30, 10);
 }

@@ -29,6 +29,8 @@ final class FormBuilder implements JsonSerializable
 
     private ?bool $guardUnsaved = null;
 
+    private ?FormAutosave $autosave = null;
+
     /** @param  list<mixed>  $children Nodes and builders. */
     public function __construct(public readonly string $name, array $children = [])
     {
@@ -69,6 +71,27 @@ final class FormBuilder implements JsonSerializable
     public function guardUnsaved(bool $enabled): self
     {
         $this->guardUnsaved = $enabled;
+
+        return $this;
+    }
+
+    /**
+     * Saves the form in the background by running the page action `$action`
+     * (a server action that needs the form, usually ->withoutValidation()):
+     * `$idle` seconds after the last change, and at least every `$max` seconds
+     * while the user keeps typing. Off by default; pass null to leave it off
+     * for this render (e.g. once the record is published).
+     *
+     * The run is quiet: no reload, no toast, the page keeps focus and what is
+     * typed meanwhile. Of the action's effects only setFormData on values no
+     * field renders (a lock version in the record) is applied. A lost
+     * connection is retried; a refusal (conflict, forbidden, validation,
+     * haltModal) stops autosave with one message. Submit and form actions wait
+     * for a running autosave.
+     */
+    public function autosave(?string $action, int $idle = 10, int $max = 60): self
+    {
+        $this->autosave = $action === null || $action === '' ? null : new FormAutosave($action, $idle, $max);
 
         return $this;
     }
@@ -391,6 +414,9 @@ final class FormBuilder implements JsonSerializable
             $options['guardUnsaved'] = $this->guardUnsaved;
         } elseif (! self::guardUnsavedConfigDefault()) {
             $options['guardUnsaved'] = false;
+        }
+        if ($this->autosave !== null) {
+            $options['autosave'] = $this->autosave->toArray();
         }
 
         return (new Node('form', $options, $this->name))->when($this->isIncluded());

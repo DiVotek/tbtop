@@ -5,6 +5,7 @@ import type {
 	NodeMeta,
 	StructureNode,
 } from "../structure/types";
+import { bindAutosave } from "./bindAutosave";
 import { collectFormFields } from "./collectConstraints";
 import { type ConditionAst, compileCondition } from "./conditionCompiler";
 import { compileFormSchema } from "./formSchema";
@@ -206,6 +207,7 @@ function materializeForm(node: StructureNode, ctx: WalkCtx): StructureNode {
 			formName: name,
 			query: () => Promise.resolve(record),
 			schema: compileFormSchema(fields),
+			autosave: bindAutosave(node, ctx.basePath),
 		},
 	};
 }

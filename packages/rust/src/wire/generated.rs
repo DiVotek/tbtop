@@ -70,9 +70,20 @@ pub struct ActionOptions {
     pub base: ContainerOptions,
 }
 
+/// Schema: `#/$defs/node/allOf/1/then/properties/options/properties/autosave`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FormOptionsAutosave {
+    pub action: String,
+    pub idle: i64,
+    pub max: i64,
+}
+
 /// Schema: `#/$defs/node/allOf/1/then/properties/options`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FormOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autosave: Option<FormOptionsAutosave>,
     pub name: serde_json::Value,
     pub children: Vec<Node>,
     /// The shared container options this kind does not refine.

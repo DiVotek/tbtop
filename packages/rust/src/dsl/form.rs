@@ -260,7 +260,34 @@ pub struct FormBuilder {
     pub submit_handler: Option<FormSubmitFn>,
     /// Unsaved-changes guard override.
     pub unsaved_guard: Option<bool>,
+    autosave: FormAutosave,
     included: bool,
+}
+
+/// A form's autosave: the page action it runs and its timing (seconds), as the
+/// wire's form `autosave` option. Off while no action is set.
+#[derive(Debug, Clone)]
+struct FormAutosave {
+    action: Option<String>,
+    idle: u64,
+    max: u64,
+}
+
+impl Default for FormAutosave {
+    fn default() -> Self {
+        Self {
+            action: None,
+            idle: 10,
+            max: 60,
+        }
+    }
+}
+
+impl FormAutosave {
+    fn wire(&self) -> Option<Value> {
+        let action = self.action.as_ref()?;
+        Some(serde_json::json!({ "action": action, "idle": self.idle, "max": self.max }))
+    }
 }
 
 impl std::fmt::Debug for FormBuilder {
@@ -271,6 +298,7 @@ impl std::fmt::Debug for FormBuilder {
             .field("children", &self.children)
             .field("record", &self.record)
             .field("unsaved_guard", &self.unsaved_guard)
+            .field("autosave", &self.autosave)
             .field("included", &self.included)
             .finish_non_exhaustive()
     }
@@ -285,6 +313,7 @@ impl FormBuilder {
             record: Map::new(),
             submit_handler: None,
             unsaved_guard: None,
+            autosave: FormAutosave::default(),
             included: true,
         }
     }
@@ -329,6 +358,41 @@ impl FormBuilder {
     /// Turns the unsaved-changes guard on or off for this form.
     pub fn unsaved_guard(mut self, enabled: bool) -> Self {
         self.unsaved_guard = Some(enabled);
+        self
+    }
+
+    /// Saves the form in the background by running the page action `action` (a
+    /// server action that needs the form, usually `.without_validation()`): 10
+    /// seconds after the last change, and at least every 60 seconds while the
+    /// user keeps typing ([`Self::autosave_timing`] changes both). Off by
+    /// default; an empty action leaves it off for this render, e.g. once the
+    /// record is published.
+    ///
+    /// The run is quiet: no reload, no toast, the page keeps focus and what is
+    /// typed meanwhile. Of the action's effects only `set_form_data` on values
+    /// no field renders (a lock version in the record) is applied. A lost
+    /// connection is retried; a refusal (conflict, forbidden, validation,
+    /// `halt_modal`) stops autosave with one message. Submit and form actions
+    /// wait for a running autosave.
+    pub fn autosave(mut self, action: impl Into<String>) -> Self {
+        let action = action.into();
+        self.autosave.action = (!action.is_empty()).then_some(action);
+        self
+    }
+
+    /// Seconds without a change before an autosave (`idle`) and the most
+    /// seconds between autosaves while the user keeps typing (`max`).
+    ///
+    /// # Panics
+    /// When `idle` is 0 or `max` is below `idle`.
+    pub fn autosave_timing(mut self, idle: u64, max: u64) -> Self {
+        assert!(idle >= 1, "form autosave idle must be at least 1 second");
+        assert!(
+            max >= idle,
+            "form autosave max must be at least its idle seconds"
+        );
+        self.autosave.idle = idle;
+        self.autosave.max = max;
         self
     }
 
@@ -524,6 +588,9 @@ impl IntoNode for FormBuilder {
         opts.insert("children".into(), Value::Array(children));
         if let Some(guard) = self.unsaved_guard {
             opts.insert("unsavedGuard".into(), Value::Bool(guard));
+        }
+        if let Some(autosave) = self.autosave.wire() {
+            opts.insert("autosave".into(), autosave);
         }
         Node::with_parts("form", opts, Some(self.name), Map::new())
             .when(self.included)

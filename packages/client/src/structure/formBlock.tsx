@@ -33,6 +33,7 @@ import { structureChildren } from "./structureChildren";
 import type { ConditionContext, FormSchema, StructureNode } from "./types";
 import { useAsyncQuery } from "./useAsyncQuery";
 import { useDependentResets } from "./useDependentResets";
+import { AutosaveStatusProvider, type BoundAutosave, useFormAutosave } from "./useFormAutosave";
 import { useUnsavedGuard } from "./useUnsavedGuard";
 
 type Bag = Record<string, unknown>;
@@ -45,6 +46,8 @@ interface FormBlockOptions extends Partial<AsyncBlock> {
 	guardUnsaved?: boolean;
 	/** The form's page name, so submit(name) from outside it can reach it. */
 	formName?: string;
+	/** The server's autosave, bound to the page by materializeForm. */
+	autosave?: BoundAutosave;
 }
 
 interface FormRenderProps {
@@ -68,6 +71,7 @@ export function FormBlock({ options }: FormRenderProps) {
 			schema={options.schema}
 			guardUnsaved={options.guardUnsaved ?? true}
 			formName={options.formName}
+			autosave={options.autosave}
 		>
 			{options.children}
 		</FormControllerBody>
@@ -92,9 +96,11 @@ interface BodyProps {
 	children: StructureNode[] | undefined;
 	guardUnsaved: boolean;
 	formName?: string;
+	autosave?: BoundAutosave;
 }
 
-function FormControllerBody({ initial, schema, children, guardUnsaved, formName }: BodyProps) {
+function FormControllerBody(props: BodyProps) {
+	const { initial, schema, children, guardUnsaved, formName, autosave } = props;
 	const ctrl = useFormController({ initial, schema });
 	useRegisterForm(formName, ctrl, children);
 	const localeConfig = useContentLocaleConfig();
@@ -103,46 +109,49 @@ function FormControllerBody({ initial, schema, children, guardUnsaved, formName 
 	useSyncInitial(initial, ctrl.syncInitial);
 	useDependentResets(children ?? [], ctrl, initial);
 	const guard = useUnsavedGuard(ctrl.isDirty, guardUnsaved);
+	const autosaveStatus = useFormAutosave(ctrl, autosave);
 	const hasTranslatable = detectTranslatableFields(children ?? []);
 	const formRef = useRef<HTMLFormElement | null>(null);
 	useEffect(trackPointerPress, []);
 	return (
 		<FormControllerProvider value={ctrl}>
-			<ActiveLocaleProvider defaultLocale={localeConfig.defaultLocale}>
-				{hasTranslatable && (
-					<ContentLocaleBar
-						locales={localeConfig.locales}
-						fieldErrors={ctrl.fieldErrors}
-					/>
-				)}
-				<form
-					ref={formRef}
-					className="flex flex-col gap-4"
-					data-testid="form-block"
-					onSubmit={(e) => handleFormSubmit(e, formRef)}
-				>
-					<ScrollToErrorEffect
-						errorScrollTick={ctrl.errorScrollTick}
-						fieldErrors={ctrl.fieldErrors}
-						formRef={formRef}
-					/>
-					{(children ?? []).map((child, i) => (
-						// biome-ignore lint/suspicious/noArrayIndexKey: structure children are positional
-						<div key={i}>{renderFormChild(child, formCtx)}</div>
-					))}
-				</form>
-			</ActiveLocaleProvider>
-			<ConfirmDialog
-				open={guard.pending !== null}
-				onOpenChange={(open) => !open && guard.cancelLeave()}
-				title={t("form.unsaved_guard.title")}
-				body={t("form.unsaved_guard.body")}
-				confirmLabel={t("form.unsaved_guard.leave")}
-				cancelLabel={t("form.unsaved_guard.stay")}
-				destructive
-				onConfirm={guard.confirmLeave}
-				data-testid="unsaved-guard-dialog"
-			/>
+			<AutosaveStatusProvider value={autosaveStatus}>
+				<ActiveLocaleProvider defaultLocale={localeConfig.defaultLocale}>
+					{hasTranslatable && (
+						<ContentLocaleBar
+							locales={localeConfig.locales}
+							fieldErrors={ctrl.fieldErrors}
+						/>
+					)}
+					<form
+						ref={formRef}
+						className="flex flex-col gap-4"
+						data-testid="form-block"
+						onSubmit={(e) => handleFormSubmit(e, formRef)}
+					>
+						<ScrollToErrorEffect
+							errorScrollTick={ctrl.errorScrollTick}
+							fieldErrors={ctrl.fieldErrors}
+							formRef={formRef}
+						/>
+						{(children ?? []).map((child, i) => (
+							// biome-ignore lint/suspicious/noArrayIndexKey: structure children are positional
+							<div key={i}>{renderFormChild(child, formCtx)}</div>
+						))}
+					</form>
+				</ActiveLocaleProvider>
+				<ConfirmDialog
+					open={guard.pending !== null}
+					onOpenChange={(open) => !open && guard.cancelLeave()}
+					title={t("form.unsaved_guard.title")}
+					body={t("form.unsaved_guard.body")}
+					confirmLabel={t("form.unsaved_guard.leave")}
+					cancelLabel={t("form.unsaved_guard.stay")}
+					destructive
+					onConfirm={guard.confirmLeave}
+					data-testid="unsaved-guard-dialog"
+				/>
+			</AutosaveStatusProvider>
 		</FormControllerProvider>
 	);
 }

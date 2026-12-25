@@ -85,6 +85,14 @@ export interface FormController {
 	/** @internal Track edits made after an Inertia submit captures its payload. */
 	beginSubmit?: () => FormSubmission;
 	/**
+	 * @internal Waits for the form's running autosave (if any) and cancels a
+	 * pending one, so a manual save never races it. Resolves with the values
+	 * that save wrote back (merge them over `data`), `{}` without autosave.
+	 */
+	settleAutosave?: () => Promise<Record<string, unknown>>;
+	/** @internal Ends the hold settleAutosave put on autosave; call when the manual save is over. */
+	releaseAutosave?: () => void;
+	/**
 	 * Sets (or clears, with null) a field-level error — the action-endpoint
 	 * field-errors channel (audit 5.20): a server action that throws a
 	 * ValidationException surfaces per-field messages here instead of a
