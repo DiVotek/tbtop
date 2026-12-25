@@ -389,7 +389,8 @@ func ruleMessage(ctx *Ctx, in ruleInput, t target, opts ValidateOptions) string 
 		"attribute": attr, "other": attribute(first), "value": value,
 		"values": valuesReplacement(in.name, in.params, attribute),
 		"min":    first, "max": maxValue, "size": first, "digits": first,
-		"date": dateReplacement(ctx, first, attribute), "format": first,
+		"decimal": strings.Join(in.params, "-"),
+		"date":    dateReplacement(ctx, first, attribute), "format": first,
 	}
 
 	return formatMessage(messageTemplate(ctx, in, opts), replacements)
@@ -683,17 +684,15 @@ func init() {
 
 			return ok && json.Valid([]byte(s))
 		},
-		"lowercase": func(in ruleInput) bool { return text(in.value) == strings.ToLower(text(in.value)) },
-		"max":       func(in ruleInput) bool { return sizeOf(in) <= param(in, 0) },
-		"min":       func(in ruleInput) bool { return sizeOf(in) >= param(in, 0) },
-		"multiple_of": func(in ruleInput) bool {
-			f, _ := toFloat(in.value)
-			return isNumeric(in.value) && math.Mod(f, param(in, 0)) == 0
-		},
-		"not_in":   func(in ruleInput) bool { return !matchesAny(in.value, in.params) },
-		"numeric":  func(in ruleInput) bool { return isNumeric(in.value) },
-		"present":  func(in ruleInput) bool { return dataHas(in.data, in.key) },
-		"required": func(in ruleInput) bool { return filled(in.value) },
+		"lowercase":   func(in ruleInput) bool { return text(in.value) == strings.ToLower(text(in.value)) },
+		"max":         func(in ruleInput) bool { return sizeOf(in) <= param(in, 0) },
+		"min":         func(in ruleInput) bool { return sizeOf(in) >= param(in, 0) },
+		"multiple_of": func(in ruleInput) bool { return isNumeric(in.value) && multipleOf(text(in.value), in.params) },
+		"decimal":     func(in ruleInput) bool { return isNumeric(in.value) && decimalPlaces(text(in.value), in.params) },
+		"not_in":      func(in ruleInput) bool { return !matchesAny(in.value, in.params) },
+		"numeric":     func(in ruleInput) bool { return isNumeric(in.value) },
+		"present":     func(in ruleInput) bool { return dataHas(in.data, in.key) },
+		"required":    func(in ruleInput) bool { return filled(in.value) },
 		"required_if": requiredWhen(func(in ruleInput) bool {
 			return len(in.params) > 0 && matchesAny(others(in)[0], in.params[1:])
 		}),
@@ -818,6 +817,7 @@ var validationMessages = map[string]string{
 	"min.numeric":          "The :attribute field must be at least :min.",
 	"min.string":           "The :attribute field must be at least :min characters.",
 	"multiple_of":          "The :attribute field must be a multiple of :value.",
+	"decimal":              "The :attribute field must have :decimal decimal places.",
 	"not_in":               "The selected :attribute is invalid.",
 	"not_regex":            "The :attribute field format is invalid.",
 	"numeric":              "The :attribute field must be a number.",

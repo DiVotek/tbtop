@@ -154,7 +154,9 @@ export function AdminPage() {
 												)}
 											</div>
 										)}
-										<PageContentErrorBoundary resetKey={page.url}>
+										{/* By path, not page.url: tabs rewrite the query, and a failed
+										submit coming back with it must keep what was typed. */}
+										<PageContentErrorBoundary resetKey={basePath}>
 											{node.ok ? (
 												renderNode(node.value)
 											) : (

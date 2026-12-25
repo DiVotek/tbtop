@@ -13,6 +13,7 @@ use Tbtop\Admin\Dsl\Fields\Richtext;
 use Tbtop\Admin\Dsl\Fields\Select;
 use Tbtop\Admin\Dsl\Fields\Upload;
 use Tbtop\Admin\Panels\CurrentPanel;
+use Tbtop\Admin\Uploads\RecordUploadUrls;
 
 final class FormBuilder implements JsonSerializable
 {
@@ -91,6 +92,19 @@ final class FormBuilder implements JsonSerializable
         $normalized = TranslatableRecord::normalize(DateRecord::normalize($seeded, $children), $children);
 
         return SecretRecord::strip($normalized, $children);
+    }
+
+    /**
+     * The record with each stored upload as `{path, url}`: the form's own and
+     * those in repeater rows (see RecordUploadUrls).
+     *
+     * @param  array<string, mixed>  $record
+     * @param  array<string, string>  $pageParams
+     * @return array<string, mixed>
+     */
+    public function applyUploadUrls(array $record, ?string $pageRouteName, array $pageParams = []): array
+    {
+        return RecordUploadUrls::apply($record, $this->includedChildren(), $pageRouteName, $pageParams);
     }
 
     /**

@@ -130,7 +130,7 @@ async fn check_key(
 fn size_kind(rules: &[Rule], value: &Value) -> SizeKind {
     if rules
         .iter()
-        .any(|r| matches!(r, Rule::Numeric | Rule::Integer))
+        .any(|r| matches!(r, Rule::Numeric | Rule::Integer | Rule::Decimal(..)))
     {
         SizeKind::Numeric
     } else if value.is_array() || rules.contains(&Rule::Array) {
@@ -342,6 +342,7 @@ fn message(
             "value" => value_replacement(rule, input, &first),
             "values" => values_replacement(name, &params, &attribute),
             "min" | "size" | "digits" => first.clone(),
+            "decimal" => params.join("-"),
             "max" if name == "max" => first.clone(),
             "max" => second.clone(),
             "date" if has(input.data, &first) => attribute(&first),

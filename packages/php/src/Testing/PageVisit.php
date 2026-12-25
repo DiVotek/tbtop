@@ -197,7 +197,7 @@ final class PageVisit
     public function post(string $name, array $needs, array $form, array $row, array $selection, ?string $formName): Result
     {
         $payload = array_filter([
-            'form' => in_array('form', $needs, true) ? $form : null,
+            'form' => in_array('form', $needs, true) ? $this->posted($formName, $form) : null,
             'row' => $row === [] ? null : $row,
             'selection' => $selection === [] && ! in_array('selection', $needs, true) ? null : $selection,
             'bulk' => in_array('selection', $needs, true) ? $this->bulk($name) : null,
@@ -212,6 +212,17 @@ final class PageVisit
     }
 
     /**
+     * The values as the client posts them (stored uploads as their paths).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function posted(?string $form, array $data): array
+    {
+        return $form === null || $this->response->getStatusCode() !== 200 ? $data : PostedValues::of($this->trees(), $form, $data);
+    }
+
+    /**
      * Submit a form the way Inertia does: a post, then back to the page with
      * flashed effects or session errors.
      *
@@ -219,7 +230,7 @@ final class PageVisit
      */
     public function submit(string $form, array $data): Result
     {
-        $response = $this->http->submit($this->endpoint('form', $form), $data, $this->url);
+        $response = $this->http->submit($this->endpoint('form', $form), $this->posted($form, $data), $this->url);
         $location = $response->isRedirect() ? (string) $response->headers->get('Location') : null;
         $back = $location !== null && url($location) === url($this->url);
         $errors = $back ? $this->http->sessionErrors() : [];

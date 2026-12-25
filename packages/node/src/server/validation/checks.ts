@@ -1,5 +1,6 @@
 import { isNumeric } from "../../dsl/rules";
 import { dataGet, dataHas } from "./data";
+import { hasDecimalPlaces, isMultipleOf } from "./decimals";
 
 export type SizeKind = "numeric" | "array" | "string";
 
@@ -97,6 +98,7 @@ export const CHECKS: Record<string, Check> = {
 	boolean: ({ value }) => [true, false, 0, 1, "0", "1"].includes(value as never),
 	confirmed: () => true,
 	date: ({ value }) => typeof value === "string" && isDate(value),
+	decimal: ({ value, params }) => isNumeric(value) && hasDecimalPlaces(value, params),
 	different: (input) => others(input).every((other) => other !== input.value),
 	digits: ({ value, params }) =>
 		/^\d+$/.test(text(value)) && text(value).length === Number(params[0]),
@@ -118,7 +120,7 @@ export const CHECKS: Record<string, Check> = {
 	lowercase: ({ value }) => text(value) === text(value).toLowerCase(),
 	max: (input) => size(input) <= Number(input.params[0]),
 	min: (input) => size(input) >= Number(input.params[0]),
-	multiple_of: ({ value, params }) => isNumeric(value) && Number(value) % Number(params[0]) === 0,
+	multiple_of: ({ value, params }) => isNumeric(value) && isMultipleOf(value, params[0]),
 	not_in: ({ value, params }) => !matchesAny(value, params),
 	not_regex: ({ value, params }) => !pcre(params.join(",")).test(text(value)),
 	nullable: () => true,
