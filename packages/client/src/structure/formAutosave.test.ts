@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import { readAutosaveSpec } from "../inertia/bindAutosave";
 import {
 	AutosaveEngine,
 	AutosaveNetworkError,
 	type AutosaveStatus,
 	isRetryable,
-	readAutosaveSpec,
 } from "./formAutosave";
 
 type Bag = Record<string, unknown>;
@@ -227,6 +227,20 @@ describe("AutosaveEngine and a manual save", () => {
 		h.engine.release();
 		jest.advanceTimersByTime(10_000);
 		expect(h.posts).toHaveLength(2);
+	});
+
+	test("settle stops waiting for a stalled save after 15 s", async () => {
+		const h = harness();
+		h.answer(() => new Promise(() => {}));
+		type(h, "x");
+		jest.advanceTimersByTime(10_000);
+		let written: Bag | undefined;
+		void h.engine.settle().then((w) => (written = w));
+		await flush();
+		expect(written).toBeUndefined();
+		jest.advanceTimersByTime(15_000);
+		await flush();
+		expect(written).toEqual({});
 	});
 
 	test("settle with nothing running resolves empty and cancels the pending save", async () => {

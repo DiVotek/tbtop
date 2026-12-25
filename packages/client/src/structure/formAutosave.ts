@@ -39,6 +39,8 @@ export interface AutosaveEngineDeps {
 const RETRY_STATUSES = new Set([408, 425, 429, 502, 503, 504]);
 const RETRY_FIRST_MS = 5_000;
 const RETRY_CAP_MS = 60_000;
+/** The longest a manual save waits for a running autosave. */
+const SETTLE_WAIT_MS = 15_000;
 
 /**
  * The autosave timing and request loop for one form, kept out of React so the
@@ -110,7 +112,20 @@ export class AutosaveEngine {
 			}
 			return written;
 		};
-		return running ? running.then(() => handOver(this.written)) : Promise.resolve(handOver({}));
+		if (!running) {
+			return Promise.resolve(handOver({}));
+		}
+		// A stalled request must not block Save: after SETTLE_WAIT_MS the manual
+		// save goes ahead with its own data (at worst the server refuses a stale
+		// lock version, which it reports).
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const timeout = new Promise<Bag>((resolve) => {
+			timer = setTimeout(() => resolve({}), SETTLE_WAIT_MS);
+		});
+		return Promise.race([running.then(() => this.written), timeout]).then((written) => {
+			clearTimeout(timer);
+			return handOver(written);
+		});
 	}
 
 	/** The manual save is over (saved or not): edits left unsaved autosave again. */
@@ -250,17 +265,4 @@ function attempt<T>(run: () => Promise<T>): Promise<T> {
 function errorMessage(err: unknown): string | undefined {
 	const message = isBag(err) ? err.message : undefined;
 	return typeof message === "string" && message.trim() !== "" ? message : undefined;
-}
-
-/** Reads the wire option; null when absent or malformed. */
-export function readAutosaveSpec(raw: unknown): AutosaveSpec | null {
-	if (!isBag(raw) || typeof raw.action !== "string" || raw.action === "") {
-		return null;
-	}
-	const idle = positive(raw.idle, 10);
-	return { action: raw.action, idle, max: Math.max(positive(raw.max, 60), idle) };
-}
-
-function positive(value: unknown, fallback: number): number {
-	return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
 }

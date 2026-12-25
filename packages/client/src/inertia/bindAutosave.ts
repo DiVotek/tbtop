@@ -1,4 +1,5 @@
-import { readAutosaveSpec } from "../structure/formAutosave";
+import { isBag } from "../lib/isBag";
+import type { AutosaveSpec } from "../structure/formAutosave";
 import { structureChildren } from "../structure/structureChildren";
 import type { StructureNode } from "../structure/types";
 import type { BoundAutosave } from "../structure/useFormAutosave";
@@ -34,4 +35,17 @@ function namesIn(nodes: StructureNode[]): string[] {
 		...(node.name ? [node.name] : []),
 		...namesIn(structureChildren(node.options as Bag)),
 	]);
+}
+
+/** Reads the wire option; null when absent or malformed. */
+export function readAutosaveSpec(raw: unknown): AutosaveSpec | null {
+	if (!isBag(raw) || typeof raw.action !== "string" || raw.action === "") {
+		return null;
+	}
+	const idle = positive(raw.idle, 10);
+	return { action: raw.action, idle, max: Math.max(positive(raw.max, 60), idle) };
+}
+
+function positive(value: unknown, fallback: number): number {
+	return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
 }
