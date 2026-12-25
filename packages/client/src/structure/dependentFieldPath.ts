@@ -1,3 +1,5 @@
+import { isBag } from "../lib/isBag";
+
 type Bag = Record<string, unknown>;
 
 /**
@@ -53,8 +55,4 @@ function withKey(cursor: unknown, key: string, value: unknown): unknown {
 	}
 	const base = isBag(cursor) ? cursor : {};
 	return { ...base, [key]: value };
-}
-
-function isBag(value: unknown): value is Bag {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

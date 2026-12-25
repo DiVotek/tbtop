@@ -223,27 +223,20 @@ final class S
             FlexValidator::variant($variant);
         }
 
-        $opts = ['direction' => $direction, 'children' => $children];
-        if ($justify !== null) {
-            $opts['justify'] = $justify;
-        }
-        if ($align !== null) {
-            $opts['align'] = $align;
-        }
-        if ($gap !== null) {
-            $opts['gap'] = $gap;
-        }
-        if ($wrap) {
-            $opts['wrap'] = true;
-        }
-        if ($variant !== null) {
-            $opts['variant'] = $variant;
-        }
-        if ($class !== null) {
-            $opts['class'] = $class;
-        }
+        $optional = [
+            'justify' => $justify,
+            'align' => $align,
+            'gap' => $gap,
+            'wrap' => $wrap ?: null,
+            'variant' => $variant,
+            'class' => $class,
+        ];
 
-        return new Node('flex', $opts);
+        return new Node('flex', [
+            'direction' => $direction,
+            'children' => $children,
+            ...array_filter($optional, static fn (mixed $value): bool => $value !== null),
+        ]);
     }
 
     /**

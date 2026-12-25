@@ -8,6 +8,7 @@ import {
 	materialize,
 } from "../../dsl";
 import { normalizeDatetimeInput } from "../../dsl/datetimeInput";
+import { type Bag, bagOf, isBlank } from "../bag";
 import { withBulkSelection } from "../bulkSelection";
 import { applyEmbed, EMBED_ACTION } from "../embeds/apply";
 import { bindEmbeds } from "../embeds/rule";
@@ -24,21 +25,19 @@ import { isErrors, thrownErrors } from "./thrownErrors";
 import { arg, type Endpoint, type EndpointCtx } from "./types";
 import { declaredKeysOnly, validated } from "./validateWith";
 
-type Bag = Record<string, unknown>;
-
-const bag = (v: unknown): Bag =>
-	v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Bag) : {};
-
 function baseCtx(ctx: EndpointCtx, payload: Bag, action?: string): ActionCtx {
 	return new ActionCtx(ctx.request, {
 		tableKeys: action === undefined ? undefined : tableKeysFor(ctx, action),
 		user: currentContext().user,
-		form: bag(payload.form),
-		row: bag(payload.row),
+		form: bagOf(payload.form),
+		row: bagOf(payload.row),
 		selection: Array.isArray(payload.selection)
 			? (payload.selection as (string | number)[])
 			: [],
-		params: { ...(bag(payload.params) as Record<string, string>), ...ctx.resolved.ctx.params },
+		params: {
+			...(bagOf(payload.params) as Record<string, string>),
+			...ctx.resolved.ctx.params,
+		},
 	});
 }
 
@@ -168,7 +167,7 @@ const runAction: Endpoint = {
 	method: "POST",
 	pattern: ["actions", ":name"],
 	async run(ctx) {
-		return runActionWith(ctx, arg(ctx, 0), bag((await readInput(ctx)).payload));
+		return runActionWith(ctx, arg(ctx, 0), bagOf((await readInput(ctx)).payload));
 	},
 };
 
@@ -187,7 +186,7 @@ async function actionForm(
 		return null;
 	}
 	const input = normalizeDatetimeInput(
-		form.applySecretInput(bag(emptyToNull(bag(payload.form)))),
+		form.applySecretInput(bagOf(emptyToNull(bagOf(payload.form)))),
 		form.includedChildren(),
 	);
 	if (!gate) {
@@ -207,11 +206,7 @@ async function modalRecord(ctx: EndpointCtx, name: string, payload: Bag): Promis
 	if (action === null || query === undefined) {
 		return [];
 	}
-	const filled = (need: string) => {
-		const value = payload[need];
-		return value != null && value !== "" && !(Array.isArray(value) && value.length === 0);
-	};
-	if (!action.getQueryNeeds().every(filled)) {
+	if (action.getQueryNeeds().some((need) => isBlank(payload[need]))) {
 		return [];
 	}
 	const data = await query(await actionCtx(ctx, action.name, payload));
@@ -228,7 +223,7 @@ const actionData: Endpoint = {
 		if (action == null || query === undefined) {
 			throw notFound(`Action "${arg(ctx, 0)}" has no data query on this page.`);
 		}
-		const payload = bag((await readInput(ctx)).payload);
+		const payload = bagOf((await readInput(ctx)).payload);
 		const data = await query(await actionCtx(ctx, arg(ctx, 0), payload));
 		return { data: await modalData(data, action, ctx) };
 	},

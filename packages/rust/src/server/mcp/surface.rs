@@ -549,9 +549,10 @@ fn describe_field(
         out.insert("rules".into(), json!(list));
     }
     if nested {
+        let prefix = format!("{name}.");
         let sub: Map<String, Value> = rules
             .iter()
-            .filter(|(key, _)| key.starts_with(&format!("{name}.")))
+            .filter(|(key, _)| key.starts_with(&prefix))
             .map(|(key, list)| (key.clone(), json!(list)))
             .collect();
         if !sub.is_empty() {
@@ -572,24 +573,7 @@ fn describe_field(
         out.insert("options".into(), choices);
     }
     if FILE_KINDS.contains(&field.kind()) {
-        out.insert("value".into(), json!("{url}"));
-        match options.get("accept") {
-            Some(Value::String(accept)) => {
-                let list: Vec<&str> = accept
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|p| !p.is_empty())
-                    .collect();
-                out.insert("accept".into(), json!(list));
-            }
-            Some(accept) if !accept.is_null() => {
-                out.insert("accept".into(), accept.clone());
-            }
-            _ => {}
-        }
-        if field.is_multiple() {
-            out.insert("multiple".into(), json!(true));
-        }
+        describe_file(&mut out, field, options);
     }
     if field.is_translatable() {
         out.insert("translatable".into(), json!(true));
@@ -604,65 +588,92 @@ fn describe_field(
     Value::Object(out)
 }
 
+/// A file field's `{url}` value, its accepted types and whether it takes several.
+fn describe_file(out: &mut Map<String, Value>, field: &FieldBuilder, options: &Map<String, Value>) {
+    out.insert("value".into(), json!("{url}"));
+    match options.get("accept") {
+        Some(Value::String(accept)) => {
+            let list: Vec<&str> = accept
+                .split(',')
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .collect();
+            out.insert("accept".into(), json!(list));
+        }
+        Some(accept) if !accept.is_null() => {
+            out.insert("accept".into(), accept.clone());
+        }
+        _ => {}
+    }
+    if field.is_multiple() {
+        out.insert("multiple".into(), json!(true));
+    }
+}
+
 /// A richtext field's embeds from its wire options: each kind with its fields. A file
 /// field inside an embed stays excluded: only a form's own fields take `{url}`.
 fn describe_embeds(options: &Map<String, Value>) -> Vec<Value> {
     let Some(embeds) = options.get("embeds").and_then(Value::as_array) else {
         return Vec::new();
     };
-    embeds
-        .iter()
-        .map(|embed| {
-            let mut fields = Vec::new();
-            let mut excluded = Vec::new();
-            for field in embed
-                .get("fields")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                let name = field.get("name").cloned().unwrap_or(Value::Null);
-                let kind = field
-                    .get("kind")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                if FILE_KINDS.contains(&kind) {
-                    excluded.push(json!({
-                        "name": name,
-                        "kind": kind,
-                        "reason": "a file inside a richtext embed cannot be sent as {url} over MCP",
-                    }));
-                    continue;
-                }
-                let opts = field.get("options").cloned().unwrap_or(json!({}));
-                let mut entry = Map::new();
-                entry.insert("name".into(), name);
-                entry.insert("kind".into(), json!(kind));
-                for (wire, key) in [("label", "label"), ("helperText", "help")] {
-                    if let Some(v) = opts.get(wire).filter(|v| !v.is_null()) {
-                        entry.insert(key.into(), v.clone());
-                    }
-                }
-                if let Some(list) = opts.get("options").and_then(Value::as_array) {
-                    entry.insert("options".into(), Value::Array(option_pairs(list)));
-                }
-                fields.push(Value::Object(entry));
-            }
-            let mut entry = Map::new();
-            entry.insert(
-                "kind".into(),
-                embed.get("kind").cloned().unwrap_or(Value::Null),
-            );
-            if let Some(label) = embed.get("label") {
-                entry.insert("label".into(), label.clone());
-            }
-            entry.insert("fields".into(), Value::Array(fields));
-            if !excluded.is_empty() {
-                entry.insert("excludedFields".into(), Value::Array(excluded));
-            }
-            Value::Object(entry)
-        })
-        .collect()
+    embeds.iter().map(describe_embed).collect()
+}
+
+/// One embed kind with its fields; file fields are listed as excluded instead.
+fn describe_embed(embed: &Value) -> Value {
+    let mut fields = Vec::new();
+    let mut excluded = Vec::new();
+    for field in embed
+        .get("fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let name = field.get("name").cloned().unwrap_or(Value::Null);
+        let kind = field
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if FILE_KINDS.contains(&kind) {
+            excluded.push(json!({
+                "name": name,
+                "kind": kind,
+                "reason": "a file inside a richtext embed cannot be sent as {url} over MCP",
+            }));
+            continue;
+        }
+        fields.push(describe_embed_field(field, name, kind));
+    }
+    let mut entry = Map::new();
+    entry.insert(
+        "kind".into(),
+        embed.get("kind").cloned().unwrap_or(Value::Null),
+    );
+    if let Some(label) = embed.get("label") {
+        entry.insert("label".into(), label.clone());
+    }
+    entry.insert("fields".into(), Value::Array(fields));
+    if !excluded.is_empty() {
+        entry.insert("excludedFields".into(), Value::Array(excluded));
+    }
+    Value::Object(entry)
+}
+
+/// An embed's non-file field: name, kind, label, help and its choices.
+fn describe_embed_field(field: &Value, name: Value, kind: &str) -> Value {
+    let opts = field.get("options").cloned().unwrap_or(json!({}));
+    let mut entry = Map::new();
+    entry.insert("name".into(), name);
+    entry.insert("kind".into(), json!(kind));
+    for (wire, key) in [("label", "label"), ("helperText", "help")] {
+        if let Some(v) = opts.get(wire).filter(|v| !v.is_null()) {
+            entry.insert(key.into(), v.clone());
+        }
+    }
+    if let Some(list) = opts.get("options").and_then(Value::as_array) {
+        entry.insert("options".into(), Value::Array(option_pairs(list)));
+    }
+    Value::Object(entry)
 }
 
 fn option_pairs(list: &[Value]) -> Vec<Value> {
@@ -694,6 +705,22 @@ fn filter_value_shape(field: &FieldBuilder) -> &'static str {
     }
 }
 
+/// A table filter: its name, kind, value shape, label and choices.
+fn describe_filter(field: &FieldBuilder) -> Value {
+    let options = field.clone().into_node().options;
+    let mut entry = Map::new();
+    entry.insert("name".into(), json!(field.name()));
+    entry.insert("kind".into(), json!(field.kind()));
+    entry.insert("value".into(), json!(filter_value_shape(field)));
+    if let Some(label) = field.label_text() {
+        entry.insert("label".into(), json!(label));
+    }
+    if let Some(choices) = options_of(field, &options) {
+        entry.insert("options".into(), choices);
+    }
+    Value::Object(entry)
+}
+
 /// `search()`'s description of a table; `sortable` includes the default-sort field.
 pub(crate) fn describe_table(table: &TableBuilder) -> Map<String, Value> {
     let mut sortable: Vec<String> = table
@@ -706,24 +733,7 @@ pub(crate) fn describe_table(table: &TableBuilder) -> Map<String, Value> {
     {
         sortable.push(field);
     }
-    let filters: Vec<Value> = table
-        .filters
-        .iter()
-        .map(|field| {
-            let options = field.clone().into_node().options;
-            let mut entry = Map::new();
-            entry.insert("name".into(), json!(field.name()));
-            entry.insert("kind".into(), json!(field.kind()));
-            entry.insert("value".into(), json!(filter_value_shape(field)));
-            if let Some(label) = field.label_text() {
-                entry.insert("label".into(), json!(label));
-            }
-            if let Some(choices) = options_of(field, &options) {
-                entry.insert("options".into(), choices);
-            }
-            Value::Object(entry)
-        })
-        .collect();
+    let filters: Vec<Value> = table.filters.iter().map(describe_filter).collect();
     let columns: Vec<Value> = table
         .value_columns()
         .map(|c| match &c.label {

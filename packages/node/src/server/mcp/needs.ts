@@ -1,3 +1,4 @@
+import { isBag } from "../bag";
 import { AgentError } from "./answer";
 
 /** The record key a row carries, as the client reads it. */
@@ -13,17 +14,14 @@ const HINTS: Record<string, string> = {
 const isKey = (key: unknown) =>
 	(typeof key === "number" && Number.isInteger(key)) || (typeof key === "string" && key !== "");
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-	value !== null && typeof value === "object" && !Array.isArray(value);
-
 /**
  * ActionNeeds::assertSent(): refuses a call that omits what the handler reads,
  * so it never runs on a missing row or selection and reports a false success.
  */
 export function assertNeedsSent(id: string, needs: string[], sent: Record<string, unknown>): void {
 	const given: Record<string, boolean> = {
-		form: isObject(sent.form),
-		row: isObject(sent.row),
+		form: isBag(sent.form),
+		row: isBag(sent.row),
 		selection:
 			Array.isArray(sent.selection) &&
 			sent.selection.length > 0 &&
@@ -35,7 +33,7 @@ export function assertNeedsSent(id: string, needs: string[], sent: Record<string
 		throw new AgentError(`"${id}" needs ${missing.join(", ")}. ${hints}`);
 	}
 	const row = sent.row;
-	if (needs.includes("row") && isObject(row) && !isKey(row[ROW_KEY] ?? row.id)) {
+	if (needs.includes("row") && isBag(row) && !isKey(row[ROW_KEY] ?? row.id)) {
 		throw new AgentError(
 			`"${id}" needs a row with its key "${ROW_KEY}". Pass a row from query() unchanged.`,
 		);

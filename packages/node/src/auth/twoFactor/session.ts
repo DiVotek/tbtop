@@ -1,5 +1,5 @@
 import type { SessionStore } from "../../server/inertia/session";
-import type { AuthUserRow } from "../config";
+import { type AuthUserRow, nowSeconds } from "../config";
 import { safeEqual } from "../crypto";
 import { type AuthRuntime, KEYS } from "../runtime";
 import { isEnabled } from "./codes";
@@ -14,8 +14,6 @@ interface Parked {
 	at: number;
 	hash: string;
 }
-
-const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 /**
  * What the session knows about the panel's second factor: the sign-in parked

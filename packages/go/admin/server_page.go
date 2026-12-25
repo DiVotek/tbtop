@@ -317,25 +317,11 @@ func (p *Panel) serializeChrome(ctx *Ctx) (map[string]any, error) {
 	s := NewS(ctx)
 	header := c.Header
 	if header == nil {
-		header = func(s *S) Node {
-			items := []Node{s.UserMenu()}
-			if c.HeaderItems != nil {
-				items = c.HeaderItems(s, items)
-			}
-
-			return s.Flex(items...).Align("center")
-		}
+		header = defaultHeader(c)
 	}
 	sidebar := c.Sidebar
 	if sidebar == nil {
-		sidebar = func(s *S) Node {
-			items := []Node{s.Logo(), s.NavMenu()}
-			if c.SidebarItems != nil {
-				items = c.SidebarItems(s, items)
-			}
-
-			return s.Stack(items...)
-		}
+		sidebar = defaultSidebar(c)
 	}
 	out := map[string]any{"footer": nil}
 	areas := map[string]func(*S) Node{"header": header, "sidebar": sidebar}
@@ -360,6 +346,32 @@ func (p *Panel) serializeChrome(ctx *Ctx) (map[string]any, error) {
 	}
 
 	return out, nil
+}
+
+// defaultHeader is the header area without a Chrome.Header: the user menu, then
+// HeaderItems' changes, in a centred row.
+func defaultHeader(c *Chrome) func(*S) Node {
+	return func(s *S) Node {
+		items := []Node{s.UserMenu()}
+		if c.HeaderItems != nil {
+			items = c.HeaderItems(s, items)
+		}
+
+		return s.Flex(items...).Align("center")
+	}
+}
+
+// defaultSidebar is the sidebar area without a Chrome.Sidebar: the logo and the
+// nav menu, then SidebarItems' changes, stacked.
+func defaultSidebar(c *Chrome) func(*S) Node {
+	return func(s *S) Node {
+		items := []Node{s.Logo(), s.NavMenu()}
+		if c.SidebarItems != nil {
+			items = c.SidebarItems(s, items)
+		}
+
+		return s.Stack(items...)
+	}
 }
 
 func serverAction(tree any) string {

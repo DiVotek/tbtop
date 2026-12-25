@@ -46,22 +46,9 @@ func tableExport(c *endpointCtx) (any, error) {
 		return nil, unprocessable(ctx.Trans("export.unknown_format", "format", format))
 	}
 	st := c.step(table, query)
-	base, err := st.base()
+	scoped, err := exportScope(st, query)
 	if err != nil {
 		return nil, err
-	}
-	scoped, err := st.applyTableState(base)
-	if err != nil {
-		return nil, err
-	}
-	if raw, sent := query["ids"]; sent {
-		ids, err := selectionIDs(raw)
-		if err != nil {
-			return nil, err
-		}
-		if scoped, err = st.driver.Where(scoped, Clause{Target: Target{Field: st.driver.KeyName()}, Op: "in", Value: ids}); err != nil {
-			return nil, err
-		}
 	}
 	count, err := st.driver.Count(ctx, scoped)
 	if err != nil {
@@ -83,24 +70,7 @@ func tableExport(c *endpointCtx) (any, error) {
 		name = table.Name() + "-" + date.Now(c.r.Context()).In(ctx.location()).Format("2006-01-02")
 	}
 	name += "." + format
-	rows := func(yield func([][]any) error) error {
-		window := Window{Select: st.projectionTargets(), Records: st.table.typedRows()}
-		for page := 1; ; page++ {
-			window.Offset, window.Limit = (page-1)*exportChunk, exportChunk
-			chunk, err := st.driver.Rows(ctx, ordered, window)
-			if err != nil {
-				return err
-			}
-			if len(chunk) > 0 {
-				if err := yield(exportCells(ctx, table, columns, chunk, st.driver.KeyName())); err != nil {
-					return err
-				}
-			}
-			if len(chunk) < exportChunk {
-				return nil
-			}
-		}
-	}
+	rows := exportRows(ctx, st, columns, ordered)
 	headers := exportHeaders(columns)
 	contentType := "text/csv; charset=UTF-8"
 	write := func(w io.Writer) error { return writeCSV(w, headers, rows) }
@@ -114,6 +84,51 @@ func tableExport(c *endpointCtx) (any, error) {
 		WithHeader("Content-Disposition", disposition(name)).
 		WithHeader("Cache-Control", "no-store").
 		WithHeader("X-Content-Type-Options", "nosniff"), nil
+}
+
+// exportScope is the table's query under its filters, search and tabs, narrowed
+// to the selected ids when the export came from a bulk action.
+func exportScope(st tableStep, query map[string]any) (any, error) {
+	base, err := st.base()
+	if err != nil {
+		return nil, err
+	}
+	scoped, err := st.applyTableState(base)
+	if err != nil {
+		return nil, err
+	}
+	raw, sent := query["ids"]
+	if !sent {
+		return scoped, nil
+	}
+	ids, err := selectionIDs(raw)
+	if err != nil {
+		return nil, err
+	}
+
+	return st.driver.Where(scoped, Clause{Target: Target{Field: st.driver.KeyName()}, Op: "in", Value: ids})
+}
+
+// exportRows reads the ordered query in chunks of exportChunk rows, as cells.
+func exportRows(ctx *Ctx, st tableStep, columns []*Column, ordered any) rowSource {
+	return func(yield func([][]any) error) error {
+		window := Window{Select: st.projectionTargets(), Records: st.table.typedRows()}
+		for page := 1; ; page++ {
+			window.Offset, window.Limit = (page-1)*exportChunk, exportChunk
+			chunk, err := st.driver.Rows(ctx, ordered, window)
+			if err != nil {
+				return err
+			}
+			if len(chunk) > 0 {
+				if err := yield(exportCells(ctx, st.table, columns, chunk, st.driver.KeyName())); err != nil {
+					return err
+				}
+			}
+			if len(chunk) < exportChunk {
+				return nil
+			}
+		}
+	}
 }
 
 func selectionIDs(raw any) ([]any, error) {

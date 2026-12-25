@@ -66,7 +66,7 @@ export async function authGate(
 	const role = roleOf(page);
 	const row = await auth.row(request);
 	if (role === "guest") {
-		return row === null ? null : redirectTo(auth.panel.prefix || "/");
+		return row === null ? null : redirectTo(auth.home());
 	}
 	if (role === "challenge") {
 		const owes = await (await TwoFactorSession.of(auth, request)).challengedUser(request);

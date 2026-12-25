@@ -75,35 +75,56 @@ impl MakeResource {
         };
         let names = resource.names();
         let file = self.dir.join(format!("{}.rs", names.module));
-        if file.exists() && !self.force {
-            console.warn(format!(
-                "{} exists; kept it (--force overwrites it).",
-                file.display()
-            ));
-        } else {
-            std::fs::write(&file, resource.source())?;
-            rustfmt(&file);
-            console.info(format!("Wrote {}.", file.display()));
-        }
-        let src = std::fs::read_to_string(&panel)?;
-        match add_to_panel(&src, &names.module, &resource.page_items()) {
-            Ok(Some(next)) => {
-                std::fs::write(&panel, next)?;
-                rustfmt(&panel);
-                console.info(format!("Added the pages to {}.", panel.display()));
-            }
-            Ok(None) => {}
-            Err(why) => {
-                console.warn(format!(
-                    "{why}: add `mod {};` and {} to the panel's pages by hand.",
-                    names.module,
-                    resource.page_items().join(", ")
-                ));
-            }
-        }
+        write_pages(console, &file, &resource, self.force)?;
+        add_pages_to_panel(console, &panel, &resource, &names.module)?;
         console.info(format!("Open {} in the panel.", names.path));
         Ok(0)
     }
+}
+
+/// Writes the resource's pages file, keeping an existing one unless `force`.
+fn write_pages(
+    console: &mut Console,
+    file: &Path,
+    resource: &Resource,
+    force: bool,
+) -> laravel::Result<()> {
+    if file.exists() && !force {
+        console.warn(format!(
+            "{} exists; kept it (--force overwrites it).",
+            file.display()
+        ));
+    } else {
+        std::fs::write(file, resource.source())?;
+        rustfmt(file);
+        console.info(format!("Wrote {}.", file.display()));
+    }
+    Ok(())
+}
+
+/// Registers the module and its pages in the panel's `mod.rs`, or says how to by hand.
+fn add_pages_to_panel(
+    console: &mut Console,
+    panel: &Path,
+    resource: &Resource,
+    module: &str,
+) -> laravel::Result<()> {
+    let src = std::fs::read_to_string(panel)?;
+    match add_to_panel(&src, module, &resource.page_items()) {
+        Ok(Some(next)) => {
+            std::fs::write(panel, next)?;
+            rustfmt(panel);
+            console.info(format!("Added the pages to {}.", panel.display()));
+        }
+        Ok(None) => {}
+        Err(why) => {
+            console.warn(format!(
+                "{why}: add `mod {module};` and {} to the panel's pages by hand.",
+                resource.page_items().join(", ")
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Formats a written file when `rustfmt` is installed; the code compiles either way.

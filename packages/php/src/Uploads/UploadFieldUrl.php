@@ -80,12 +80,9 @@ final class UploadFieldUrl
             return null;
         }
 
-        if (is_string($value)) {
-            return self::envelope($value, $config, $fieldName, $viewRoute, $pageParams);
-        }
-
-        if (is_array($value) && self::isEnvelope($value)) {
-            return self::envelope($value['path'], $config, $fieldName, $viewRoute, $pageParams);
+        $single = self::normalizeUploadItem($value, $config, $fieldName, $viewRoute, $pageParams);
+        if ($single !== null) {
+            return $single;
         }
 
         if ($multiple && is_array($value)) {

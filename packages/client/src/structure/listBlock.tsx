@@ -1,6 +1,6 @@
 import { Link } from "@inertiajs/react";
 import { cn } from "../lib/cn";
-import { isExternalUrl } from "../lib/externalUrl";
+import { isExternalUrl, newTabAttrs } from "../lib/externalUrl";
 import type { RenderProps } from "../render/blockRegistry";
 
 type ListItemColor = "success" | "warning" | "danger" | "muted";
@@ -71,7 +71,7 @@ function ListRow({ item }: { item: ListItem }) {
 				href={item.url}
 				className={ROW_CLASS}
 				data-testid="list-item"
-				{...(item.newTab === true ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+				{...newTabAttrs(item.newTab === true)}
 			>
 				{body}
 			</a>

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use laravel::db::{Connection, Values, col};
+use laravel::db::{Connection, Order, Values, col};
 use serde_json::{Map, Value, json};
 
 use super::variants::{self, ConversionProfile, StoredVariant};
@@ -318,6 +318,19 @@ fn iso8601(stamp: &str) -> String {
         .unwrap_or_else(|_| stamp.to_string())
 }
 
+/// The list's sort: `name`, `size` or `created_at` (any other column), `asc` or else `desc`.
+fn list_order(query: &MediaListQuery) -> Order {
+    let column = match query.sort.as_str() {
+        "name" | "size" | "created_at" => query.sort.as_str(),
+        _ => "created_at",
+    };
+    if query.dir.eq_ignore_ascii_case("asc") {
+        col(column).asc()
+    } else {
+        col(column).desc()
+    }
+}
+
 #[async_trait]
 impl MediaLibrary for SqlMediaLibrary {
     async fn list(&self, query: &MediaListQuery) -> Result<MediaListResult, AdminError> {
@@ -333,15 +346,7 @@ impl MediaLibrary for SqlMediaLibrary {
             items = items.filter(col("name").contains(term));
         }
         let total = items.clone().count().await.map_err(failed)? as usize;
-        let column = match query.sort.as_str() {
-            "name" | "size" | "created_at" => query.sort.as_str(),
-            _ => "created_at",
-        };
-        let order = if query.dir.eq_ignore_ascii_case("asc") {
-            col(column).asc()
-        } else {
-            col(column).desc()
-        };
+        let order = list_order(query);
         let offset = page.saturating_sub(1).saturating_mul(per_page);
         // A page past the end reads nothing (and an offset over i64 would not bind).
         let rows: Vec<JsonRow> = if offset >= total {

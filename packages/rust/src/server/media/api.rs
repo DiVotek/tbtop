@@ -146,7 +146,7 @@ async fn accepted(
         return Ok(Err(refused));
     }
     let name = safe_file_name(file.client_name());
-    let bytes = file.bytes().await.map_err(AdminError::internal)?.to_vec();
+    let bytes = file.bytes().await.map_err(AdminError::internal)?;
     Ok(
         match mime::accepted(
             file.content_type(),

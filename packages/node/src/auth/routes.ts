@@ -1,7 +1,7 @@
 import { Effects, materialize } from "../dsl";
 import { asJson, json } from "../server/http";
 import { redirectTo } from "../server/inertia/protocol";
-import { type AuthUserRow, sqlNow } from "./config";
+import { type AuthUserRow, sqlNow, unexpired } from "./config";
 import { safeEqual, sha1 } from "./crypto";
 import { intendedOr, rememberIntended } from "./flow";
 import { needsVerification, verifySignature } from "./pages/verifyEmail";
@@ -15,7 +15,7 @@ const forbidden = (message = t("auth.unauthorized")) => json({ message }, 403);
 async function signatureValid(auth: AuthRuntime, url: URL): Promise<boolean> {
 	const expires = Number(url.searchParams.get("expires"));
 	const signature = url.searchParams.get("signature") ?? "";
-	if (!Number.isInteger(expires) || expires < Math.floor(Date.now() / 1000)) {
+	if (!unexpired(expires)) {
 		return false;
 	}
 	return safeEqual(signature, await verifySignature(auth, `${url.pathname}?expires=${expires}`));

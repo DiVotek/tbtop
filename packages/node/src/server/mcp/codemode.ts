@@ -1,3 +1,4 @@
+import { bagOf } from "../bag";
 import type { ToolResult } from "./answer";
 import { Budget, CodeError } from "./budget";
 import type { McpTool } from "./rpc";
@@ -125,18 +126,13 @@ const answerText = (body: Record<string, unknown>, isError = false): ToolResult 
 	...(isError ? { isError: true as const } : {}),
 });
 
-const bag = (input: unknown): Record<string, unknown> =>
-	input !== null && typeof input === "object" && !Array.isArray(input)
-		? (input as Record<string, unknown>)
-		: {};
-
 /** `admin.<camelName>` per tool, each spending one call of the budget. */
 function hostApi(tools: McpTool[], budget: Budget): Record<string, HostFunction> {
 	const api: Record<string, HostFunction> = {};
 	for (const tool of tools) {
 		api[camel(tool.name)] = async (input) => {
 			budget.spend();
-			const result = await budget.race(tool.call(bag(input)));
+			const result = await budget.race(tool.call(bagOf(input)));
 			if (result.isError) {
 				throw new ToolRefusal(result.content[0]?.text ?? "{}");
 			}

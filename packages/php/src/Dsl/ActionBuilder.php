@@ -424,26 +424,19 @@ final class ActionBuilder implements JsonSerializable
             throw new LogicException("Action \"{$this->name}\" needs one of url/submit/handle/modal/custom.");
         }
 
+        $spec = $this->spec;
         if ($this->modalSize !== null) {
-            if (($this->spec['type'] ?? '') !== 'modal') {
-                throw new LogicException("modalWidth() is only valid on modal actions (action \"{$this->name}\").");
-            }
-            $spec = [...$this->spec, 'size' => $this->modalSize];
-        } else {
-            $spec = $this->spec;
+            $this->assertModalOnly($spec, 'modalWidth');
+            $spec = [...$spec, 'size' => $this->modalSize];
         }
 
         if ($this->slideOver) {
-            if (($spec['type'] ?? '') !== 'modal') {
-                throw new LogicException("slideOver() is only valid on modal actions (action \"{$this->name}\").");
-            }
+            $this->assertModalOnly($spec, 'slideOver');
             $spec = [...$spec, 'slideOver' => true];
         }
 
         if ($this->queryClosure !== null) {
-            if (($spec['type'] ?? '') !== 'modal') {
-                throw new LogicException("query() is only valid on modal actions (action \"{$this->name}\").");
-            }
+            $this->assertModalOnly($spec, 'query');
             SecretRecord::assertNoQueryModalSecret($spec['body'] ?? null, $this->name);
             $spec = [...$spec, 'query' => true, 'queryNeeds' => $this->queryNeeds];
         }
@@ -462,6 +455,14 @@ final class ActionBuilder implements JsonSerializable
 
         return (new Node('action', $options, $this->name, $this->resolvedMeta()))
             ->when($this->isIncluded());
+    }
+
+    /** @param  array<string, mixed>  $spec */
+    private function assertModalOnly(array $spec, string $method): void
+    {
+        if (($spec['type'] ?? '') !== 'modal') {
+            throw new LogicException("{$method}() is only valid on modal actions (action \"{$this->name}\").");
+        }
     }
 
     /** @return array<string, mixed> */

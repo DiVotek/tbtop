@@ -62,17 +62,19 @@ export function FormBlock({ options }: FormRenderProps) {
 		ctx,
 	});
 
+	const renderBody = (record: unknown) => (
+		<FormControllerBody
+			initial={normalizeFormRecord(record)}
+			schema={options.schema}
+			guardUnsaved={options.guardUnsaved ?? true}
+			formName={options.formName}
+		>
+			{options.children}
+		</FormControllerBody>
+	);
+
 	if (hasModalData) {
-		return (
-			<FormControllerBody
-				initial={normalizeFormRecord(modalData)}
-				schema={options.schema}
-				guardUnsaved={options.guardUnsaved ?? true}
-				formName={options.formName}
-			>
-				{options.children}
-			</FormControllerBody>
-		);
+		return renderBody(modalData);
 	}
 	if (state.kind === "loading") {
 		return <>{options.loading ?? <FormSkeleton />}</>;
@@ -81,16 +83,7 @@ export function FormBlock({ options }: FormRenderProps) {
 		const fallback = <FormError message={state.message} />;
 		return <>{renderAsyncError(options.error, state.message, fallback)}</>;
 	}
-	return (
-		<FormControllerBody
-			initial={normalizeFormRecord(state.data)}
-			schema={options.schema}
-			guardUnsaved={options.guardUnsaved ?? true}
-			formName={options.formName}
-		>
-			{options.children}
-		</FormControllerBody>
-	);
+	return renderBody(state.data);
 }
 
 interface BodyProps {
@@ -255,6 +248,12 @@ function renderFormChild(node: StructureNode, formCtx: FormRenderCtx): ReactNode
 	return applyColumnPlacement(rendered, options);
 }
 
+/** A field lost focus: mark it touched, then revalidate once the pointer settles. */
+function blurField(ctrl: ControllerHandle, name: string, t: Translate): void {
+	ctrl.markTouched(name);
+	afterPointerRelease(() => revalidateField(ctrl, name, t));
+}
+
 interface RenderFieldInput {
 	descriptor: NonNullable<ReturnType<typeof getBlockDescriptor>>;
 	node: StructureNode;
@@ -302,10 +301,7 @@ function renderFieldNode(input: RenderFieldInput): ReactNode {
 						name,
 						value: ctrl.data[name],
 						onChange: (next) => ctrl.set(name, next),
-						onBlur: () => {
-							ctrl.markTouched(name);
-							afterPointerRelease(() => revalidateField(ctrl, name, t));
-						},
+						onBlur: () => blurField(ctrl, name, t),
 						disabled,
 						invalid: fieldError !== undefined,
 						describedBy: description,
@@ -365,10 +361,7 @@ function renderTranslatableFieldNode(input: TranslatableFieldInput): ReactNode {
 		fieldId,
 		value: ctrl.data[name],
 		onChange: (next) => ctrl.set(name, next),
-		onBlur: () => {
-			ctrl.markTouched(name);
-			afterPointerRelease(() => revalidateField(ctrl, name, formCtx.t));
-		},
+		onBlur: () => blurField(ctrl, name, formCtx.t),
 		disabled,
 		describedBy: input.describedBy,
 		required: input.required,

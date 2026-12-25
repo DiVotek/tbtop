@@ -1,5 +1,5 @@
 import { check, fail, looseSubset, show } from "./assert";
-import type { TestResponse } from "./client";
+import { absoluteUrl, type TestResponse } from "./client";
 import { ruleMessages } from "./ruleMessages";
 
 export type Effect = { kind?: string; [field: string]: unknown };
@@ -107,9 +107,9 @@ export class Result {
 		const { subject } = this.init;
 		check(targets.length > 0, `${subject} redirected nowhere.`);
 		if (url !== undefined) {
-			const want = absolute(url);
+			const want = absoluteUrl(url);
 			check(
-				targets.map(absolute).includes(want),
+				targets.map(absoluteUrl).includes(want),
 				`${subject} did not redirect to [${url}]: ${targets.join(", ")}`,
 			);
 		}
@@ -182,5 +182,3 @@ export class Result {
 		}
 	}
 }
-
-const absolute = (url: string) => new URL(url, "http://localhost").href;

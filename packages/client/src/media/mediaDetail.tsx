@@ -80,6 +80,9 @@ export function MediaDetail({
 	);
 }
 
+/** The folder select's value for "no folder"; the save sends it as a null folderId. */
+const ROOT_FOLDER = "__root__";
+
 // ─── DetailShell ──────────────────────────────────────────────────────────────
 // Separate component so hooks aren't called conditionally in MediaDetail.
 
@@ -107,7 +110,7 @@ function DetailShell({
 	const [alt, setAlt] = useState(item.alt ?? "");
 	const [description, setDescription] = useState(item.description ?? "");
 	const [tags, setTags] = useState<string[]>(item.tags ?? []);
-	const [folderId, setFolderId] = useState<string>(item.folderId ?? "__root__");
+	const [folderId, setFolderId] = useState<string>(item.folderId ?? ROOT_FOLDER);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [confirmDelete, setConfirmDelete] = useState(false);
@@ -122,7 +125,7 @@ function DetailShell({
 				alt: alt.trim() === "" ? null : alt,
 				description: description.trim() === "" ? null : description,
 				tags,
-				folderId: folderId === "__root__" ? null : folderId,
+				folderId: folderId === ROOT_FOLDER ? null : folderId,
 			});
 			onUpdated(updated);
 		} catch (err) {
@@ -273,7 +276,7 @@ function DetailShell({
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="__root__">{t("media.folder.all_files")}</SelectItem>
+						<SelectItem value={ROOT_FOLDER}>{t("media.folder.all_files")}</SelectItem>
 						{folders.map((f) => (
 							<SelectItem key={f.id} value={f.id}>
 								{f.name}

@@ -1,3 +1,4 @@
+import { isBag } from "../lib/isBag";
 import { getBlockDescriptor } from "../render/blockRegistry";
 import { structureChildren } from "../structure/structureChildren";
 import type { StructureNode } from "../structure/types";
@@ -87,8 +88,4 @@ function serializeLocaleMap(
 		out[locale] = serialize(localeValue, options);
 	}
 	return out;
-}
-
-function isBag(value: unknown): value is Bag {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

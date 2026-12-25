@@ -71,109 +71,23 @@ func decodeInto(ctx *Ctx, dst reflect.Value, value any, path string, errs Valida
 	fail := func(want string) {
 		errs[path] = append(errs[path], fmt.Sprintf("The %s field must be %s.", fieldLabel(path), want))
 	}
+	if decodeSpecial(ctx, dst, value, path, errs, fail) {
+		return
+	}
 	t := dst.Type()
-	if t.Kind() == reflect.Pointer {
-		if blank(value) {
-			dst.SetZero()
-
-			return
-		}
-		elem := reflect.New(t.Elem())
-		decodeInto(ctx, elem.Elem(), value, path, errs)
-		dst.Set(elem)
-
-		return
-	}
-	if t.Kind() == reflect.Interface {
-		if value != nil {
-			v := reflect.ValueOf(value)
-			if !v.Type().AssignableTo(t) {
-				fail("of type " + t.String())
-
-				return
-			}
-			dst.Set(v)
-		}
-
-		return
-	}
-	if t == timeType {
-		if blank(value) {
-			dst.SetZero()
-
-			return
-		}
-		moment, ok := parseInput(ctx, value)
-		if !ok {
-			fail("a valid date")
-
-			return
-		}
-		dst.Set(reflect.ValueOf(moment))
-
-		return
-	}
-	if reflect.PointerTo(t).Implements(unmarshalerT) && t.Kind() == reflect.Struct {
-		raw, _ := json.Marshal(value)
-		if err := dst.Addr().Interface().(json.Unmarshaler).UnmarshalJSON(raw); err != nil {
-			fail("valid " + t.String())
-		}
-
-		return
-	}
-	if text, ok := value.(string); ok && t.Kind() != reflect.String && reflect.PointerTo(t).Implements(textUnmarshal) {
-		if err := dst.Addr().Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(text)); err != nil {
-			fail("valid " + t.String())
-		}
-
-		return
-	}
 	if blank(value) && t.Kind() != reflect.String {
 		dst.SetZero()
 
 		return
 	}
+	if want, handled := decodeScalar(dst, value); handled {
+		if want != "" {
+			fail(want)
+		}
+
+		return
+	}
 	switch t.Kind() {
-	case reflect.String:
-		text, ok := scalarString(value)
-		if !ok && value != nil {
-			fail("a string")
-
-			return
-		}
-		dst.SetString(text)
-	case reflect.Bool:
-		b, ok := inputBool(value)
-		if !ok {
-			fail("true or false")
-
-			return
-		}
-		dst.SetBool(b)
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		n, ok := inputInt(value)
-		if !ok || dst.OverflowInt(n) {
-			fail("an integer")
-
-			return
-		}
-		dst.SetInt(n)
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		n, ok := inputInt(value)
-		if !ok || n < 0 || dst.OverflowUint(uint64(n)) {
-			fail("a positive integer")
-
-			return
-		}
-		dst.SetUint(uint64(n))
-	case reflect.Float32, reflect.Float64:
-		f, ok := inputFloat(value)
-		if !ok {
-			fail("a number")
-
-			return
-		}
-		dst.SetFloat(f)
 	case reflect.Slice:
 		decodeSlice(ctx, dst, value, path, errs, fail)
 	case reflect.Map:
@@ -183,6 +97,111 @@ func decodeInto(ctx *Ctx, dst reflect.Value, value any, path string, errs Valida
 	default:
 		fail("of type " + t.String())
 	}
+}
+
+// decodeScalar sets a string, bool or number dst from value. handled is false
+// for any other kind; want, when not empty, is what value should have been.
+func decodeScalar(dst reflect.Value, value any) (want string, handled bool) {
+	switch dst.Kind() {
+	case reflect.String:
+		text, ok := scalarString(value)
+		if !ok && value != nil {
+			return "a string", true
+		}
+		dst.SetString(text)
+	case reflect.Bool:
+		b, ok := inputBool(value)
+		if !ok {
+			return "true or false", true
+		}
+		dst.SetBool(b)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		n, ok := inputInt(value)
+		if !ok || dst.OverflowInt(n) {
+			return "an integer", true
+		}
+		dst.SetInt(n)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		n, ok := inputInt(value)
+		if !ok || n < 0 || dst.OverflowUint(uint64(n)) {
+			return "a positive integer", true
+		}
+		dst.SetUint(uint64(n))
+	case reflect.Float32, reflect.Float64:
+		f, ok := inputFloat(value)
+		if !ok {
+			return "a number", true
+		}
+		dst.SetFloat(f)
+	default:
+		return "", false
+	}
+
+	return "", true
+}
+
+// decodeSpecial handles the types that don't decode by kind (pointers,
+// interfaces, time.Time and the unmarshalers) and reports whether it did.
+func decodeSpecial(ctx *Ctx, dst reflect.Value, value any, path string, errs ValidationErrors, fail func(string)) bool {
+	t := dst.Type()
+	if t.Kind() == reflect.Pointer {
+		if blank(value) {
+			dst.SetZero()
+
+			return true
+		}
+		elem := reflect.New(t.Elem())
+		decodeInto(ctx, elem.Elem(), value, path, errs)
+		dst.Set(elem)
+
+		return true
+	}
+	if t.Kind() == reflect.Interface {
+		if value != nil {
+			v := reflect.ValueOf(value)
+			if !v.Type().AssignableTo(t) {
+				fail("of type " + t.String())
+
+				return true
+			}
+			dst.Set(v)
+		}
+
+		return true
+	}
+	if t == timeType {
+		if blank(value) {
+			dst.SetZero()
+
+			return true
+		}
+		moment, ok := parseInput(ctx, value)
+		if !ok {
+			fail("a valid date")
+
+			return true
+		}
+		dst.Set(reflect.ValueOf(moment))
+
+		return true
+	}
+	if reflect.PointerTo(t).Implements(unmarshalerT) && t.Kind() == reflect.Struct {
+		raw, _ := json.Marshal(value)
+		if err := dst.Addr().Interface().(json.Unmarshaler).UnmarshalJSON(raw); err != nil {
+			fail("valid " + t.String())
+		}
+
+		return true
+	}
+	if text, ok := value.(string); ok && t.Kind() != reflect.String && reflect.PointerTo(t).Implements(textUnmarshal) {
+		if err := dst.Addr().Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(text)); err != nil {
+			fail("valid " + t.String())
+		}
+
+		return true
+	}
+
+	return false
 }
 
 func decodeSlice(ctx *Ctx, dst reflect.Value, value any, path string, errs ValidationErrors, fail func(string)) {

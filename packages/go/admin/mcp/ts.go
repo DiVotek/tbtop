@@ -158,7 +158,7 @@ func (d *tsDefs) of(t reflect.Type, input bool) string {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
 		reflect.Float32, reflect.Float64:
-		if t.Implements(marshaler) || reflect.PointerTo(t).Implements(marshaler) {
+		if marshals(t) {
 			return marshaled(t)
 		}
 
@@ -176,20 +176,31 @@ func (d *tsDefs) of(t reflect.Type, input bool) string {
 	case reflect.Map:
 		return "Record<string, " + d.of(t.Elem(), input) + ">"
 	case reflect.Struct:
-		if f, ok := t.FieldByName("V"); ok && t.NumField() == 1 && f.IsExported() && (t.Implements(marshaler) || reflect.PointerTo(t).Implements(marshaler)) {
-			return d.of(f.Type, input) // a JSON column wrapper (db.JSON[T]) writes its V
-		}
-		if !t.Implements(byFieldsType) && (t.Implements(marshaler) || reflect.PointerTo(t).Implements(marshaler)) {
-			return marshaled(t)
-		}
-		if t.Name() == "" {
-			return d.object(t, input, "")
-		}
-
-		return d.named(t, input)
+		return d.structOf(t, input)
 	}
 
 	return "any"
+}
+
+// structOf is a struct's TypeScript: a JSON column wrapper's V, a marshaler's
+// shape, or its fields as an inline object or a named interface.
+func (d *tsDefs) structOf(t reflect.Type, input bool) string {
+	if f, ok := t.FieldByName("V"); ok && t.NumField() == 1 && f.IsExported() && marshals(t) {
+		return d.of(f.Type, input) // a JSON column wrapper (db.JSON[T]) writes its V
+	}
+	if !t.Implements(byFieldsType) && marshals(t) {
+		return marshaled(t)
+	}
+	if t.Name() == "" {
+		return d.object(t, input, "")
+	}
+
+	return d.named(t, input)
+}
+
+// marshals reports whether t or *t implements json.Marshaler.
+func marshals(t reflect.Type) bool {
+	return t.Implements(marshaler) || reflect.PointerTo(t).Implements(marshaler)
 }
 
 // named is the interface name for t, printing its body once.

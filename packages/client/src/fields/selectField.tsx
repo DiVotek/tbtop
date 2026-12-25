@@ -51,7 +51,7 @@ export function SelectForm(rawProps: FieldFormProps<SelectValueType, SelectOptio
 	if (opts.query) {
 		return <AsyncSingleSelectWithCreate {...props} />;
 	}
-	if (opts.searchable && !opts.query) {
+	if (opts.searchable) {
 		return <SearchableStaticSelectWithCreate {...props} />;
 	}
 	return <StaticSingleSelectWithCreate {...props} />;

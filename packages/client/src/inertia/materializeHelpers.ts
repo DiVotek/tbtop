@@ -1,6 +1,7 @@
 import type { QueryParams } from "../data/client";
 import { unwrapData } from "../data/envelope";
 import type { OptionDisplay, StaticOption } from "../fields/selectShared";
+import { isBag } from "../lib/isBag";
 import type { ClientActionContext, ListQueryParams, StructureNode } from "../structure/types";
 import { chartQueryFor } from "./chartQueryCache";
 import { bindCreatePost } from "./createEndpoint";
@@ -238,11 +239,10 @@ function scalarQueryParams(params: ListQueryParams): QueryParams {
 }
 
 export function encodeFilterValue(field: string, value: unknown): Record<string, unknown> {
-	if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+	if (isBag(value)) {
 		// daterange: filters[field][from] / filters[field][to]
-		const obj = value as Record<string, unknown>;
 		const result: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(obj)) {
+		for (const [k, v] of Object.entries(value)) {
 			result[`filters[${field}][${k}]`] = v;
 		}
 		return result;

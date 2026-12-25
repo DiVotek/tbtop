@@ -1,6 +1,6 @@
 import { type ActionCtx, Effects, type S } from "../../dsl";
 import { definePage, type PageDef } from "../../server/page";
-import type { AuthUserRow } from "../config";
+import { type AuthUserRow, nowSeconds, unexpired } from "../config";
 import { hmac, safeEqual } from "../crypto";
 import { check, clientIp, fail, mailUrl, throttle, withRole } from "../flow";
 import { newRememberToken } from "../remember";
@@ -28,7 +28,7 @@ async function tokenFor(auth: AuthRuntime, row: AuthUserRow, expires: number): P
 
 async function tokenMatches(auth: AuthRuntime, row: AuthUserRow, token: string): Promise<boolean> {
 	const expires = Number(token.split(".")[0]);
-	if (!Number.isInteger(expires) || expires < Math.floor(Date.now() / 1000)) {
+	if (!unexpired(expires)) {
 		return false;
 	}
 	return safeEqual(token, await tokenFor(auth, row, expires));
@@ -52,7 +52,7 @@ async function sendLink(auth: AuthRuntime, reset: Reset, ctx: ActionCtx): Promis
 	const row = await auth.users.findByEmail(String(form.email));
 	const perUser = row === null ? "" : `tbtop-forgot-user|${row.id}`;
 	if (row !== null && (await auth.limiter.hit(perUser, 60)) === 1) {
-		const token = await tokenFor(auth, row, Math.floor(Date.now() / 1000) + reset.expire * 60);
+		const token = await tokenFor(auth, row, nowSeconds() + reset.expire * 60);
 		const query = new URLSearchParams({ email: row.email });
 		const path = `${auth.url(reset.resetPath)}/${encodeURIComponent(token)}?${query.toString()}`;
 		await auth.settings.config.mail?.resetPassword?.(row, mailUrl(auth, path));

@@ -9,6 +9,8 @@ import {
 	type WireNode,
 } from "../../dsl";
 import { fieldsByKey } from "../../dsl/ruleWalker";
+import { isBag } from "../bag";
+import { commaList } from "../commaList";
 import { RICHTEXT_NODE_TYPES } from "./richtext";
 
 /** Keys a remote reference may carry; any other key makes the value an ordinary one. */
@@ -16,13 +18,10 @@ const KEYS = ["url", "name", "alt"];
 
 /** RemoteFiles::isRemote(): a `{url: "https://…"}` reference (media: plus `alt`, `name`). */
 export function isRemote(value: unknown): value is { url: string; name?: string; alt?: string } {
-	if (value === null || typeof value !== "object" || Array.isArray(value)) {
-		return false;
-	}
-	const ref = value as Record<string, unknown>;
 	return (
-		typeof ref.url === "string" &&
-		Object.entries(ref).every(([key, part]) => KEYS.includes(key) && typeof part === "string")
+		isBag(value) &&
+		typeof value.url === "string" &&
+		Object.entries(value).every(([key, part]) => KEYS.includes(key) && typeof part === "string")
 	);
 }
 
@@ -161,10 +160,7 @@ function file(kind: string, options: Record<string, unknown>): Described {
 	const { accept } = options;
 	return {
 		value: "{url}",
-		accept:
-			typeof accept === "string"
-				? accept.split(",").flatMap((part) => (part.trim() === "" ? [] : [part.trim()]))
-				: accept,
+		accept: typeof accept === "string" ? commaList(accept) : accept,
 		multiple: options.multiple === true ? true : undefined,
 	};
 }

@@ -1,5 +1,5 @@
 import { type Kysely, sql } from "kysely";
-import type { AuthUserRow, AuthUserStore, UpdateGuard } from "../auth/config";
+import { type AuthUserRow, type AuthUserStore, sqlNow, type UpdateGuard } from "../auth/config";
 
 export interface KyselyUsersOptions {
 	/** Default `users`, Laravel's table with Fortify's two-factor columns. */
@@ -9,9 +9,6 @@ export interface KyselyUsersOptions {
 }
 
 type Db = Kysely<Record<string, AuthUserRow>>;
-
-/** `updated_at` as Laravel writes it; a table without the column sets `timestamps: false`. */
-const stamp = () => new Date().toISOString().slice(0, 19).replace("T", " ");
 
 /**
  * The auth pages' users on a Laravel `users` table, so a Node panel and a
@@ -33,12 +30,13 @@ export function kyselyUsers<DB, U extends AuthUserRow = AuthUserRow>(
 		find: (id) => one("id", id),
 		findByEmail: (email) => one("email", email),
 		async update(id, patch, when) {
+			// `updated_at` as Laravel writes it; a table without the column sets `timestamps: false`.
 			let query = k
 				.updateTable(table)
 				.set(
 					(options.timestamps === false
 						? patch
-						: { ...patch, updated_at: stamp() }) as never,
+						: { ...patch, updated_at: sqlNow() }) as never,
 				)
 				.where("id", "=", id as never);
 			if (when !== undefined) {

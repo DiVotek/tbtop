@@ -171,17 +171,9 @@ func (c *endpointCtx) storeUpload(file io.Reader, name, claimed string, size int
 	if int64(len(data)) > cfg.maxSize {
 		return StoredFile{}, unprocessable(ctx.Trans("media.errors.file_too_large"))
 	}
-	mime := sniffMime(data, claimed)
-	if !allowsMime(mime, cfg.accept) {
-		return StoredFile{}, unprocessable(fmt.Sprintf("File type %s is not allowed.", mime))
-	}
-	if mime != "image/svg+xml" && svgNamed(name) {
-		return StoredFile{}, unprocessable(ctx.Trans("media.errors.svg_invalid"))
-	}
-	if mime == "image/svg+xml" {
-		if data, err = c.panel.Uploads.sanitizeSVG(data); err != nil || !bytes.Contains(data, []byte("<svg")) {
-			return StoredFile{}, unprocessable(ctx.Trans("media.errors.svg_invalid"))
-		}
+	data, mime, err := c.vetUpload(data, name, claimed, cfg)
+	if err != nil {
+		return StoredFile{}, err
 	}
 	ext := extensionFor(name, mime)
 	if convert := c.panel.Uploads.Images; convert != nil && cfg.convertTo != "" && strings.HasPrefix(mime, "image/") {
@@ -207,6 +199,28 @@ func (c *endpointCtx) storeUpload(file io.Reader, name, claimed string, size int
 	}
 
 	return StoredFile{Path: stored, URL: link}, nil
+}
+
+// vetUpload is the upload's sniffed type, refused unless cfg accepts it; an SVG
+// comes back sanitized, and a file named .svg must be one.
+func (c *endpointCtx) vetUpload(data []byte, name, claimed string, cfg uploadConfig) ([]byte, string, error) {
+	ctx := c.ctx()
+	mime := sniffMime(data, claimed)
+	if !allowsMime(mime, cfg.accept) {
+		return nil, "", unprocessable(fmt.Sprintf("File type %s is not allowed.", mime))
+	}
+	if mime != "image/svg+xml" && svgNamed(name) {
+		return nil, "", unprocessable(ctx.Trans("media.errors.svg_invalid"))
+	}
+	if mime != "image/svg+xml" {
+		return data, mime, nil
+	}
+	clean, err := c.panel.Uploads.sanitizeSVG(data)
+	if err != nil || !bytes.Contains(clean, []byte("<svg")) {
+		return nil, "", unprocessable(ctx.Trans("media.errors.svg_invalid"))
+	}
+
+	return clean, mime, nil
 }
 
 func hashName() string {

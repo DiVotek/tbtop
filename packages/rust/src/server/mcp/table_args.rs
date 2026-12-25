@@ -54,16 +54,47 @@ pub(crate) fn table_params(
     args: &Map<String, Value>,
 ) -> ToolResult<TableParams> {
     let described = describe_table(table);
+    let (sort, dir) = sort_and_dir(table, &described, args)?;
+    check_per_page(table, args.get("perPage"))?;
+    let filters = object_arg(args, "filters");
+    check_filters(table, &filters)?;
+    let column_search = object_arg(args, "columnSearch");
+    check_column_search(&table.name, &described, &column_search)?;
+    check_search(&table.name, &described, args)?;
+    let query = browser_query(args, sort, dir, &column_search, &filters);
+    let tree = parse(&query);
+    serde_json::from_value(tree).map_err(|err| agent_err!("Invalid table arguments: {err}"))
+}
+
+/// The sent value of `key`, when it is not null or empty.
+fn sent<'a>(args: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
+    args.get(key).filter(|v| is_sent(Some(v)))
+}
+
+/// The object `key` holds, or an empty one.
+fn object_arg(args: &Map<String, Value>, key: &str) -> Map<String, Value> {
+    match args.get(key) {
+        Some(Value::Object(map)) => map.clone(),
+        _ => Map::new(),
+    }
+}
+
+/// The checked sort and dir; a lone `dir` takes the table's default sort field.
+fn sort_and_dir<'a>(
+    table: &TableBuilder,
+    described: &Map<String, Value>,
+    args: &'a Map<String, Value>,
+) -> ToolResult<(Option<String>, Option<&'a Value>)> {
     let name = &table.name;
-    let mut sort = args.get("sort").filter(|v| is_sent(Some(v))).map(text_of);
+    let mut sort = sent(args, "sort").map(text_of);
     if let Some(ref wanted) = sort
-        && !strings(&described, "sortable").contains(wanted)
+        && !strings(described, "sortable").contains(wanted)
     {
         return Err(agent_err!(
             "Unknown sort \"{wanted}\" for table \"{name}\"."
         ));
     }
-    let dir = args.get("dir").filter(|v| is_sent(Some(v)));
+    let dir = sent(args, "dir");
     if let Some(dir) = dir
         && dir != "asc"
         && dir != "desc"
@@ -76,22 +107,26 @@ pub(crate) fn table_params(
             .ok_or_else(|| agent_err!("dir needs sort for table \"{name}\"."))?;
         sort = Some(field);
     }
-    check_per_page(table, args.get("perPage"))?;
-    let filters = match args.get("filters") {
-        Some(Value::Object(f)) => f.clone(),
-        _ => Map::new(),
-    };
+    Ok((sort, dir))
+}
+
+fn check_filters(table: &TableBuilder, filters: &Map<String, Value>) -> ToolResult<()> {
+    let name = &table.name;
     for key in filters.keys() {
         if !table.filters.iter().any(|f| f.name() == key) {
             return Err(agent_err!("Unknown filter \"{key}\" for table \"{name}\"."));
         }
     }
-    let column_search = match args.get("columnSearch") {
-        Some(Value::Object(c)) => c.clone(),
-        _ => Map::new(),
-    };
-    let searchable = strings(&described, "columnSearch");
-    for (key, value) in &column_search {
+    Ok(())
+}
+
+fn check_column_search(
+    name: &str,
+    described: &Map<String, Value>,
+    column_search: &Map<String, Value>,
+) -> ToolResult<()> {
+    let searchable = strings(described, "columnSearch");
+    for (key, value) in column_search {
         if !searchable.contains(key) {
             return Err(agent_err!(
                 "Column \"{key}\" is not searchable in table \"{name}\"."
@@ -103,18 +138,36 @@ pub(crate) fn table_params(
             ));
         }
     }
-    if is_sent(args.get("search")) {
-        if !described.contains_key("search") {
-            return Err(agent_err!("Table \"{name}\" has no search."));
-        }
-        if !args.get("search").is_some_and(is_text) {
-            return Err(agent_err!("search must be text for table \"{name}\"."));
-        }
-    }
+    Ok(())
+}
 
-    // The query string the browser's table sends, read the same way.
+fn check_search(
+    name: &str,
+    described: &Map<String, Value>,
+    args: &Map<String, Value>,
+) -> ToolResult<()> {
+    if !is_sent(args.get("search")) {
+        return Ok(());
+    }
+    if !described.contains_key("search") {
+        return Err(agent_err!("Table \"{name}\" has no search."));
+    }
+    if !args.get("search").is_some_and(is_text) {
+        return Err(agent_err!("search must be text for table \"{name}\"."));
+    }
+    Ok(())
+}
+
+/// The query string the browser's table sends for these (checked) arguments.
+fn browser_query(
+    args: &Map<String, Value>,
+    sort: Option<String>,
+    dir: Option<&Value>,
+    column_search: &Map<String, Value>,
+    filters: &Map<String, Value>,
+) -> String {
     let mut query = url::form_urlencoded::Serializer::new(String::new());
-    let scalar = |key: &str| args.get(key).filter(|v| is_sent(Some(v))).map(text_of);
+    let scalar = |key: &str| sent(args, key).map(text_of);
     if let Some(page) = scalar("pageNumber") {
         query.append_pair("page", &page);
     }
@@ -132,12 +185,12 @@ pub(crate) fn table_params(
             query.append_pair(key, &value);
         }
     }
-    for (key, value) in &column_search {
+    for (key, value) in column_search {
         if !value.is_null() {
             query.append_pair(&format!("colSearch[{key}]"), &text_of(value));
         }
     }
-    for (key, value) in &filters {
+    for (key, value) in filters {
         match value {
             Value::Null => {}
             Value::Array(items) => {
@@ -155,8 +208,7 @@ pub(crate) fn table_params(
             }
         }
     }
-    let tree = parse(&query.finish());
-    serde_json::from_value(tree).map_err(|err| agent_err!("Invalid table arguments: {err}"))
+    query.finish()
 }
 
 fn check_per_page(table: &TableBuilder, per_page: Option<&Value>) -> ToolResult<()> {

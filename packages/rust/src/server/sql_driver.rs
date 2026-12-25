@@ -266,6 +266,36 @@ impl SqlDriver {
         Ok(builder)
     }
 
+    /// `rows` in the query's sort order, then by key so a page boundary never repeats or
+    /// skips a row.
+    fn ordered(
+        mut rows: Builder,
+        connection: &Connection,
+        schema: &TableSchema,
+        related: &[Related<'_>],
+        query: &TableQuery,
+    ) -> Result<Builder, DriverError> {
+        if let Some(field) = &query.sort_field {
+            rows = rows.order_by(match find(related, field) {
+                Some(r) => r.order(connection, schema, query.sort_dir),
+                None => {
+                    schema.column(field)?;
+                    match query.sort_dir {
+                        SortDir::Asc => col(field).asc(),
+                        SortDir::Desc => col(field).desc(),
+                    }
+                }
+            });
+        }
+        // A stable order, so a page boundary never repeats or skips a row.
+        if query.sort_field.as_deref() != Some(schema.key.as_str())
+            && schema.columns.contains_key(&schema.key)
+        {
+            rows = rows.order_by(col(&schema.key).asc());
+        }
+        Ok(rows)
+    }
+
     /// The row `id` addresses, or [`DriverError::RecordNotFound`] when no row can have that key.
     fn keyed(
         connection: &Connection,
@@ -303,25 +333,7 @@ impl QueryDriver for SqlDriver {
         let (connection, schema) = self.resolve(source).await?;
         let related = self.related(&connection, &schema, &query.related).await?;
         let base = Self::filtered(&connection, &schema, &related, query)?;
-        let mut rows = base.clone();
-        if let Some(field) = &query.sort_field {
-            rows = rows.order_by(match find(&related, field) {
-                Some(r) => r.order(&connection, &schema, query.sort_dir),
-                None => {
-                    schema.column(field)?;
-                    match query.sort_dir {
-                        SortDir::Asc => col(field).asc(),
-                        SortDir::Desc => col(field).desc(),
-                    }
-                }
-            });
-        }
-        // A stable order, so a page boundary never repeats or skips a row.
-        if query.sort_field.as_deref() != Some(schema.key.as_str())
-            && schema.columns.contains_key(&schema.key)
-        {
-            rows = rows.order_by(col(&schema.key).asc());
-        }
+        let rows = Self::ordered(base.clone(), &connection, &schema, &related, query)?;
         let per_page = query.per_page.max(1);
         let offset = (query.page.max(1) - 1).saturating_mul(per_page);
         let total = base.count().await.map_err(backend)?;

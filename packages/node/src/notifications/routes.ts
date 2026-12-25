@@ -1,3 +1,4 @@
+import { isScalar } from "../server/bag";
 import { HttpError, json } from "../server/http";
 import type { NotificationStore, StoredNotification } from "./store";
 
@@ -72,7 +73,7 @@ export function project(row: StoredNotification) {
 }
 
 function text(value: unknown): string {
-	return ["string", "number", "boolean"].includes(typeof value) ? String(value) : "";
+	return isScalar(value) ? String(value) : "";
 }
 
 function iso(value: Date | string | null | undefined): string | null {

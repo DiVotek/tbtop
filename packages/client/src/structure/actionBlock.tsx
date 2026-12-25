@@ -3,7 +3,7 @@ import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../data/envelope";
 import { fieldErrorsFromZodIssues, liftNestedErrors } from "../inertia/fieldErrors";
-import { isExternalUrl } from "../lib/externalUrl";
+import { isExternalUrl, newTabAttrs } from "../lib/externalUrl";
 import { Button } from "../ui/button";
 import {
 	ActionLabel,
@@ -98,12 +98,7 @@ function PlainActionBlock({
 					data-testid={`action-${actionKey(opts)}`}
 				>
 					{isExternalUrl(interpolated) || opts.newTab ? (
-						<a
-							href={interpolated}
-							{...(opts.newTab
-								? { target: "_blank", rel: "noopener noreferrer" }
-								: {})}
-						>
+						<a href={interpolated} {...newTabAttrs(Boolean(opts.newTab))}>
 							<ActionLabel opts={opts} />
 						</a>
 					) : (

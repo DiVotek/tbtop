@@ -83,23 +83,34 @@ func (a *Auth[U]) Authenticate(ctx *admin.ActionCtx, in LoginInput) (admin.Outco
 	// A sign-in parked earlier in this browser must not outlive this one:
 	// the challenge would complete it.
 	sessions.forgetParked()
-	if a.TwoFactor {
-		enabled, err := a.factors().enabled(r, user)
-		if err != nil {
-			return nil, err
-		}
-		if enabled {
-			r.Session().Regenerate()
-			sessions.park(user, in.Remember)
-
-			return admin.Redirect(a.url("two-factor-challenge")), nil
-		}
+	parked, err := a.parkForChallenge(r, sessions, user, in.Remember)
+	if err != nil {
+		return nil, err
+	}
+	if parked {
+		return admin.Redirect(a.url("two-factor-challenge")), nil
 	}
 	if err := auth.Login(r, user, in.Remember); err != nil {
 		return nil, err
 	}
 
 	return a.landing(ctx, user)
+}
+
+// parkForChallenge parks user for the two-factor challenge when TwoFactor is on
+// and the user has a factor enabled, and reports whether it did.
+func (a *Auth[U]) parkForChallenge(r *web.Request, sessions twoFactorSession[U], user *U, remember bool) (bool, error) {
+	if !a.TwoFactor {
+		return false, nil
+	}
+	enabled, err := a.factors().enabled(r, user)
+	if err != nil || !enabled {
+		return false, err
+	}
+	r.Session().Regenerate()
+	sessions.park(user, remember)
+
+	return true, nil
 }
 
 // landing is where a finished sign-in goes: AfterAuthenticated's URL, else

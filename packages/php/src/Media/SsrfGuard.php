@@ -42,19 +42,7 @@ final class SsrfGuard
             return [];
         }
 
-        if (self::isLiteralIp($host)) {
-            $ip = self::isPublicIp($host) ? $host : null;
-        } else {
-            $ips = self::resolveAll($host);
-            $ip = $ips[0] ?? null;
-            foreach ($ips as $resolvedIp) {
-                if (! self::isPublicIp($resolvedIp)) {
-                    $ip = null;
-                    break;
-                }
-            }
-        }
-
+        $ip = self::pinnableIp($host);
         if ($ip === null) {
             return [];
         }
@@ -67,6 +55,23 @@ final class SsrfGuard
                 CURLOPT_RESOLVE => ["{$originalHost}:{$port}:{$ip}"],
             ],
         ];
+    }
+
+    /** The IP to pin: the host itself or its first resolved address, null unless every candidate is public. */
+    private static function pinnableIp(string $host): ?string
+    {
+        if (self::isLiteralIp($host)) {
+            return self::isPublicIp($host) ? $host : null;
+        }
+
+        $ips = self::resolveAll($host);
+        foreach ($ips as $resolvedIp) {
+            if (! self::isPublicIp($resolvedIp)) {
+                return null;
+            }
+        }
+
+        return $ips[0] ?? null;
     }
 
     private static function normalizeHost(string $host): ?string

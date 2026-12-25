@@ -2,7 +2,7 @@ import { Effects, type Row, type TableBuilder } from "../../dsl";
 import { numericRule } from "../../dsl/numericRule";
 import { staticOptionsRuleForOptions } from "../../dsl/staticOptionsRule";
 import type { ColumnState } from "../../dsl/table/column";
-import { keyOf } from "../driver";
+import { keyOf, rowByKey } from "../driver";
 import { effectsBody, notFound, phpQuery, unprocessable } from "../http";
 import { runTable } from "../tableQuery";
 import { readInput, trimInput } from "./input";
@@ -88,11 +88,7 @@ async function findRow(ctx: EndpointCtx, query: unknown, id: unknown): Promise<R
 	if (typeof id !== "string" && typeof id !== "number") {
 		throw unprocessable("Missing record id.");
 	}
-	const driver = requireDriver(ctx.options);
-	const [row] = await driver.rows(
-		driver.where(query, { field: keyOf(driver), op: "=", value: id }),
-		{ page: 1, perPage: 1 },
-	);
+	const row = await rowByKey(requireDriver(ctx.options), query, id);
 	if (row === undefined) {
 		throw notFound("Record not found.");
 	}

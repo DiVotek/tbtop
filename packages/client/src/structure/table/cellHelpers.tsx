@@ -4,6 +4,7 @@
  */
 import { type ReactNode, useState } from "react";
 import { cn } from "../../lib/cn";
+import { newTabAttrs } from "../../lib/externalUrl";
 import { Badge } from "../../ui/badge";
 import { colorShapeClass } from "../colorShape";
 import { imageShapeClass } from "../imageShape";
@@ -11,14 +12,15 @@ import type { TableColumn, TableColumnIconMapEntry } from "../types";
 import { resolveColorClasses } from "./colorRegistry";
 import { resolveIcon } from "./iconRegistry";
 
-// ─── Badge cell ───────────────────────────────────────────────────────────────
-
-interface BadgeCellProps {
+/** What every cell renderer here reads: the row's value and its column. */
+interface CellProps {
 	value: unknown;
 	col: TableColumn;
 }
 
-export function BadgeCell({ value, col }: BadgeCellProps): ReactNode {
+// ─── Badge cell ───────────────────────────────────────────────────────────────
+
+export function BadgeCell({ value, col }: CellProps): ReactNode {
 	const str = value != null ? String(value) : "";
 	const colorName = col.badge?.colors?.[str];
 	const classes = resolveColorClasses(colorName);
@@ -30,12 +32,7 @@ export function BadgeCell({ value, col }: BadgeCellProps): ReactNode {
 
 // ─── Boolean cell ─────────────────────────────────────────────────────────────
 
-interface BooleanCellProps {
-	value: unknown;
-	col: TableColumn;
-}
-
-export function BooleanIconCell({ value, col }: BooleanCellProps): ReactNode {
+export function BooleanIconCell({ value, col }: CellProps): ReactNode {
 	if (value == null) {
 		return <span className="text-muted-foreground">—</span>;
 	}
@@ -54,12 +51,7 @@ export function BooleanIconCell({ value, col }: BooleanCellProps): ReactNode {
 
 // ─── Icon-map cell ────────────────────────────────────────────────────────────
 
-interface IconCellProps {
-	value: unknown;
-	col: TableColumn;
-}
-
-export function IconMapCell({ value, col }: IconCellProps): ReactNode {
+export function IconMapCell({ value, col }: CellProps): ReactNode {
 	const str = value != null ? String(value) : "";
 	const entry = col.iconMap?.[str];
 	if (!entry) {
@@ -92,9 +84,7 @@ function normalizeIconMapEntry(entry: TableColumnIconMapEntry): {
 
 // ─── Image cell ───────────────────────────────────────────────────────────────
 
-interface ImageCellProps {
-	value: unknown;
-	col: TableColumn;
+interface ImageCellProps extends CellProps {
 	/** Resolved row/static tooltip — used as the alt-text fallback when col.alt is absent. */
 	tooltip?: string;
 }
@@ -135,12 +125,7 @@ function LoadedImage({ url, col, tooltip }: LoadedImageProps): ReactNode {
 
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
-interface ColorCellProps {
-	value: unknown;
-	col: TableColumn;
-}
-
-export function ColorCell({ value, col }: ColorCellProps): ReactNode {
+export function ColorCell({ value, col }: CellProps): ReactNode {
 	const hex = typeof value === "string" ? value.trim() : "";
 	if (!HEX_COLOR_RE.test(hex)) {
 		return <span className="text-muted-foreground">—</span>;
@@ -171,11 +156,6 @@ export function TimeCell({ value }: TimeCellProps): ReactNode {
 
 // ─── Link cell ──────────────────────────────────────────────────────────────
 
-interface LinkCellProps {
-	value: unknown;
-	col: TableColumn;
-}
-
 const SAFE_LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:", "tel:"]);
 
 function normalizeLinkUrl(value: unknown): string | undefined {
@@ -196,7 +176,7 @@ function normalizeLinkUrl(value: unknown): string | undefined {
  * row's rowClick/recordUrl navigation. When an icon is configured, the cell
  * shows the icon only (no link text); otherwise it falls back to the URL.
  */
-export function LinkCell({ value, col }: LinkCellProps): ReactNode {
+export function LinkCell({ value, col }: CellProps): ReactNode {
 	const url = normalizeLinkUrl(value);
 	if (!url) {
 		return null;
@@ -208,7 +188,7 @@ export function LinkCell({ value, col }: LinkCellProps): ReactNode {
 			href={url}
 			onClick={(e) => e.stopPropagation()}
 			className="inline-flex items-center gap-1 text-primary hover:underline"
-			{...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+			{...newTabAttrs(external)}
 		>
 			{Icon ? (
 				<Icon

@@ -1,6 +1,6 @@
 import { collectAttributes, collectRules, type Relation } from "../../dsl";
 import { normalizeDatetimeInput } from "../../dsl/datetimeInput";
-import { keyOf, type QueryDriver } from "../driver";
+import { keyOf, type QueryDriver, rowByKey } from "../driver";
 import { notFound } from "../http";
 import { pickTranslation } from "../translatable";
 import { readInput } from "./input";
@@ -113,12 +113,7 @@ export async function relationOptions(
 	const labelKey = field.getLabelKey();
 	const option = (row: Record<string, unknown>) => relationOption(row, keyOf(driver), labelKey);
 	if ("value" in body) {
-		const scoped = driver.where(base, {
-			field: keyOf(driver),
-			op: "=",
-			value: String(body.value),
-		});
-		const [row] = await driver.rows(scoped, { page: 1, perPage: 1 });
+		const row = await rowByKey(driver, base, String(body.value));
 		return { option: row === undefined ? null : option(row) };
 	}
 	const search = typeof body.search === "string" ? body.search : "";

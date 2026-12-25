@@ -40,8 +40,7 @@ async function authenticate(auth: AuthRuntime, ctx: ActionCtx): Promise<string> 
 	const row = await auth.users.findByEmail(email);
 	const hash = row?.password ?? (await dummyHash(auth));
 	const verified = await auth.settings.config.passwords.verify(String(form.password), hash);
-	const passes = row !== null && verified;
-	if (row === null || !passes) {
+	if (row === null || !verified) {
 		await auth.limiter.hit(key, 60);
 		throw fail("email", t("auth.login.failed"));
 	}

@@ -2,7 +2,7 @@ import { router } from "@inertiajs/react";
 import { UserIcon } from "lucide-react";
 import { logoutPath as panelLogoutPath } from "../data/entityRoutes";
 import { useLocale, useTranslation } from "../i18n/i18n";
-import { isExternalUrl } from "../structure/actionBlock";
+import { isExternalUrl } from "../lib/externalUrl";
 import {
 	DropdownMenu,
 	DropdownMenuContent,

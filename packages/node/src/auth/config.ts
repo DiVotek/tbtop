@@ -149,3 +149,10 @@ export interface AuthConfig<U extends AuthUserRow = AuthUserRow> {
 
 /** now() as Laravel writes a timestamp column: `Y-m-d H:i:s`, UTC. */
 export const sqlNow = (): string => new Date().toISOString().slice(0, 19).replace("T", " ");
+
+/** time(): the Unix timestamp in whole seconds, as signed links and parked sign-ins count it. */
+export const nowSeconds = (): number => Math.floor(Date.now() / 1000);
+
+/** A signed token's `expires` is a whole Unix timestamp that has not passed yet. */
+export const unexpired = (expires: number): boolean =>
+	Number.isInteger(expires) && expires >= nowSeconds();

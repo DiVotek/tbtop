@@ -1,5 +1,5 @@
 /** Lexical documents and their `embed` nodes (EmbedsRule.php's walk). */
-type Bag = Record<string, unknown>;
+import { type Bag, isBag } from "../bag";
 
 export interface EmbedNode {
 	id: string;
@@ -7,8 +7,6 @@ export interface EmbedNode {
 	data: Bag;
 	version: 1;
 }
-
-const isBag = (v: unknown): v is Bag => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /** Every embed node in document order, with whether it sits at the root. */
 export function embedNodes(document: unknown): [Bag, boolean][] {

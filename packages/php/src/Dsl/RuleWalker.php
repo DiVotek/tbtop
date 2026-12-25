@@ -340,16 +340,15 @@ final class RuleWalker
 
         foreach ($entries as $entry) {
             $name = str_contains($entry, ':') ? substr($entry, 0, strpos($entry, ':')) : $entry;
-            if (self::isFieldLevel($name)) {
-                if ($entry !== 'array') {
-                    $fieldRules[] = $entry;
-                }
-                if ($name === 'max') {
-                    $hasMax = true;
-                }
-            } else {
+            if (! self::isFieldLevel($name)) {
                 $elementRules[] = $entry;
+
+                continue;
             }
+            if ($entry !== 'array') {
+                $fieldRules[] = $entry;
+            }
+            $hasMax = $hasMax || $name === 'max';
         }
 
         if (! $hasMax) {

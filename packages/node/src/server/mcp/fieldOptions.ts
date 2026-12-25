@@ -1,4 +1,5 @@
 import { type Field, Relation, Select, type TableBuilder } from "../../dsl";
+import { isScalar } from "../bag";
 import type { ServerOptions } from "../endpoints";
 import { relationOptions } from "../endpoints/fields";
 import { respondOptions } from "../endpoints/options";
@@ -53,7 +54,7 @@ async function serve(field: Field, what: string, lookup: Lookup) {
 	// The browser waits until every parent has a value; a closure reading one would fail.
 	for (const parent of field.dependsOnFields()) {
 		const value = lookup.deps[parent];
-		if (!["string", "number", "boolean"].includes(typeof value) || String(value) === "") {
+		if (!isScalar(value) || String(value) === "") {
 			throw new AgentError(`${what} needs deps.${parent} (dependsOn).`);
 		}
 	}

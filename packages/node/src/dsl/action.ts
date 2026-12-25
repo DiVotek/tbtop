@@ -1,7 +1,7 @@
 // oxlint-disable max-lines -- DSL builder: fluent method lists are exempt (CLAUDE.md)
 import type { ActionCtx, ActionHandler, Need } from "./actionCtx";
 import { currentContext } from "./context";
-import { resolvedMeta } from "./meta";
+import { oneOf, resolvedMeta } from "./meta";
 import { HasWhen, mixin, WithMeta } from "./mixin";
 import { includes, Node } from "./node";
 import { assertNoQueryModalSecret } from "./record";
@@ -108,9 +108,7 @@ export class ActionBuilder {
 
 	/** Modal width: sm … 7xl, full. */
 	modalWidth(width: string): this {
-		if (!MODAL_SIZES.includes(width)) {
-			throw new Error(`Invalid modal width "${width}". Allowed: ${MODAL_SIZES.join(", ")}.`);
-		}
+		oneOf(width, MODAL_SIZES, "modal width");
 		this.modalSize = width;
 		return this;
 	}
@@ -129,9 +127,7 @@ export class ActionBuilder {
 
 	/** Trigger size: sm, md, lg. */
 	size(size: string): this {
-		if (!BUTTON_SIZES.includes(size)) {
-			throw new Error(`Invalid button size "${size}". Allowed: ${BUTTON_SIZES.join(", ")}.`);
-		}
+		oneOf(size, BUTTON_SIZES, "button size");
 		return this.opt("size", size);
 	}
 
@@ -164,9 +160,7 @@ export class ActionBuilder {
 
 	/** Lucide icon name, left (default) or right of the label. */
 	icon(name: string, position: "left" | "right" = "left"): this {
-		if (position !== "left" && position !== "right") {
-			throw new Error(`Invalid icon position "${String(position)}". Allowed: left, right.`);
-		}
+		oneOf(position, ["left", "right"], "icon position");
 		this.tail.icon = { name, position };
 		return this;
 	}

@@ -1,4 +1,4 @@
-import { resolvedMeta } from "./meta";
+import { oneOf, resolvedMeta } from "./meta";
 import { mixin, WithMeta } from "./mixin";
 import { Node } from "./node";
 
@@ -92,11 +92,7 @@ function normalizeItem(entry: ListRow | ListItem): Record<string, unknown> {
 		out.meta = String(item.meta);
 	}
 	if (item.color !== undefined) {
-		if (!COLORS.includes(item.color)) {
-			throw new Error(
-				`Invalid list item color "${item.color}". Allowed: ${COLORS.join(", ")}.`,
-			);
-		}
+		oneOf(item.color, COLORS, "list item color");
 		out.color = item.color;
 	}
 	if (item.url !== undefined) {

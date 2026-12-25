@@ -376,9 +376,33 @@ func (r *Resource) writeForm(w *writer, n Names, fields []Column) {
 // field is the field builder chain for a column.
 func (r *Resource) field(c Column) string {
 	name := c.Name
-	label := Headline(name)
-	var base string
-	var rules []string
+	base, label, rules := r.fieldBase(c)
+	chain := base + fmt.Sprintf(".Label(%q)", label)
+	if !c.Nullable && !c.HasDefault && c.Kind != KindBoolean {
+		chain += ".Required()"
+	}
+	if c.Nullable {
+		rules = append([]string{"nullable"}, rules...)
+	}
+	quoted := make([]string, len(rules))
+	for i, rule := range rules {
+		quoted[i] = strconv.Quote(rule)
+	}
+	if c.Unique {
+		quoted = append(quoted, strconv.Quote("unique:"+r.Table+","+name)+"+ignore")
+	}
+	if len(quoted) > 0 {
+		chain += ".Rules(" + strings.Join(quoted, ", ") + ")"
+	}
+
+	return chain
+}
+
+// fieldBase is a column's field constructor, its label and the rules its kind
+// implies, before nullable and unique.
+func (r *Resource) fieldBase(c Column) (base, label string, rules []string) {
+	name := c.Name
+	label = Headline(name)
 	switch {
 	case c.Foreign != nil && c.Foreign.Model != "":
 		label = Headline(strings.TrimSuffix(name, "_id"))
@@ -413,25 +437,8 @@ func (r *Resource) field(c Column) string {
 	case c.Kind == KindTime:
 		base = fmt.Sprintf("s.Time(%q)", name)
 	}
-	chain := base + fmt.Sprintf(".Label(%q)", label)
-	if !c.Nullable && !c.HasDefault && c.Kind != KindBoolean {
-		chain += ".Required()"
-	}
-	if c.Nullable {
-		rules = append([]string{"nullable"}, rules...)
-	}
-	quoted := make([]string, len(rules))
-	for i, rule := range rules {
-		quoted[i] = strconv.Quote(rule)
-	}
-	if c.Unique {
-		quoted = append(quoted, strconv.Quote("unique:"+r.Table+","+name)+"+ignore")
-	}
-	if len(quoted) > 0 {
-		chain += ".Rules(" + strings.Join(quoted, ", ") + ")"
-	}
 
-	return chain
+	return base, label, rules
 }
 
 func maxRule(c Column) string {

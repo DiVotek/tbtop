@@ -3,6 +3,7 @@ package admin
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,7 +19,32 @@ var richtextNodeTypes = []string{
 // describeSurface is what a built page offers an agent: executables (server
 // actions and onSubmit forms), queryable tables, and what was left out and why.
 func (c *endpointCtx) describeSurface(withValues bool) (map[string]any, error) {
-	executables, excluded := []any{}, []any{}
+	executables, excluded, err := c.surfaceActions(withValues)
+	if err != nil {
+		return nil, err
+	}
+	forms, formsExcluded, err := c.surfaceForms(withValues)
+	if err != nil {
+		return nil, err
+	}
+	executables = append(executables, forms...)
+	excluded = append(excluded, formsExcluded...)
+	isLibrary := func(v any) bool { n, ok := v.(*RawNode); return ok && n.Kind == "mediaLibrary" }
+	if find(c.res.tree, isLibrary) != nil {
+		excluded = append(excluded, map[string]any{"id": c.res.page.Path + ":mediaLibrary", "reason": "client-only media library: it runs in the browser"})
+	}
+	tables, tablesExcluded, err := c.surfaceTables()
+	if err != nil {
+		return nil, err
+	}
+	excluded = append(excluded, tablesExcluded...)
+
+	return map[string]any{"executables": executables, "tables": tables, "excluded": excluded}, nil
+}
+
+// surfaceActions is the page's server actions an agent can run, and those left out.
+func (c *endpointCtx) surfaceActions(withValues bool) (executables, excluded []any, err error) {
+	executables, excluded = []any{}, []any{}
 	tableOf := c.actionTables()
 	for _, name := range sortedKeys(c.res.s.Actions()) {
 		id := c.res.page.Path + ":" + name
@@ -42,10 +68,17 @@ func (c *endpointCtx) describeSurface(withValues bool) (map[string]any, error) {
 		}
 		entry, err := c.describeAction(id, action, form, tableOf[name], withValues)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		executables = append(executables, entry)
 	}
+
+	return executables, excluded, nil
+}
+
+// surfaceForms is the page's onSubmit forms that no action of the same name
+// shadows, and those left out.
+func (c *endpointCtx) surfaceForms(withValues bool) (executables, excluded []any, err error) {
 	for _, form := range c.res.s.Forms() {
 		name := form.Name()
 		if !form.included(c.ctx()) || form.SubmitHandler() == nil || c.res.s.Actions()[name] != nil {
@@ -59,19 +92,20 @@ func (c *endpointCtx) describeSurface(withValues bool) (map[string]any, error) {
 		}
 		described, err := c.describeForm(form, withValues)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		entry := map[string]any{"id": id, "kind": "form"}
-		for k, v := range described {
-			entry[k] = v
-		}
+		maps.Copy(entry, described)
 		executables = append(executables, entry)
 	}
-	isLibrary := func(v any) bool { n, ok := v.(*RawNode); return ok && n.Kind == "mediaLibrary" }
-	if find(c.res.tree, isLibrary) != nil {
-		excluded = append(excluded, map[string]any{"id": c.res.page.Path + ":mediaLibrary", "reason": "client-only media library: it runs in the browser"})
-	}
-	tables := []any{}
+
+	return executables, excluded, nil
+}
+
+// surfaceTables is the page's queryable tables; a reorderable one also leaves
+// its drag-reorder out.
+func (c *endpointCtx) surfaceTables() (tables, excluded []any, err error) {
+	tables = []any{}
 	for _, name := range sortedKeys(c.res.s.Tables()) {
 		table, ok := c.res.s.ReachableTable(c.ctx(), name)
 		if !ok || table.QueryClosure() == nil {
@@ -79,7 +113,7 @@ func (c *endpointCtx) describeSurface(withValues bool) (map[string]any, error) {
 		}
 		described, err := c.describeTable(table)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		tables = append(tables, described)
 		if table.ReorderColumn() != "" {
@@ -87,7 +121,7 @@ func (c *endpointCtx) describeSurface(withValues bool) (map[string]any, error) {
 		}
 	}
 
-	return map[string]any{"executables": executables, "tables": tables, "excluded": excluded}, nil
+	return tables, excluded, nil
 }
 
 // briefSurface is describeSurface cut to an index for the bare search().

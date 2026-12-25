@@ -144,14 +144,9 @@ final class ColumnProjection
         $out = [];
         foreach ($columns as $col) {
             $children = $col->groupColumns();
-            if ($children !== []) {
-                foreach ($children as $child) {
-                    $out[] = $child;
-                }
-
-                continue;
+            foreach ($children === [] ? [$col] : $children as $leaf) {
+                $out[] = $leaf;
             }
-            $out[] = $col;
         }
 
         return $out;

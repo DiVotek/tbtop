@@ -1,5 +1,5 @@
 import { fail } from "./assert";
-import type { TestResponse } from "./client";
+import { absoluteUrl, type TestResponse } from "./client";
 import { FormTester } from "./formTester";
 import { ModalTester } from "./modalTester";
 import { postedValues } from "./posted";
@@ -147,8 +147,7 @@ const messages = (errors: Bag): Record<string, string[]> =>
 
 const isRedirect = (status: number) => status >= 300 && status < 400;
 
-const sameUrl = (a: string, b: string) =>
-	new URL(a, "http://localhost").href === new URL(b, "http://localhost").href;
+const sameUrl = (a: string, b: string) => absoluteUrl(a) === absoluteUrl(b);
 
 function posted(visit: PageVisit, form: string | null, data: Bag): Bag {
 	return form !== null && visit.rendered ? postedValues(visit.trees(), form, data) : data;

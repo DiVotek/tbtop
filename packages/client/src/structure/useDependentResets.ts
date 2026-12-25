@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { hasValue, readDeps } from "../fields/fieldDependencies";
+import { isBag } from "../lib/isBag";
 import { useReconciled } from "../lib/useReconciled";
 import { readPath, writePath } from "./dependentFieldPath";
 import { collectDependentFields, type DependentDeclaration } from "./dependentFields";
@@ -188,8 +189,4 @@ function scopeFor(path: string, data: Bag): Bag {
 	}
 	const parent = readPath(data, path.slice(0, lastDot));
 	return isBag(parent) ? parent : {};
-}
-
-function isBag(value: unknown): value is Bag {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

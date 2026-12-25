@@ -38,3 +38,14 @@ export interface QueryDriver<Q = unknown> {
 export function keyOf(driver: QueryDriver): string {
 	return driver.keyName ?? "id";
 }
+
+/** The row of `query` whose key is `value`, or undefined. */
+export async function rowByKey(
+	driver: QueryDriver,
+	query: unknown,
+	value: unknown,
+): Promise<Row | undefined> {
+	const scoped = driver.where(query, { field: keyOf(driver), op: "=", value });
+	const [row] = await driver.rows(scoped, { page: 1, perPage: 1 });
+	return row;
+}

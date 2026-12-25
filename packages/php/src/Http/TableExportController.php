@@ -13,6 +13,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Tbtop\Admin\Dsl\ActionBuilder;
 use Tbtop\Admin\Dsl\Actions\ExportAction;
+use Tbtop\Admin\Dsl\Column;
 use Tbtop\Admin\Dsl\ExportFormat;
 use Tbtop\Admin\Dsl\TableBuilder;
 use Tbtop\Admin\Http\Export\CsvWriter;
@@ -58,18 +59,7 @@ final class TableExportController
         $filename = ($params['filename'] ?? $tableName.'-'.now()->format('Y-m-d')).'.'.$writer->extension();
 
         return new StreamedResponse(function () use ($table, $builder, $columns, $writer): void {
-            $out = fopen('php://output', 'wb');
-            if ($out === false) {
-                return;
-            }
-            $writer->open($out, ExportColumns::headers($columns));
-            foreach ($this->chunks($builder) as $rows) {
-                foreach (ExportColumns::cells($table, $columns, $rows) as $cells) {
-                    $writer->row($cells);
-                }
-            }
-            $writer->close();
-            fclose($out);
+            $this->write($table, $builder, $columns, $writer);
         }, 200, [
             'Content-Type' => $writer->contentType(),
             'Content-Disposition' => self::disposition($filename),
@@ -94,6 +84,23 @@ final class TableExportController
 
         /** @var array{formats: list<string>, maxRows: int, filename?: string} */
         return $spec['params'];
+    }
+
+    /** @param  list<Column>  $columns */
+    private function write(TableBuilder $table, EloquentBuilder|QueryBuilder $builder, array $columns, ExportWriter $writer): void
+    {
+        $out = fopen('php://output', 'wb');
+        if ($out === false) {
+            return;
+        }
+        $writer->open($out, ExportColumns::headers($columns));
+        foreach ($this->chunks($builder) as $rows) {
+            foreach (ExportColumns::cells($table, $columns, $rows) as $cells) {
+                $writer->row($cells);
+            }
+        }
+        $writer->close();
+        fclose($out);
     }
 
     /** @param  list<string>  $formats */

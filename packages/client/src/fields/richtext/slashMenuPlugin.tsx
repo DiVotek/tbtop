@@ -62,29 +62,8 @@ export function SlashMenuPlugin() {
 
 	useEffect(() => {
 		return editor.registerTextContentListener((_text) => {
-			// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: slash-trigger detection + caret positioning
 			editor.getEditorState().read(() => {
-				const selection = $getSelection();
-				if (!$isRangeSelection(selection)) {
-					if (isOpen) {
-						close();
-					}
-					return;
-				}
-
-				const anchorNode = selection.anchor.getNode();
-				if (!(anchorNode instanceof TextNode)) {
-					if (isOpen) {
-						close();
-					}
-					return;
-				}
-
-				const nodeText = anchorNode.getTextContent();
-				const offset = selection.anchor.offset;
-				const textBefore = nodeText.slice(0, offset);
-
-				const match = textBefore.match(/(?:^|\s)\/([^\s]*)$/);
+				const match = $slashQueryAtCaret();
 				if (!match) {
 					if (isOpen) {
 						close();
@@ -92,9 +71,9 @@ export function SlashMenuPlugin() {
 					return;
 				}
 
-				const q = match[1] ?? "";
+				const { nodeKey, offset, query: q } = match;
 				triggerRef.current = {
-					nodeKey: anchorNode.getKey(),
+					nodeKey,
 					start: offset - q.length - 1,
 					end: offset,
 				};
@@ -121,31 +100,20 @@ export function SlashMenuPlugin() {
 			return;
 		}
 
-		// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: menu-open key interception
+		const keyActions = new Map<string, () => void>([
+			["ArrowDown", () => setSelectedIndex((i) => Math.min(i + 1, filtered.length - 1))],
+			["ArrowUp", () => setSelectedIndex((i) => Math.max(i - 1, 0))],
+			["Enter", () => executeCommand(selectedIndex)],
+			["Escape", close],
+		]);
 		function onKeyDown(e: KeyboardEvent) {
-			if (e.key === "ArrowDown") {
-				e.preventDefault();
-				e.stopPropagation();
-				setSelectedIndex((i) => Math.min(i + 1, filtered.length - 1));
+			const action = keyActions.get(e.key);
+			if (!action) {
 				return;
 			}
-			if (e.key === "ArrowUp") {
-				e.preventDefault();
-				e.stopPropagation();
-				setSelectedIndex((i) => Math.max(i - 1, 0));
-				return;
-			}
-			if (e.key === "Enter") {
-				e.preventDefault();
-				e.stopPropagation();
-				executeCommand(selectedIndex);
-				return;
-			}
-			if (e.key === "Escape") {
-				e.preventDefault();
-				e.stopPropagation();
-				close();
-			}
+			e.preventDefault();
+			e.stopPropagation();
+			action();
 		}
 
 		root.addEventListener("keydown", onKeyDown, { capture: true });
@@ -171,4 +139,29 @@ export function SlashMenuPlugin() {
 			onSelect={executeCommand}
 		/>
 	);
+}
+
+interface SlashQuery {
+	nodeKey: string;
+	offset: number;
+	query: string;
+}
+
+/** The `/query` typed right before a caret in a text node, or null. Call inside an editor read. */
+function $slashQueryAtCaret(): SlashQuery | null {
+	const selection = $getSelection();
+	if (!$isRangeSelection(selection)) {
+		return null;
+	}
+	const anchorNode = selection.anchor.getNode();
+	if (!(anchorNode instanceof TextNode)) {
+		return null;
+	}
+	const offset = selection.anchor.offset;
+	const textBefore = anchorNode.getTextContent().slice(0, offset);
+	const match = textBefore.match(/(?:^|\s)\/([^\s]*)$/);
+	if (!match) {
+		return null;
+	}
+	return { nodeKey: anchorNode.getKey(), offset, query: match[1] ?? "" };
 }

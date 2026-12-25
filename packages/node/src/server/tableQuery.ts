@@ -1,4 +1,5 @@
 import type { Row, TableBuilder } from "../dsl";
+import { bagOf } from "./bag";
 import { keyOf, type QueryDriver } from "./driver";
 import { unprocessable } from "./http";
 import { projectRows } from "./projection";
@@ -71,7 +72,7 @@ export function applyTableState<Q>(step: Step<Q>, query: Q): Q {
 
 /** Tab, search, column search and filters — the rows a summary aggregates; no sort. */
 function applyFilterState<Q>(step: Step<Q>, query: Q): Q {
-	return applyFilters(step.table.filterFields(), record(step.params.filters), {
+	return applyFilters(step.table.filterFields(), bagOf(step.params.filters), {
 		driver: step.driver,
 		query: applySearch(step, applyTab(step.table, step.params.tab, query)),
 	});
@@ -136,7 +137,7 @@ function applySearch<Q>({ table, params, driver }: Step<Q>, query: Q): Q {
 	}
 	// Per-column search: each declared column narrows independently (AND).
 	const allowed = table.individuallySearchableColumns();
-	const terms = Object.entries(record(params.colSearch)).filter(
+	const terms = Object.entries(bagOf(params.colSearch)).filter(
 		([f, v]) => allowed.includes(f) && text(v) !== "",
 	);
 	return terms.reduce(
@@ -166,10 +167,4 @@ function requestedSort<Q>(table: TableBuilder<Q>, params: Record<string, unknown
 		return null;
 	}
 	return { field, dir: params.dir === "desc" ? ("desc" as const) : ("asc" as const) };
-}
-
-function record(value: unknown): Record<string, unknown> {
-	return value !== null && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: {};
 }

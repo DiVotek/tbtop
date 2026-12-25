@@ -9,7 +9,7 @@ import {
 	useState,
 } from "react";
 import { cn } from "../lib/cn";
-import { isExternalUrl } from "../structure/actionBlock";
+import { isExternalUrl } from "../lib/externalUrl";
 import { resolveColorClasses } from "../structure/table/colorRegistry";
 import { Badge } from "../ui/badge";
 import { NodeIcon } from "../ui/node-icon";
