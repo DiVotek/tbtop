@@ -2,6 +2,7 @@ package admin
 
 import (
 	"fmt"
+	"math/big"
 	"regexp"
 	"slices"
 	"strconv"
@@ -79,6 +80,41 @@ func isNumeric(value any) bool {
 		_, ok := toFloat(value)
 		return ok
 	}
+}
+
+// multipleOf is Laravel's multiple_of: exact decimal arithmetic, so 19.99 is a multiple of 0.01.
+func multipleOf(value string, params []string) bool {
+	if len(params) == 0 {
+		return false
+	}
+	x, okX := new(big.Rat).SetString(strings.TrimSpace(value))
+	y, okY := new(big.Rat).SetString(strings.TrimSpace(params[0]))
+	if !okX || !okY || y.Sign() == 0 {
+		return false
+	}
+
+	return new(big.Rat).Quo(x, y).IsInt()
+}
+
+var decimalPattern = regexp.MustCompile(`^[+-]?\d*\.?(\d*)$`)
+
+// decimalPlaces is Laravel's decimal:min[,max]: the digits after the point, counted as written.
+func decimalPlaces(value string, params []string) bool {
+	m := decimalPattern.FindStringSubmatch(value)
+	if m == nil || len(params) == 0 {
+		return false
+	}
+	places := len(m[1])
+	low, errLow := strconv.Atoi(strings.TrimSpace(params[0]))
+	if errLow != nil {
+		return false
+	}
+	if len(params) == 1 {
+		return places == low
+	}
+	high, errHigh := strconv.Atoi(strings.TrimSpace(params[1]))
+
+	return errHigh == nil && places >= low && places <= high
 }
 
 // ParseCSV is str_getcsv for one line: quoted values may hold commas and doubled quotes.

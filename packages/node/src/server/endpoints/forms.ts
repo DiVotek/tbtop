@@ -6,7 +6,6 @@ import {
 	Effects,
 	type FormBuilder,
 	materialize,
-	modalData,
 } from "../../dsl";
 import { normalizeDatetimeInput } from "../../dsl/datetimeInput";
 import { withBulkSelection } from "../bulkSelection";
@@ -17,6 +16,7 @@ import { asJson, effectsBody, notFound } from "../http";
 import { back, redirectOrLocation } from "../inertia/protocol";
 import { tableKeysFor } from "../tableKeys";
 import { bindUploads } from "../uploads/bind";
+import { modalData } from "../uploads/modalUrls";
 import { emptyToNull } from "../validation/data";
 import { validate } from "../validation/validator";
 import { readInput } from "./input";
@@ -229,7 +229,8 @@ const actionData: Endpoint = {
 			throw notFound(`Action "${arg(ctx, 0)}" has no data query on this page.`);
 		}
 		const payload = bag((await readInput(ctx)).payload);
-		return { data: modalData(await query(await actionCtx(ctx, arg(ctx, 0), payload)), action) };
+		const data = await query(await actionCtx(ctx, arg(ctx, 0), payload));
+		return { data: await modalData(data, action, ctx) };
 	},
 };
 

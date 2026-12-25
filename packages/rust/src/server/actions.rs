@@ -146,5 +146,15 @@ pub(crate) async fn data(
         user: page.ctx().user.clone(),
     })
     .await?;
+    // The modal's stored uploads ship with their URLs, as a page form's do.
+    let data = match (
+        data,
+        super::upload_urls::modal_form(&page.structure, &route.action),
+    ) {
+        (Value::Object(record), Some(form)) => {
+            Value::Object(super::upload_urls::with_upload_urls(&page, form, record)?)
+        }
+        (other, _) => other,
+    };
     Ok(Json(json!({ "data": data })).into_response())
 }

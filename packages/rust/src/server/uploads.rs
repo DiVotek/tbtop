@@ -7,7 +7,7 @@ use laravel::validation::Valid;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::dsl::{IntoNode, PageRegistry};
+use crate::dsl::{FieldBuilder, IntoNode, PageRegistry};
 use crate::error::AdminError;
 
 use super::context::ResolvedPage;
@@ -55,9 +55,13 @@ const DEFAULT_MAX_SIZE: u64 = 5 * 1024 * 1024;
 pub(crate) fn upload_config(registry: &PageRegistry, field_name: &str) -> Option<UploadConfig> {
     let field = registry
         .field(field_name)
-        .filter(|f| f.kind() == "upload")
-        .cloned()?;
-    let options = field.into_node().options;
+        .filter(|f| f.kind() == "upload")?;
+    Some(config_of(field))
+}
+
+/// An upload field's settings, from its own options.
+pub(crate) fn config_of(field: &FieldBuilder) -> UploadConfig {
+    let options = field.clone().into_node().options;
     let directory = options
         .get("directory")
         .and_then(Value::as_str)
@@ -83,12 +87,12 @@ pub(crate) fn upload_config(registry: &PageRegistry, field_name: &str) -> Option
         .get("maxSize")
         .and_then(Value::as_u64)
         .unwrap_or(DEFAULT_MAX_SIZE);
-    Some(UploadConfig {
+    UploadConfig {
         directory,
         private,
         accept,
         max_size,
-    })
+    }
 }
 
 /// Stores the file under the field's directory with a random name and answers
@@ -182,20 +186,29 @@ pub(crate) async fn store_bytes(
         uuid::Uuid::new_v4().simple()
     );
     disk.put(&path, bytes).await?;
-    let url = if config.private {
-        let signer = page.req.signer.as_ref().ok_or_else(|| {
-            AdminError::internal_message(
-                "private uploads need an application key to sign their URLs",
-            )
-        })?;
-        let view = page
-            .admin()
-            .url(&format!("{}/uploads/{}/view", page.slug, upload.field));
-        signer.sign_upload_view(&view, &path)
-    } else {
-        disk.url(&path)
-    };
+    let url = file_url(page, disk, upload.field, config, &path)?;
     Ok(Ok(StoredFile { path, url }))
+}
+
+/// The URL a stored file is shown at: the disk's public URL, or for a private field a
+/// signed URL to the page's viewer route.
+pub(crate) fn file_url(
+    page: &ResolvedPage,
+    disk: &dyn Disk,
+    field: &str,
+    config: &UploadConfig,
+    path: &str,
+) -> Result<String, AdminError> {
+    if !config.private {
+        return Ok(disk.url(path));
+    }
+    let signer = page.req.signer.as_ref().ok_or_else(|| {
+        AdminError::internal_message("private uploads need an application key to sign their URLs")
+    })?;
+    let view = page
+        .admin()
+        .url(&format!("{}/uploads/{field}/view", page.slug));
+    Ok(signer.sign_upload_view(&view, path))
 }
 
 /// Streams a private file behind a signed URL, inside the field's own directory only.
