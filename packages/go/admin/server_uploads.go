@@ -376,38 +376,65 @@ func pathOf(value any) (string, bool) {
 	return "", false
 }
 
-// withUploadURLs turns stored upload paths into {path, url} envelopes, per locale and per file.
-func (p *Panel) withUploadURLs(res *resolved, record map[string]any, fields []Field) map[string]any {
-	out := map[string]any{}
-	for k, v := range record {
-		out[k] = v
-	}
+// withUploadURLs turns stored upload paths into {path, url} envelopes, per locale
+// and per file: the form's own uploads and those in repeater rows, so a stored
+// file shows its preview wherever it sits.
+func (p *Panel) withUploadURLs(res *resolved, record map[string]any, children []any) map[string]any {
 	c := &endpointCtx{panel: p, r: res.ctx.Request, res: res}
-	for _, field := range fields {
-		up, ok := field.(*UploadField)
-		if !ok {
+
+	return c.envelopeScope(record, children, true)
+}
+
+// envelopeScope is one scope with its uploads enveloped: the form (where an absent
+// upload ships as null, as it always has) or one repeater row. The record is copied.
+func (c *endpointCtx) envelopeScope(record map[string]any, children []any, top bool) map[string]any {
+	out := copyMap(record)
+	for _, field := range topLevelFields(children) {
+		name := field.FieldName()
+		value, present := out[name]
+		if up, ok := field.(*UploadField); ok && (present || top) {
+			out[name] = c.envelopeUpload(up, value)
+
 			continue
 		}
-		name := up.FieldName()
-		envelope := func(stored string) any { return c.envelope(up, stored) }
-		value := out[name]
-		if up.core().IsTranslatable() {
-			if m, isMap := value.(map[string]any); isMap {
-				if _, single := pathOf(m); !single {
-					locales := map[string]any{}
-					for locale, v := range m {
-						locales[locale] = normalizeUpload(v, up.IsMultiple(), envelope)
-					}
-					out[name] = locales
-
-					continue
+		rows := includedList(nil, field.core().childFields())
+		if len(rows) == 0 || !present {
+			continue
+		}
+		switch v := value.(type) {
+		case []any:
+			list := make([]any, len(v))
+			for i, row := range v {
+				list[i] = row
+				if m, isMap := row.(map[string]any); isMap {
+					list[i] = c.envelopeScope(m, rows, false)
 				}
 			}
+			out[name] = list
+		case map[string]any:
+			out[name] = c.envelopeScope(v, rows, false)
 		}
-		out[name] = normalizeUpload(value, up.IsMultiple(), envelope)
 	}
 
 	return out
+}
+
+func (c *endpointCtx) envelopeUpload(up *UploadField, value any) any {
+	envelope := func(stored string) any { return c.envelope(up, stored) }
+	if up.core().IsTranslatable() {
+		if m, isMap := value.(map[string]any); isMap {
+			if _, single := pathOf(m); !single {
+				locales := map[string]any{}
+				for locale, v := range m {
+					locales[locale] = normalizeUpload(v, up.IsMultiple(), envelope)
+				}
+
+				return locales
+			}
+		}
+	}
+
+	return normalizeUpload(value, up.IsMultiple(), envelope)
 }
 
 func (c *endpointCtx) envelope(field *UploadField, stored string) any {

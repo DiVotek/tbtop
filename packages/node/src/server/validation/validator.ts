@@ -188,6 +188,7 @@ function message(call: RuleCall): string {
 		max: name === "max" ? first : second,
 		size: first,
 		digits: first,
+		decimal: input.params.join("-"),
 	});
 }
 

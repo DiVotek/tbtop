@@ -310,3 +310,51 @@ func TestNumberSignedShipsOnTheWire(t *testing.T) {
 		t.Fatalf("signed: got %v in %s", node.Options["signed"], raw)
 	}
 }
+
+// Laravel compares multiple_of in exact decimals (BigDecimal), so a price of
+// 19.99 is a multiple of 0.01, whether it comes as a string or a JSON number.
+func TestMultipleOfIsExactForDecimalSteps(t *testing.T) {
+	for _, value := range []any{"19.99", 19.99, "0.3", 0.3, "10", 10.0, "-4.5"} {
+		expectErrors(t, errorsOf(t, map[string]any{"price": value},
+			map[string][]string{"price": {"numeric", "multiple_of:0.01"}}), admin.ValidationErrors{})
+	}
+	for _, value := range []any{"19.995", 0.001, "abc"} {
+		got := errorsOf(t, map[string]any{"price": value}, map[string][]string{"price": {"multiple_of:0.01"}})
+		if len(got["price"]) == 0 || got["price"][0] != "The price field must be a multiple of 0.01." {
+			t.Fatalf("%v: got %v", value, got)
+		}
+	}
+	got := errorsOf(t, map[string]any{"price": "5"}, map[string][]string{"price": {"multiple_of:0"}})
+	if len(got["price"]) == 0 {
+		t.Fatalf("multiple_of:0 must fail, got %v", got)
+	}
+}
+
+// decimal:min[,max] counts the digits after the point as written, like Laravel.
+func TestDecimalRuleCountsPlaces(t *testing.T) {
+	pass := map[string][]any{
+		"decimal:2":   {"19.99", "-0.10", 19.99},
+		"decimal:0,2": {"19", "19.9", "19.99", "+.5", 20.0},
+		"decimal:1,3": {"1.5", "1.555"},
+	}
+	for rule, values := range pass {
+		for _, value := range values {
+			expectErrors(t, errorsOf(t, map[string]any{"price": value},
+				map[string][]string{"price": {rule}}), admin.ValidationErrors{})
+		}
+	}
+	cases := []struct {
+		rule  string
+		value any
+		msg   string
+	}{
+		{"decimal:2", "19.9", "The price field must have 2 decimal places."},
+		{"decimal:0,2", "19.999", "The price field must have 0-2 decimal places."},
+		{"decimal:0,2", "abc", "The price field must have 0-2 decimal places."},
+		{"decimal:0,2", "1e3", "The price field must have 0-2 decimal places."},
+	}
+	for _, c := range cases {
+		expectErrors(t, errorsOf(t, map[string]any{"price": c.value}, map[string][]string{"price": {c.rule}}),
+			admin.ValidationErrors{"price": {c.msg}})
+	}
+}

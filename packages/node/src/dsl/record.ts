@@ -112,7 +112,7 @@ export function seedDefaults(record: Record_, children: unknown[]): Record_ {
 }
 
 /** Layout containers are transparent; repeater rows are their own level. */
-function topLevelFields(children: unknown[]): Field[] {
+export function topLevelFields(children: unknown[]): Field[] {
 	const out: Field[] = [];
 	for (const child of children) {
 		if (!isConditionMet(child)) {

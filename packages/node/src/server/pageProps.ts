@@ -1,4 +1,4 @@
-import { materialize, Upload } from "../dsl";
+import { materialize } from "../dsl";
 import { buildBreadcrumbs } from "./chrome/breadcrumbs";
 import { asJson, type Json } from "./http";
 import { type Crumb, resolveText } from "./page";
@@ -8,7 +8,6 @@ import type { UploadOptions } from "./uploads/config";
 import { withUploadUrls } from "./uploads/urls";
 
 /** Top-level upload fields: the record keys PageController rewrites to `{path, url}`. */
-const uploadFields = (fields: unknown[]) => fields.filter((f): f is Upload => f instanceof Upload);
 
 /** The Inertia `admin/page` props, unchanged: the React client reads exactly this. */
 export interface AdminPageProps {
@@ -43,7 +42,7 @@ export async function buildPageProps(
 			await Promise.all(
 				forms.map(async ([name, form]) => [
 					name,
-					await withUploadUrls(form.recordData(), uploadFields(form.getFields()), scope),
+					await withUploadUrls(form.recordData(), form.includedChildren(), scope),
 				]),
 			),
 		),

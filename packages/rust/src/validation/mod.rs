@@ -33,6 +33,7 @@
 
 mod checks;
 mod data;
+mod decimal;
 mod engine;
 mod host;
 mod messages;

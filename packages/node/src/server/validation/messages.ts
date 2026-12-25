@@ -29,6 +29,7 @@ export const MESSAGES: Record<string, string> = {
 	"min.numeric": "The :attribute field must be at least :min.",
 	"min.string": "The :attribute field must be at least :min characters.",
 	multiple_of: "The :attribute field must be a multiple of :value.",
+	decimal: "The :attribute field must have :decimal decimal places.",
 	not_in: "The selected :attribute is invalid.",
 	not_regex: "The :attribute field format is invalid.",
 	numeric: "The :attribute field must be a number.",

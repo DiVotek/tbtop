@@ -45,6 +45,9 @@ pub enum Rule {
     Digits(usize),
     DigitsBetween(usize, usize),
     MultipleOf(f64),
+    /// `decimal:min[,max]` — the digits after the point, as written: exactly `min`, or
+    /// `min` to `max`.
+    Decimal(usize, Option<usize>),
     /// `gt:field` (or a numeric literal), compared by size like `min`/`max`.
     Gt(String),
     Gte(String),
@@ -191,6 +194,7 @@ impl Rule {
             Self::Digits(_) => "digits",
             Self::DigitsBetween(..) => "digits_between",
             Self::MultipleOf(_) => "multiple_of",
+            Self::Decimal(..) => "decimal",
             Self::Gt(_) => "gt",
             Self::Gte(_) => "gte",
             Self::Lt(_) => "lt",
@@ -245,6 +249,8 @@ impl Rule {
             Self::Between(a, b) => vec![format_num(*a), format_num(*b)],
             Self::Digits(d) => vec![d.to_string()],
             Self::DigitsBetween(a, b) => vec![a.to_string(), b.to_string()],
+            Self::Decimal(a, None) => vec![a.to_string()],
+            Self::Decimal(a, Some(b)) => vec![a.to_string(), b.to_string()],
             Self::Gt(p)
             | Self::Gte(p)
             | Self::Lt(p)
