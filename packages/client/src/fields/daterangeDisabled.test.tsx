@@ -8,6 +8,7 @@ import { wrapForStructure as wrap } from "../structure/testFixtures";
 import type { FormController } from "../structure/types";
 import { type DisabledRange, rangeMatchers } from "./daterangeDisabled";
 import { DaterangeForm, type DaterangeOptionsBag, type DaterangeValue } from "./daterangeField";
+import type { DepsBag } from "./fieldDependencies";
 
 const Wrap = wrap(() => new Response("{}"));
 
@@ -61,7 +62,7 @@ function dayButton(doc: Document, iso: string): HTMLButtonElement {
 describe("Daterange: deps-driven disabled ranges", () => {
 	test("a deps change refetches ranges and the newly disabled days are not selectable", async () => {
 		const queryRanges = mock(
-			async (_ctx: unknown, deps: Record<string, string>): Promise<DisabledRange[]> =>
+			async (_ctx: unknown, deps: DepsBag): Promise<DisabledRange[]> =>
 				deps.season === "winter" ? [{ from: "2026-03-10", to: "2026-03-20" }] : [],
 		);
 		const applied = { from: "2026-03-12", to: "2026-03-14" };
@@ -88,7 +89,7 @@ describe("Daterange: deps-driven disabled ranges", () => {
 
 	test("a late mount refetches ranges when the parent changed while unmounted", async () => {
 		const queryRanges = mock(
-			async (_ctx: unknown, _deps: Record<string, string>): Promise<DisabledRange[]> => [
+			async (_ctx: unknown, _deps: DepsBag): Promise<DisabledRange[]> => [
 				{ from: "2026-03-10", to: "2026-03-20" },
 			],
 		);
@@ -107,7 +108,7 @@ describe("Daterange: deps-driven disabled ranges", () => {
 
 	test("returning to the initial parent refetches after another key loaded", async () => {
 		const queryRanges = mock(
-			async (_ctx: unknown, _deps: Record<string, string>): Promise<DisabledRange[]> => [],
+			async (_ctx: unknown, _deps: DepsBag): Promise<DisabledRange[]> => [],
 		);
 		const { ctrls } = renderDaterange(
 			{ dependsOn: ["season"], disabledRanges: [], queryRanges },

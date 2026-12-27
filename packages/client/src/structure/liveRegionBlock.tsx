@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../data/envelope";
-import { readDeps, useFieldDependencies } from "../fields/fieldDependencies";
+import { type DepsBag, readDeps, useFieldDependencies } from "../fields/fieldDependencies";
 import type { RenderProps } from "../render/blockRegistry";
 import { useClientActionContext } from "./actionContext";
 import { AsyncErrorBox } from "./asyncErrorBox";
@@ -12,7 +12,7 @@ export interface LiveRegionOptions {
 	initialDeps?: Record<string, string>;
 	initial?: StructureNode[];
 	/** Injected at materialize time — never on the wire. */
-	query?: (ctx: ClientActionContext, deps: Record<string, string>) => Promise<StructureNode[]>;
+	query?: (ctx: ClientActionContext, deps: DepsBag) => Promise<StructureNode[]>;
 }
 
 /**

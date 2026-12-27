@@ -4,8 +4,8 @@ import { FieldSkeleton } from "../structure/defaults";
 import { AsyncOptionCombobox } from "./asyncOptionCombobox";
 import type { AsyncSingleOptionsBag } from "./asyncOptions";
 import { nullableCell } from "./cellHelpers";
-import { CreateAffordance } from "./createAffordance";
-import type { DependencyConfig, DependencyState } from "./fieldDependencies";
+import { bindCreateDeps, CreateAffordance } from "./createAffordance";
+import type { DependencyConfig } from "./fieldDependencies";
 import type { FieldCellProps, FieldFormProps } from "./fieldProps";
 import type { AffixOptions } from "./inputGroup";
 import { coerceSelectValue, type SelectCreateConfig } from "./selectShared";
@@ -112,13 +112,3 @@ export function RelationForm({
 }
 
 /** The dialog posts only the mini-form; a dependent relation's closure also needs the parents. */
-function bindCreateDeps(opts: RelationOptionsBag, dep: DependencyState): RelationOptionsBag {
-	const create = opts.create;
-	if (!create || !dep.hasDeps) {
-		return opts;
-	}
-	return {
-		...opts,
-		create: { ...create, post: (ctx, data) => create.post(ctx, data, dep.deps) },
-	};
-}

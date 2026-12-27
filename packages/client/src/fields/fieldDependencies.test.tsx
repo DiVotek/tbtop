@@ -5,8 +5,8 @@ import { FormControllerProvider } from "../structure/formContext";
 import { useFormController } from "../structure/formController";
 import { wrapForStructure as wrap } from "../structure/testFixtures";
 import type { FormController } from "../structure/types";
-import type { DependencyConfig, DependencyState } from "./fieldDependencies";
-import { useFieldDependencies } from "./fieldDependencies";
+import type { DependencyConfig, DependencyState, DepsBag } from "./fieldDependencies";
+import { readDeps, useFieldDependencies } from "./fieldDependencies";
 import { RelationForm, type RelationOptionsBag } from "./relationField";
 import { SelectForm } from "./selectField";
 import type { SelectMultiOptionsBag } from "./selectShared";
@@ -152,7 +152,7 @@ describe("useFieldDependencies", () => {
 
 interface RelCapture {
 	ctrls: FormController[];
-	deps?: Record<string, string>;
+	deps?: DepsBag;
 }
 
 function renderRelation(opts: RelationOptionsBag, initial: Record<string, unknown>) {
@@ -203,13 +203,11 @@ describe("RelationForm dependencies", () => {
 	});
 
 	test("queries with the parent value once the parent is set", async () => {
-		let capturedDeps: Record<string, string> | undefined;
-		const query = mock(
-			async (_ctx: unknown, _search: string, deps?: Record<string, string>) => {
-				capturedDeps = deps;
-				return ROWS;
-			},
-		);
+		let capturedDeps: DepsBag | undefined;
+		const query = mock(async (_ctx: unknown, _search: string, deps?: DepsBag) => {
+			capturedDeps = deps;
+			return ROWS;
+		});
 		const opts: RelationOptionsBag = {
 			query,
 			onLoad,
@@ -255,13 +253,11 @@ describe("RelationForm dependencies", () => {
 	});
 
 	test("keepValue refetches the selected label when deps change", async () => {
-		const loadedDeps: Array<Record<string, string> | undefined> = [];
-		const load = mock(
-			async (_ctx: unknown, value: string, deps?: Record<string, string>): Promise<Row> => {
-				loadedDeps.push(deps);
-				return onLoad(_ctx, value);
-			},
-		);
+		const loadedDeps: Array<DepsBag | undefined> = [];
+		const load = mock(async (_ctx: unknown, value: string, deps?: DepsBag): Promise<Row> => {
+			loadedDeps.push(deps);
+			return onLoad(_ctx, value);
+		});
 		const opts: RelationOptionsBag = {
 			query: mock(async () => ROWS),
 			onLoad: load,
@@ -305,8 +301,8 @@ describe("RelationForm dependencies", () => {
 
 describe("multiple select dependencies", () => {
 	test("keepValue resolves the chips again under the new parent and keeps them without one", async () => {
-		const asked: Array<Record<string, string> | undefined> = [];
-		const listed: Array<Record<string, string> | undefined> = [];
+		const asked: Array<DepsBag | undefined> = [];
+		const listed: Array<DepsBag | undefined> = [];
 		const options: SelectMultiOptionsBag = {
 			multiple: true,
 			query: async (_ctx, _search, deps) => {
@@ -360,5 +356,26 @@ describe("multiple select dependencies", () => {
 		);
 		expect(container.querySelector('[data-testid="chip-2"]')).not.toBeNull();
 		expect(listed.length).toBe(before);
+	});
+});
+
+describe("readDeps with a multi-value parent", () => {
+	test("a multiple select, checkbox list or tags parent sends its list", () => {
+		expect(readDeps(["tags"], { tags: ["a", 2, ""] })).toEqual({
+			deps: { tags: ["a", "2"] },
+			ready: true,
+		});
+	});
+
+	test("an empty list leaves the dependent waiting", () => {
+		expect(readDeps(["tags"], { tags: [] })).toEqual({ deps: {}, ready: false });
+	});
+
+	test("a daterange parent sends its filled ends", () => {
+		expect(readDeps(["period"], { period: { from: "2026-12-01", to: null } })).toEqual({
+			deps: { period: { from: "2026-12-01" } },
+			ready: true,
+		});
+		expect(readDeps(["period"], { period: { from: null, to: null } }).ready).toBe(false);
 	});
 });

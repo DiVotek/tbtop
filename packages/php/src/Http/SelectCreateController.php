@@ -12,7 +12,8 @@ use Tbtop\Admin\Dsl\RuleWalker;
  * POST {page-path}/select-create/{tbtopField}
  *
  * Validates the mini-form payload via RuleWalker, calls the field's
- * using() closure, and returns {value, label}.
+ * using() closure with the validated data and, for a dependent select, its
+ * parents' values (filtered to dependsOn()), and returns {value, label}.
  */
 final class SelectCreateController
 {
@@ -37,9 +38,11 @@ final class SelectCreateController
         $request->merge(DatetimeInput::normalize($request->all(), $field->creatableFields()));
         $validated = $request->validate($rules, [], $attributes);
 
+        $deps = DependencyPayload::read($request, $field->dependsOnFields());
+
         $closure = $field->creatableClosure();
         /** @var array{value: string, label: string} $result */
-        $result = $closure($validated);
+        $result = $closure($validated, $deps);
 
         return response()->json($result);
     }

@@ -53,6 +53,14 @@ function view(s: S) {
 					label: v.title,
 				})),
 			s
+				.select("squad")
+				.dependsOn(["team", "tags"])
+				.query(() => [])
+				.creatable([s.text("title").required()], (v, deps) => ({
+					value: v.title,
+					label: JSON.stringify(deps),
+				})),
+			s
 				.relation("manager_id")
 				.labelKey("name")
 				.query(() => memoryQuery(() => people)),
@@ -201,6 +209,14 @@ describe("page-scoped endpoints", () => {
 			value: "Ops",
 			label: "Ops",
 		});
+	});
+
+	test("select-create hands a dependent select's declared parents to creatable()", async () => {
+		const created = await call("select-create/squad", {
+			title: "Red",
+			deps: { team: "a", tags: ["x", "y"], other: "z" },
+		});
+		expect(created.body).toEqual({ value: "Red", label: '{"team":"a","tags":["x","y"]}' });
 	});
 
 	test("relation-search runs through the query driver", async () => {

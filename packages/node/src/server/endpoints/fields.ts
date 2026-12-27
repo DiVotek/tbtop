@@ -38,7 +38,8 @@ const selectCreate: Endpoint = {
 		const fields = field.creatableFields();
 		const options = { attributes: collectAttributes(fields), hostRules: ctx.options.hostRules };
 		const input = normalizeDatetimeInput(await readInput(ctx), fields);
-		return create(await validated(input, collectRules(fields), options));
+		const values = await validated(input, collectRules(fields), options);
+		return create(values, readDeps(input, field.dependsOnFields()));
 	},
 };
 

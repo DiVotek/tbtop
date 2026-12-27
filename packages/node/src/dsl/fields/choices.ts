@@ -1,4 +1,5 @@
 import { trans } from "../../i18n";
+import type { Deps } from "../dependencies";
 import { includes } from "../node";
 import { type Choice, choicesOf, type EnumSource, normalizeOptions } from "../options";
 import { Affixes } from "./affix";
@@ -99,9 +100,10 @@ export class InFilter<N extends string = string> extends Field<N, string[] | nul
 
 export type OptionRow = { value: unknown; label: string; display?: Choice["display"] };
 export type OptionsQuery = (
-	deps: Record<string, string>,
+	deps: Deps,
 	search: string,
 ) => OptionRow[] | Record<string, string> | Promise<OptionRow[] | Record<string, string>>;
+export type SelectCreate = (validated: Record<string, unknown>, deps: Deps) => unknown;
 export type ResolveLabel = (
 	value: string,
 ) => string | Omit<OptionRow, "value"> | null | Promise<string | Omit<OptionRow, "value"> | null>;
@@ -111,7 +113,7 @@ export class Select<N extends string = string, T = string> extends Field<N, T | 
 	readonly kind = "select";
 	private queryFn?: OptionsQuery;
 	private resolveFn?: ResolveLabel;
-	private createFn?: (validated: Record<string, unknown>) => unknown;
+	private createFn?: SelectCreate;
 	private createFields: Field[] = [];
 
 	/** `{value, label, description?, disabled?, display?}` entries, or an enum source. */
@@ -137,8 +139,11 @@ export class Select<N extends string = string, T = string> extends Field<N, T | 
 		return this;
 	}
 
-	/** Create options on the fly: a mini-form plus `(validated) => {value, label}`. */
-	creatable(fields: Field[], using: (validated: Record<string, unknown>) => unknown): this {
+	/**
+	 * Create options on the fly: a mini-form plus `(validated, deps) => {value, label}`;
+	 * `deps` holds the dependsOn() parents' values, as query() gets them.
+	 */
+	creatable(fields: Field[], using: SelectCreate): this {
 		this.createFn = using;
 		this.createFields = fields;
 		this.opts.create = { fields: fields.filter(includes).map((f) => f.toNode()) };
@@ -153,7 +158,7 @@ export class Select<N extends string = string, T = string> extends Field<N, T | 
 		return this.resolveFn;
 	}
 
-	creatableClosure(): ((validated: Record<string, unknown>) => unknown) | undefined {
+	creatableClosure(): SelectCreate | undefined {
 		return this.createFn;
 	}
 

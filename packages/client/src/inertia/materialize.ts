@@ -1,13 +1,9 @@
 import type { Translate } from "../i18n/i18n";
-import type {
-	ActionConfig,
-	ClientActionContext,
-	NodeMeta,
-	StructureNode,
-} from "../structure/types";
+import type { ActionConfig, NodeMeta, StructureNode } from "../structure/types";
 import { bindAutosave } from "./bindAutosave";
 import { collectFormFields } from "./collectConstraints";
 import { type ConditionAst, compileCondition } from "./conditionCompiler";
+import { bindCreatePost } from "./createEndpoint";
 import { compileFormSchema } from "./formSchema";
 import { materializeActionOptions } from "./materializeActions";
 import { routed, rowCtx } from "./materializeFieldPath";
@@ -227,13 +223,7 @@ function materializeSelect(node: StructureNode, ctx: WalkCtx): StructureNode {
 		...node,
 		options: {
 			...opts,
-			create: {
-				...create,
-				post: (actionCtx: ClientActionContext, data: Record<string, unknown>) =>
-					actionCtx.client
-						.post(`${ctx.basePath}/select-create/${fieldName}`, data)
-						.then((r) => r as { value: string; label: string }),
-			},
+			create: bindCreatePost(create, `${ctx.basePath}/select-create/${fieldName}`),
 		},
 	};
 }

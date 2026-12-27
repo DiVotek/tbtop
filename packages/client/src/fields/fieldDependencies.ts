@@ -37,9 +37,17 @@ export interface DependencyConfig {
 	whenParentEmpty?: "disabled" | "empty";
 }
 
+/**
+ * One parent's value as the server receives it: a scalar as a string, a
+ * multi-value parent (multiple select, checkbox list, tags) as a list of
+ * strings, a daterange ({from, to}) as a map of strings.
+ */
+export type DepValue = string | string[] | Record<string, string>;
+export type DepsBag = Record<string, DepValue>;
+
 export interface DependencyState {
 	hasDeps: boolean;
-	deps: Record<string, string>;
+	deps: DepsBag;
 	depsKey: string;
 	initialDepsKey: string;
 	ready: boolean;
@@ -66,9 +74,9 @@ export function scalarToString(raw: unknown): string {
  * "" forever: the region's deps key would never change and it would never
  * reload (and a dependent field would stay permanently disabled).
  */
-function readOne(name: string, data: Record<string, unknown>): string {
-	const direct = scalarToString(data[name]);
-	if (direct !== "" || name in data) {
+function readOne(name: string, data: Record<string, unknown>): DepValue {
+	const direct = depValue(data[name]);
+	if (isPresent(direct) || name in data) {
 		return direct;
 	}
 	const dot = name.indexOf(".");
@@ -82,19 +90,44 @@ function readOne(name: string, data: Record<string, unknown>): string {
 	return scalarToString((parent as Record<string, unknown>)[name.slice(dot + 1)]);
 }
 
+/**
+ * A parent's value for the deps payload. A list keeps its non-empty scalars,
+ * a map (a daterange's {from, to}) its non-empty scalar entries; before, both
+ * read as "" and a dependent of a multi-value parent stayed disabled forever.
+ */
+function depValue(raw: unknown): DepValue {
+	if (Array.isArray(raw)) {
+		return raw.map(scalarToString).filter((v) => v !== "");
+	}
+	if (raw !== null && typeof raw === "object") {
+		const entries = Object.entries(raw as Record<string, unknown>)
+			.map(([key, v]) => [key, scalarToString(v)] as const)
+			.filter(([, v]) => v !== "");
+		return Object.fromEntries(entries);
+	}
+	return scalarToString(raw);
+}
+
+function isPresent(value: DepValue): boolean {
+	if (typeof value === "string") {
+		return value !== "";
+	}
+	return Array.isArray(value) ? value.length > 0 : Object.keys(value).length > 0;
+}
+
 /** Shared with liveRegionBlock so a region's deps payload matches a dependent field's. */
 export function readDeps(
 	parents: string[],
 	data: Record<string, unknown>,
-): { deps: Record<string, string>; ready: boolean } {
-	const deps: Record<string, string> = {};
+): { deps: DepsBag; ready: boolean } {
+	const deps: DepsBag = {};
 	let ready = true;
 	for (const name of parents) {
 		const v = readOne(name, data);
-		if (v === "") {
-			ready = false;
-		} else {
+		if (isPresent(v)) {
 			deps[name] = v;
+		} else {
+			ready = false;
 		}
 	}
 	return { deps, ready };

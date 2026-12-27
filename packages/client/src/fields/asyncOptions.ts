@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useLatest } from "../lib/useLatest";
 import type { ClientActionContext } from "../structure/types";
+import type { DepsBag } from "./fieldDependencies";
 import type { StaticOption } from "./selectShared";
 
 /** Every async options endpoint takes deps alongside its primary argument. */
 type OptionsFetch<TArg, TResult> = (
 	ctx: ClientActionContext,
 	arg: TArg,
-	deps?: Record<string, string>,
+	deps?: DepsBag,
 ) => Promise<TResult>;
 
 export interface AsyncOptionsBase {
@@ -30,7 +31,7 @@ export interface AsyncMultiOptionsBag extends AsyncOptionsBase {
 /** The bag with the parents' values bound into query and onLoad. */
 export function bindDeps<TArg, TResult, TBag extends DepsFetches<TArg, TResult>>(
 	opts: TBag & DepsFetches<TArg, TResult>,
-	deps: Record<string, string>,
+	deps: DepsBag,
 ): TBag {
 	const { query, onLoad } = opts;
 	return {

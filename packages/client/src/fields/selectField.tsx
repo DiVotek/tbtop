@@ -4,7 +4,7 @@ import { FieldSkeleton } from "../structure/defaults";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { AsyncOptionCombobox } from "./asyncOptionCombobox";
 import type { OptionMap } from "./asyncOptions";
-import { CreateAffordance } from "./createAffordance";
+import { bindCreateDeps, CreateAffordance } from "./createAffordance";
 import type { DependencyState } from "./fieldDependencies";
 import { asString, type FieldCellProps, type FieldFormProps, fieldId } from "./fieldProps";
 import { InputGroup } from "./inputGroup";
@@ -230,6 +230,7 @@ function AsyncSingleSelectWithCreate(props: FieldFormProps<SelectValueType, Sele
 	return (
 		<CreateAffordance
 			{...props}
+			options={bindCreateDeps(opts, remote.dep)}
 			resolvedLabels={remote.labels}
 			onCreated={() => setRefetchKey((k) => k + 1)}
 		>

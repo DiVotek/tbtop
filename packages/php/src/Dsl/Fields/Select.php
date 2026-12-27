@@ -95,8 +95,9 @@ class Select extends Field
      * Allow creating a new option on the fly.
      *
      * $fields: form fields shown in the creation mini-form.
-     * $using: server closure fn(array $validated): array{value: string, label: string}
-     *         Must return ['value' => ..., 'label' => ...].
+     * $using: server closure fn(array $validated, array $deps): array{value: string, label: string}
+     *         Must return ['value' => ..., 'label' => ...]. $deps holds the
+     *         dependsOn() parents' values, as query() gets them.
      *
      * @param  list<Field>  $fields
      */
