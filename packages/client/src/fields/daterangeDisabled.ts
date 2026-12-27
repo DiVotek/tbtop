@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Matcher } from "react-day-picker";
 import type { ClientActionContext } from "../structure/types";
+import type { DepsBag } from "./fieldDependencies";
 
 /** Wire shape: ISO days (Y-m-d), both ends inclusive-disabled, at least one end set. */
 export interface DisabledRange {
@@ -9,10 +10,7 @@ export interface DisabledRange {
 }
 
 /** Injected at materialize time — never on the wire. */
-export type QueryRanges = (
-	ctx: ClientActionContext,
-	deps: Record<string, string>,
-) => Promise<DisabledRange[]>;
+export type QueryRanges = (ctx: ClientActionContext, deps: DepsBag) => Promise<DisabledRange[]>;
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -111,7 +109,7 @@ interface UseDisabledRangesArgs {
 	initial: DisabledRange[];
 	depsKey: string;
 	initialDepsKey: string;
-	deps: Record<string, string>;
+	deps: DepsBag;
 	query: QueryRanges | undefined;
 	ctx: ClientActionContext;
 }

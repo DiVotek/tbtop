@@ -39,6 +39,7 @@ const driver: SoftDeleteDriver<Q> = {
 			.execute(),
 	forceDelete: (keys) => db.deleteFrom("posts").where("id", "in", keys.map(Number)).execute(),
 	recordQuery: () => db.selectFrom("posts") as Q,
+	isTrashed: (row) => row.deleted_at != null,
 };
 
 const MINE = 1;
@@ -124,6 +125,32 @@ function state(id: number): "live" | "trashed" | "gone" {
 	}
 	return found.deleted_at === null ? "live" : "trashed";
 }
+
+describe("soft-delete row actions show only on trashed rows", () => {
+	test("rows carry _trashed and the row actions hide on live ones", async () => {
+		const res = await admin.handle(
+			new Request("http://x/admin/posts/tables/posts?tab=withTrashed"),
+		);
+		if (res === null) {
+			throw new TypeError("not an admin endpoint");
+		}
+		const rows = (await res.json()).data.data as { title: string; _trashed: boolean }[];
+		expect(Object.fromEntries(rows.map((r) => [r.title, r._trashed]))).toEqual({
+			Mine: true,
+			"Mine live": false,
+		});
+
+		const shown = await admin.handle(
+			new Request("http://x/admin/posts", { headers: { "x-inertia": "true" } }),
+		);
+		const wire = JSON.stringify(await shown?.clone().json());
+		const onlyTrashed = { op: "not", cond: { op: "truthy", field: "_trashed" } };
+		const hidden = [...wire.matchAll(/"hiddenIf":(\{[^}]*\{[^}]*\}\})/g)].map((m) =>
+			JSON.parse(m[1] ?? "null"),
+		);
+		expect(hidden).toEqual([onlyTrashed, onlyTrashed]);
+	});
+});
 
 describe("soft-delete actions keep the table scope (SoftDeletesScopeTest.php)", () => {
 	test("restoring a row outside the scope is a 404", async () => {

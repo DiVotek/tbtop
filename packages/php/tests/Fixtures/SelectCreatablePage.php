@@ -14,6 +14,9 @@ class SelectCreatablePage extends Page
     /** @var array<string, mixed>|null Captured validated payload for assertions. */
     public static ?array $created = null;
 
+    /** @var array<string, mixed>|null Captured deps of the dependent select. */
+    public static ?array $createdDeps = null;
+
     public static function path(): string
     {
         return 'select-create-page';
@@ -33,6 +36,19 @@ class SelectCreatablePage extends Page
                             static::$created = $validated;
 
                             return ['value' => '99', 'label' => $validated['name']];
+                        },
+                    ),
+                $s->select('tags')->multiple()->options([['value' => 'a', 'label' => 'A'], ['value' => 'b', 'label' => 'B']]),
+                $s->select('book_id')
+                    ->label('Book')
+                    ->dependsOn(['author_id', 'tags'])
+                    ->query(fn (array $deps) => [])
+                    ->creatable(
+                        fields: [$s->text('title')->label('Title')->required()],
+                        using: function (array $validated, array $deps): array {
+                            static::$createdDeps = $deps;
+
+                            return ['value' => '7', 'label' => $validated['title']];
                         },
                     ),
             ])->onSubmit(fn () => null),

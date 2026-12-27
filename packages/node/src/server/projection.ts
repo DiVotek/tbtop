@@ -13,8 +13,12 @@ export function projectRows(table: TableBuilder, rows: Row[], keyName: string): 
 	const meta = columns.flatMap((c) => [c, ...c.groupColumns()]);
 	const recordUrl = table.recordUrlResolver();
 	const groups = table.getGroupsColumn();
+	const trashed = table.trashedResolver();
 	return rows.map((row) => {
 		const out = projectRow(row, values, keyName);
+		if (trashed !== undefined) {
+			out._trashed = trashed(row);
+		}
 		if (groups !== null && dataGet(out, groups) === null) {
 			dataSet(out, groups, dataGet(row, groups));
 		}

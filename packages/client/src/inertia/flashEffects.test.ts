@@ -36,8 +36,10 @@ describe("executeFlashEffects: unsupported kinds", () => {
 			),
 		).not.toThrow();
 
-		expect(warn).toHaveBeenCalledTimes(2);
-		expect(warn.mock.calls[0]?.[0]).toContain("haltModal");
+		// haltModal is applied by the submit (settleSubmittedForm); only
+		// setFormData has no taker.
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn.mock.calls[0]?.[0]).toContain("setFormData");
 		expect(notify).not.toHaveBeenCalled();
 		warn.mockRestore();
 	});

@@ -7,6 +7,7 @@ uses(SelectCreateHttpTestCase::class);
 
 beforeEach(function (): void {
     SelectCreatablePage::$created = null;
+    SelectCreatablePage::$createdDeps = null;
 });
 
 it('Select create: happy path returns {value, label}', function (): void {
@@ -49,4 +50,13 @@ it('Select create: unknown field name returns 404', function (): void {
         '/admin/select-create-page/select-create/nonexistent_field',
         ['name' => 'Alice'],
     )->assertNotFound();
+});
+
+it('Select create: a dependent select hands its declared parents to the closure', function (): void {
+    $this->postJson('/admin/select-create-page/select-create/book_id', [
+        'title' => 'Dune',
+        'deps' => ['author_id' => 3, 'tags' => ['a', 'b'], 'other' => 'x'],
+    ])->assertOk()->assertExactJson(['value' => '7', 'label' => 'Dune']);
+
+    expect(SelectCreatablePage::$createdDeps)->toBe(['author_id' => '3', 'tags' => ['a', 'b']]);
 });

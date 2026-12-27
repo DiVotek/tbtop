@@ -1,7 +1,7 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import type { StructureNode } from "../structure/types";
 import type { AsyncMultiOptionsBag, AsyncSingleOptionsBag } from "./asyncOptions";
-import type { DependencyConfig } from "./fieldDependencies";
+import type { DependencyConfig, DepsBag } from "./fieldDependencies";
 import type { AffixOptions } from "./inputGroup";
 
 /**
@@ -33,7 +33,7 @@ export interface SelectCreateConfig {
 	post: (
 		ctx: unknown,
 		data: Record<string, unknown>,
-		deps?: Record<string, string>,
+		deps?: DepsBag,
 	) => Promise<{ value: string; label: string }>;
 }
 

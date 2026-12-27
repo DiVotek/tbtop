@@ -22,7 +22,7 @@ type Lookup struct {
 	Search string
 	// Keys, when set, asks for exactly these options and no others.
 	Keys  []string
-	Deps  map[string]string
+	Deps  Deps
 	Limit int
 }
 

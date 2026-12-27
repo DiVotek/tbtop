@@ -11,11 +11,11 @@ import {
 import { useClientActionContext } from "../structure/actionContext";
 import type { ClientActionContext, StructureNode } from "../structure/types";
 import { type AsyncOptionsBase, buildLabelMap, type OptionMap } from "./asyncOptions";
-import { readDeps } from "./fieldDependencies";
+import { type DepsBag, readDeps } from "./fieldDependencies";
 import { isAsync, valuesNeedingLookup } from "./summaryLabel";
 
 type Bag = Record<string, unknown>;
-type Deps = Record<string, string>;
+type Deps = DepsBag;
 
 /** Hands the labels an option field already knows to whoever titles a summary with them. */
 type LabelReport = (fieldName: string, labels: OptionMap) => void;

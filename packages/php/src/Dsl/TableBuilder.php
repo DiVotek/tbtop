@@ -58,6 +58,9 @@ final class TableBuilder implements JsonSerializable
 
     private ?Closure $reorderClosure = null;
 
+    /** softDeletes() row actions read `_trashed` on each row; never serialized. */
+    private bool $marksTrashed = false;
+
     private int $paginatePerPage = 25;
 
     /** @var list<int> */
@@ -513,6 +516,12 @@ final class TableBuilder implements JsonSerializable
         return $this;
     }
 
+    /** True when softDeletes() added row actions that read each row's `_trashed`. */
+    public function hasTrashedMarker(): bool
+    {
+        return $this->marksTrashed;
+    }
+
     /** Reorder column when reordering is enabled, else null. */
     public function reorderColumn(): ?string
     {
@@ -600,7 +609,8 @@ final class TableBuilder implements JsonSerializable
      * already set, so call this AFTER your own tabs()/rowActions()/bulkActions().
      *
      * The active tab lands first so it is the default; the global SoftDeletes
-     * scope hides trashed rows until the consumer switches tabs.
+     * scope hides trashed rows until the consumer switches tabs. Restore and
+     * force delete show only on trashed rows: each row carries `_trashed`.
      *
      * @param  class-string  $model  A model using the SoftDeletes trait.
      * @param  array{rowActions?: bool, bulkActions?: bool, tabs?: bool}  $options
@@ -614,7 +624,13 @@ final class TableBuilder implements JsonSerializable
         }
         if ($opts['rowActions']) {
             $existing = $this->opts['rowActions'] ?? [];
-            $this->opts['rowActions'] = [...$existing, RestoreAction::make($s, $model), ForceDeleteAction::make($s, $model)];
+            $onlyTrashed = Cond::not(Cond::truthy('_trashed'));
+            $this->opts['rowActions'] = [
+                ...$existing,
+                RestoreAction::make($s, $model)->hiddenIf($onlyTrashed),
+                ForceDeleteAction::make($s, $model)->hiddenIf($onlyTrashed),
+            ];
+            $this->marksTrashed = true;
         }
         if ($opts['bulkActions']) {
             $existing = $this->opts['bulkActions'] ?? [];

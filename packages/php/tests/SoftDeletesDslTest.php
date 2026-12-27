@@ -44,6 +44,14 @@ it('appends restore + forceDelete row actions with correct color/spec/confirm', 
         ]);
 });
 
+it('hides the restore + forceDelete row actions on live rows', function (): void {
+    $actions = collect(softDeletesTableOptions(fn ($s, $table) => null)['rowActions'])->keyBy('name');
+    $onlyTrashed = ['op' => 'not', 'cond' => ['op' => 'truthy', 'field' => '_trashed']];
+
+    expect($actions['restore']['meta']['hiddenIf'])->toBe($onlyTrashed)
+        ->and($actions['forceDelete']['meta']['hiddenIf'])->toBe($onlyTrashed);
+});
+
 it('appends restore + forceDelete bulk actions needing the selection', function (): void {
     $bulk = softDeletesTableOptions(fn ($s, $table) => null)['bulkActions'];
     $byName = collect($bulk)->keyBy('name');

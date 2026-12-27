@@ -30,12 +30,16 @@ final class ColumnProjection
         $valueColumns = self::valueColumns($columns);
         $meta = self::metaColumns($columns);
         $groupsColumn = $table->getGroupsColumn();
+        $marksTrashed = $table->hasTrashedMarker();
 
         $out = [];
         foreach ($rows as $row) {
             $projected = self::projectRow($row, $valueColumns);
             self::attachKey($projected, $row);
             self::attachGroupKey($projected, $row, $groupsColumn);
+            if ($marksTrashed && $row instanceof Model && method_exists($row, 'trashed')) {
+                data_set($projected, '_trashed', (bool) $row->trashed());
+            }
             if ($recordUrl !== null) {
                 data_set($projected, '_recordUrl', $recordUrl($row));
             }

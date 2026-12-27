@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../data/envelope";
-import { readDeps, useFieldDependencies } from "../fields/fieldDependencies";
+import { type DepsBag, readDeps, useFieldDependencies } from "../fields/fieldDependencies";
 import type { RenderProps } from "../render/blockRegistry";
 import { useClientActionContext } from "./actionContext";
 import { AsyncErrorBox } from "./asyncErrorBox";
@@ -9,10 +9,10 @@ import type { ClientActionContext, StructureNode } from "./types";
 export interface LiveRegionOptions {
 	dependsOn?: string[];
 	/** Deps the server rendered `initial` with — see the mount check below. */
-	initialDeps?: Record<string, string>;
+	initialDeps?: Record<string, unknown>;
 	initial?: StructureNode[];
 	/** Injected at materialize time — never on the wire. */
-	query?: (ctx: ClientActionContext, deps: Record<string, string>) => Promise<StructureNode[]>;
+	query?: (ctx: ClientActionContext, deps: DepsBag) => Promise<StructureNode[]>;
 }
 
 /**

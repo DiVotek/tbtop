@@ -233,6 +233,7 @@ impl TabletopAdmin {
         ctx.user = user;
         ctx.locale = locale;
         ctx.content_locales = self.config.content_locales.clone();
+        ctx.unsaved_guard = self.config.unsaved_guard;
         ctx.page_urls = self.page_urls();
         if let Some(ref cfg) = self.ability_configurer {
             cfg(&ctx);

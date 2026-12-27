@@ -337,10 +337,17 @@ func (s *S) confirmForce(a *ActionBuilder) *ActionBuilder {
 		Confirm(s.trans("force_delete.confirm.title"), s.trans("force_delete.confirm.body"))
 }
 
+// DeletedAtColumn is a SoftDeleteDriver that names its deleted-at column
+// (SQLSoftDeletes does): SoftDeletes then shows restore and force delete only on
+// trashed rows, each row carrying `_trashed`.
+type DeletedAtColumn interface {
+	DeletedAtColumn() string
+}
+
 // SoftDeletes prepends Active / Trashed / All tabs and appends restore and force-delete
 // row and bulk actions; call it after the table's own Tabs, RowActions and BulkActions.
-// The restore and force-delete row actions show on live rows too, where the
-// server refuses them.
+// With a driver that is a DeletedAtColumn the row actions show only on trashed rows;
+// with any other they show on live rows too, where the server refuses them.
 func (s *S) SoftDeletes(table *TableBuilder, driver SoftDeleteDriver) *TableBuilder {
 	if driver == nil {
 		panic(fmt.Sprintf("admin: SoftDeletes on table %q needs a driver", table.name))
@@ -351,7 +358,14 @@ func (s *S) SoftDeletes(table *TableBuilder, driver SoftDeleteDriver) *TableBuil
 		NewTab("withTrashed").Label(s.trans("table.tabs.all")).Query(driver.WithTrashed),
 	}
 	table.Tabs(append(tabs, table.tabs...)...)
-	rowActions := append(nodeList(table.opts["rowActions"]), s.RestoreAction(driver), s.ForceDeleteAction(driver))
+	restore, forceDelete := s.RestoreAction(driver), s.ForceDeleteAction(driver)
+	if named, ok := driver.(DeletedAtColumn); ok && named.DeletedAtColumn() != "" {
+		table.trashedColumn = named.DeletedAtColumn()
+		onlyTrashed := CondNot(CondTruthy("_trashed"))
+		restore.HiddenIf(onlyTrashed)
+		forceDelete.HiddenIf(onlyTrashed)
+	}
+	rowActions := append(nodeList(table.opts["rowActions"]), restore, forceDelete)
 	bulkActions := append(nodeList(table.opts["bulkActions"]), s.BulkRestoreAction(driver), s.BulkForceDeleteAction(driver))
 
 	return table.RowActions(rowActions...).BulkActions(bulkActions...)

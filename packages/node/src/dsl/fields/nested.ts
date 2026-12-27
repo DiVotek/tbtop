@@ -1,3 +1,4 @@
+import type { Deps } from "../dependencies";
 import { includes } from "../node";
 import { Affixes } from "./affix";
 import { DatabaseRules, Dependencies, mixin } from "./concerns";
@@ -51,11 +52,11 @@ export class Repeater<N extends string = string, R = Record<string, unknown>> ex
 	}
 }
 
-export type RelationQuery = (deps: Record<string, string>) => unknown;
+export type RelationQuery = (deps: Deps) => unknown;
 /** Saves the mini-form's record and returns it as a row carrying its key and label column. */
 export type RelationCreate = (
 	validated: Record<string, unknown>,
-	deps: Record<string, string>,
+	deps: Deps,
 ) => Record<string, unknown> | Promise<Record<string, unknown>>;
 
 /** Pick a related record by key, searching its label column (Relation.php). */

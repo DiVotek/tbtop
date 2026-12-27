@@ -133,7 +133,35 @@ func fieldRules(ctx *Ctx, field Field, key string) map[string][]string {
 		entries = []string{"nullable"}
 	}
 
-	return map[string][]string{key: entries}
+	return map[string][]string{key: withTemporalRules(field, entries)}
+}
+
+// withTemporalRules checks a date's MinDate/MaxDate and a daterange's order on
+// the server too: the picker enforces them, a crafted request does not.
+func withTemporalRules(field Field, entries []string) []string {
+	switch f := field.(type) {
+	case *DaterangeField:
+		return append(append([]string{}, entries...), "daterange_order")
+	case *DateField:
+		bounds := []string{}
+		if min, ok := f.opts["minDate"].(string); ok {
+			bounds = append(bounds, "after_or_equal:"+min)
+		}
+		if max, ok := f.opts["maxDate"].(string); ok {
+			bounds = append(bounds, "before_or_equal:"+max)
+		}
+		if len(bounds) == 0 {
+			return entries
+		}
+		out := append([]string{}, entries...)
+		if !slices.ContainsFunc(out, demandsValue) {
+			out = append(out, "nullable")
+		}
+
+		return append(out, bounds...)
+	}
+
+	return entries
 }
 
 func translatableRules(ctx *Ctx, field Field, key string) map[string][]string {

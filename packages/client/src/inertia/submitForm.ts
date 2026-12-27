@@ -88,6 +88,7 @@ function visitOptions(input: VisitInput): VisitOptions {
 				secretFields: secretFieldNames(node),
 				commit: submission?.commit,
 				finish: submission?.finish,
+				modal: ctx.modal,
 			});
 			resolve();
 		},

@@ -278,6 +278,14 @@ async fn a_creatable_handler_gets_the_validated_fields_and_the_deps() {
     created.assert_ok();
     assert_eq!(created.json()["label"], r#""Lviv" for "Ada""#);
 
+    // A multi-value parent reaches the closure as its list.
+    let listed = app
+        .post("/admin/greeting/select-create/city")
+        .json(json!({ "label": "Lviv", "deps": { "name": ["Ada", "Bo"] } }))
+        .await;
+    listed.assert_ok();
+    assert_eq!(listed.json()["label"], r#""Lviv" for ["Ada","Bo"]"#);
+
     app.post("/admin/greeting/select-create/city")
         .json(json!({ "deps": { "name": "Ada" } }))
         .await

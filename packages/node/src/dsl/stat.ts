@@ -1,10 +1,10 @@
+import { checkedPollSeconds, resolvePollSeconds } from "./chart";
 import type { Field } from "./fields/field";
 import { oneOf, resolvedMeta } from "./meta";
 import { HasWhen, mixin, WithMeta } from "./mixin";
 import { Node } from "./node";
 
 const SEMANTIC = ["success", "warning", "danger"];
-const MIN_POLL_SECONDS = 5;
 
 export type StatParams = Record<string, unknown>;
 type Lazy<T> = T | ((params: StatParams) => T | Promise<T>);
@@ -14,7 +14,7 @@ export class Stat {
 	private valueOf: Lazy<unknown> = null;
 	private opts: Record<string, unknown> = {};
 	private tail: Record<string, unknown> = {};
-	private pollSeconds: number | null = null;
+	private pollSeconds: number | (() => number) | null = null;
 	private paramList: Field[] = [];
 	private metaBag: Record<string, unknown> = {};
 
@@ -88,12 +88,14 @@ export class Stat {
 		return this;
 	}
 
-	/** Re-resolve the value every N seconds (at least 5) from the data endpoint. */
-	poll(seconds: number): this {
-		if (seconds < MIN_POLL_SECONDS) {
-			throw new Error(`Stat poll interval must be at least ${MIN_POLL_SECONDS} seconds.`);
-		}
-		this.pollSeconds = seconds;
+	/**
+	 * Re-resolve the value every N seconds (a whole number, at least 5) from
+	 * the data endpoint. A function's result is checked against the floor when
+	 * the node is built.
+	 */
+	poll(seconds: number | (() => number)): this {
+		this.pollSeconds =
+			typeof seconds === "function" ? seconds : checkedPollSeconds("Stat", seconds);
 		return this;
 	}
 
@@ -162,7 +164,8 @@ export class Stat {
 		options.sparklineColor = o.sparklineColor;
 		options.url = o.url;
 		options.newTab = o.url === undefined ? undefined : o.newTab;
-		options.poll = this.pollSeconds ?? undefined;
+		options.poll =
+			this.pollSeconds === null ? undefined : resolvePollSeconds("Stat", this.pollSeconds);
 		if (this.paramList.length > 0) {
 			options.params = this.paramList.map((f) => f.toNode());
 		}

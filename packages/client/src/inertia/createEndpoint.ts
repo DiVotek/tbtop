@@ -1,3 +1,4 @@
+import type { DepsBag } from "../fields/fieldDependencies";
 import type { ClientActionContext } from "../structure/types";
 
 type Bag = Record<string, unknown>;
@@ -9,7 +10,7 @@ type Bag = Record<string, unknown>;
 export function bindCreatePost(create: Bag, endpoint: string): Bag {
 	return {
 		...create,
-		post: (actionCtx: ClientActionContext, data: Bag, deps?: Record<string, string>) =>
+		post: (actionCtx: ClientActionContext, data: Bag, deps?: DepsBag) =>
 			actionCtx.client.post(endpoint, { ...data, deps }),
 	};
 }

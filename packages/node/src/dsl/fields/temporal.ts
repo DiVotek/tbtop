@@ -1,4 +1,4 @@
-import { dependencyValues } from "../dependencies";
+import { type Deps, dependencyValues } from "../dependencies";
 import { formatPhpDate } from "../phpDate";
 import { Dependencies, mixin } from "./concerns";
 import { Field } from "./field";
@@ -77,7 +77,7 @@ export class Time<N extends string = string> extends Field<N, string | null> {
 }
 
 export type DayRange = { from: string | null; to: string | null };
-export type RangesFn = (deps: Record<string, string>) => DayRange[];
+export type RangesFn = (deps: Deps) => DayRange[];
 
 /** Date range; the value is `{from?, to?}` (Daterange.php). */
 export class Daterange<N extends string = string> extends Field<
@@ -86,7 +86,7 @@ export class Daterange<N extends string = string> extends Field<
 > {
 	readonly kind = "daterange";
 	private rangesFn?: RangesFn;
-	private initialDeps: Record<string, string> = {};
+	private initialDeps: Deps = {};
 
 	/** Deps-driven disabled day ranges, both ends inclusive; a null end is open. */
 	disabledRanges(fn: RangesFn): this {

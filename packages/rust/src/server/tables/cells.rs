@@ -121,6 +121,9 @@ async fn validate_cell(
 struct ReorderBody {
     #[serde(default)]
     ids: Vec<Value>,
+    /// Rows on the pages before this one, `(page - 1) * per_page`; absent is 0.
+    #[serde(default)]
+    offset: u64,
 }
 
 pub(crate) async fn reorder(
@@ -135,9 +138,11 @@ pub(crate) async fn reorder(
             "Table is not reorderable.",
         ));
     };
-    let ReorderBody { ids } = serde_json::from_value(Value::Object(body))?;
+    let ReorderBody { ids, offset } = serde_json::from_value(Value::Object(body))?;
     let driver = driver(&page, &table)?;
-    driver.reorder(source(&table), &column, &ids).await?;
+    driver
+        .reorder(source(&table), &column, &ids, offset)
+        .await?;
     let effects = Effects::new().refresh_table(&table.name).to_value();
     Ok(Json(json!({ "effects": effects })).into_response())
 }

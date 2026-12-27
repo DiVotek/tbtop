@@ -95,7 +95,10 @@ async function findRow(ctx: EndpointCtx, query: unknown, id: unknown): Promise<R
 	return row;
 }
 
-/** POST tables/{name}/reorder: ids checked against the scope, then reorderable()'s `using` or each id's index to the column. */
+/**
+ * POST tables/{name}/reorder: ids checked against the scope, then reorderable()'s
+ * `using`, or each id's position (the page offset plus its index) to the column.
+ */
 const reorder: Endpoint = {
 	method: "POST",
 	pattern: ["tables", ":name", "reorder"],
@@ -107,7 +110,11 @@ const reorder: Endpoint = {
 		}
 		const body = await validated(
 			await readInput(ctx),
-			{ ids: ["required", "array", "min:1"], "ids.*": ["required", "distinct"] },
+			{
+				ids: ["required", "array", "min:1"],
+				"ids.*": ["required", "distinct"],
+				offset: ["sometimes", "integer", "min:0"],
+			},
 			{},
 		);
 		const ids = (body.ids as unknown[]).filter((id): id is string | number =>
@@ -126,8 +133,9 @@ const reorder: Endpoint = {
 		if (using !== undefined) {
 			return effectsBody(await using(ids, query), fallback);
 		}
+		const offset = Number(body.offset ?? 0);
 		for (const [index, id] of ids.entries()) {
-			await driver.update(query, id, { [column]: index });
+			await driver.update(query, id, { [column]: offset + index });
 		}
 		return effectsBody(undefined, fallback);
 	},

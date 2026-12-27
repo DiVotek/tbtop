@@ -120,6 +120,7 @@ type TableBuilder struct {
 	source         *TableSource
 	driver         any
 	selects        []string
+	trashedColumn  string
 	model          *modelSource
 	recordURLType  reflect.Type
 }
@@ -723,6 +724,10 @@ func (t *TableBuilder) Selects(columns ...string) *TableBuilder {
 
 // ExtraSelects are the Selects columns.
 func (t *TableBuilder) ExtraSelects() []string { return t.selects }
+
+// TrashedColumn is the deleted-at column SoftDeletes reads so each row ships
+// `_trashed`; "" when no row action needs it.
+func (t *TableBuilder) TrashedColumn() string { return t.trashedColumn }
 
 // assertUntyped panics when a TableFor table is given what its model decides.
 func (t *TableBuilder) assertUntyped(method, instead string) {

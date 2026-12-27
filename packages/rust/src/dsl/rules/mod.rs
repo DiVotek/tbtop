@@ -69,6 +69,9 @@ pub enum Rule {
     Before(String),
     AfterOrEqual(String),
     BeforeOrEqual(String),
+    /// A daterange's `to` may not come before its `from`; an open end passes. The
+    /// rule walker adds it to every daterange (DaterangeOrder.php).
+    DaterangeOrder,
     Alpha,
     AlphaNum,
     AlphaDash,
@@ -212,6 +215,7 @@ impl Rule {
             Self::Before(_) => "before",
             Self::AfterOrEqual(_) => "after_or_equal",
             Self::BeforeOrEqual(_) => "before_or_equal",
+            Self::DaterangeOrder => "daterange_order",
             Self::Alpha => "alpha",
             Self::AlphaNum => "alpha_num",
             Self::AlphaDash => "alpha_dash",

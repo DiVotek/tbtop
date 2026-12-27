@@ -1,4 +1,5 @@
 import type { DisabledRange } from "../fields/daterangeDisabled";
+import type { DepsBag } from "../fields/fieldDependencies";
 import type { ClientActionContext, StructureNode } from "../structure/types";
 
 type Bag = Record<string, unknown>;
@@ -19,7 +20,7 @@ export function materializeDaterange(node: StructureNode, basePath: string): Str
 		...node,
 		options: {
 			...opts,
-			queryRanges: (actionCtx: ClientActionContext, deps: Record<string, string>) =>
+			queryRanges: (actionCtx: ClientActionContext, deps: DepsBag) =>
 				actionCtx.client.post(endpoint, { deps }).then(readRanges),
 		},
 	};

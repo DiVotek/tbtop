@@ -10,7 +10,7 @@ import type { TableColumn } from "../types";
 import { CellAffixes } from "./cellAffix";
 import { ImageCell, LinkCell } from "./cellHelpers";
 import { cellWidthStyle, useColumnSizing } from "./columnResize";
-import { formatColumnValue } from "./columnValueFormat";
+import { cellText, formatColumnValue } from "./columnValueFormat";
 import { EditableCell } from "./editableCell";
 import { RecordLink, type RecordLinkTarget } from "./recordLink";
 import { useStickyCell } from "./stickyColumns";
@@ -197,7 +197,7 @@ function CellInner({
 			{col.copyable ? (
 				<span className="inline-flex items-center gap-1">
 					{withTooltip}
-					<CopyButton value={String(row[col.name] ?? "")} copyable={col.copyable} />
+					<CopyButton value={cellText(row[col.name])} copyable={col.copyable} />
 				</span>
 			) : (
 				withTooltip

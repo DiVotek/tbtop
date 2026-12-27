@@ -303,6 +303,7 @@ async fn reorder_is_one_transaction() {
             &"posts".into(),
             "sort",
             &[json!(3), json!(1), json!(4), json!(2)],
+            0,
         )
         .await
         .unwrap();
@@ -310,10 +311,35 @@ async fn reorder_is_one_transaction() {
 
     // The missing id fails after two writes, and both roll back.
     let failed = driver
-        .reorder(&"posts".into(), "sort", &[json!(2), json!(4), json!(99)])
+        .reorder(&"posts".into(), "sort", &[json!(2), json!(4), json!(99)], 0)
         .await;
     assert!(matches!(failed, Err(DriverError::RecordNotFound { .. })));
     assert_eq!(order(driver).await, [3, 1, 4, 2]);
+}
+
+/// A reorder on page 2 writes after page 1's positions, not over them.
+#[tokio::test]
+async fn reorder_with_an_offset_writes_after_the_previous_pages() {
+    let driver = driver().await;
+    driver
+        .reorder(&"posts".into(), "sort", &[json!(2), json!(1)], 10)
+        .await
+        .unwrap();
+    let sort = |id: i64| {
+        let driver = driver.clone();
+        async move {
+            let rows = driver
+                .query(&"posts".into(), &TableQuery::new())
+                .await
+                .unwrap();
+            rows.rows
+                .iter()
+                .find(|r| r["id"] == json!(id))
+                .map(|r| r["sort"].clone())
+        }
+    };
+    assert_eq!(sort(2).await, Some(json!(11)));
+    assert_eq!(sort(1).await, Some(json!(12)));
 }
 
 #[tokio::test]

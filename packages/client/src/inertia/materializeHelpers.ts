@@ -1,5 +1,6 @@
 import type { QueryParams } from "../data/client";
 import { unwrapData } from "../data/envelope";
+import type { DepsBag } from "../fields/fieldDependencies";
 import type { OptionDisplay, StaticOption } from "../fields/selectShared";
 import { isBag } from "../lib/isBag";
 import type { ClientActionContext, ListQueryParams, StructureNode } from "../structure/types";
@@ -64,7 +65,7 @@ function readOption(response: unknown): OptionRow {
 /** Search half of an async options bag — identical for single and multiple. */
 function asyncSearchBag(endpoint: string): Bag {
 	return {
-		query: (actionCtx: ClientActionContext, search: string, deps?: Record<string, string>) =>
+		query: (actionCtx: ClientActionContext, search: string, deps?: DepsBag) =>
 			actionCtx.client.post(endpoint, { search, deps }).then(readOptions),
 		optionLabel: (row: unknown) => toOptionRow(row).label,
 		optionValue: (row: unknown) => toOptionRow(row).value,
@@ -82,7 +83,7 @@ function asyncSearchBag(endpoint: string): Bag {
 function asyncOptionsBag(endpoint: string): Bag {
 	return {
 		...asyncSearchBag(endpoint),
-		onLoad: (actionCtx: ClientActionContext, value: string, deps?: Record<string, string>) =>
+		onLoad: (actionCtx: ClientActionContext, value: string, deps?: DepsBag) =>
 			actionCtx.client.post(endpoint, { value, deps }).then(readOption),
 	};
 }
@@ -96,7 +97,7 @@ function asyncOptionsBag(endpoint: string): Bag {
 function asyncMultiOptionsBag(endpoint: string): Bag {
 	return {
 		...asyncSearchBag(endpoint),
-		onLoad: (actionCtx: ClientActionContext, values: string[], deps?: Record<string, string>) =>
+		onLoad: (actionCtx: ClientActionContext, values: string[], deps?: DepsBag) =>
 			actionCtx.client.post(endpoint, { values, deps }).then(readOptions),
 	};
 }

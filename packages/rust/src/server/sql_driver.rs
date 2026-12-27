@@ -433,18 +433,20 @@ impl QueryDriver for SqlDriver {
         Self::write(&target, values, &schema, id).await
     }
 
-    /// Writes positions `1..=n` in one transaction: a missing id rolls every write back.
+    /// Writes positions `offset + 1..=offset + n` in one transaction: a missing id
+    /// rolls every write back.
     async fn reorder(
         &self,
         source: &TableSource,
         column: &str,
         ordered_ids: &[Value],
+        offset: u64,
     ) -> Result<(), DriverError> {
         let (connection, schema) = self.resolve(source).await?;
         let kind = schema.column(column)?;
         let mut writes = Vec::with_capacity(ordered_ids.len());
         for (index, id) in ordered_ids.iter().enumerate() {
-            let position = Value::from(index + 1);
+            let position = Value::from(offset + index as u64 + 1);
             let value = coerce_write(kind, schema.driver, column, &position)?;
             writes.push((Self::keyed(&connection, &schema, id)?, value, id));
         }

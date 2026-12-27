@@ -43,6 +43,7 @@ export class TableBuilder<Q = unknown> {
 	private recordUrlFn?: (row: Row) => unknown;
 	private queryFn?: () => Q;
 	private reorderFn?: ReorderUsing<Q>;
+	private trashedFn?: (row: Row) => boolean;
 	private perPage = 25;
 	private perPageOptions = [10, 25, 50, 100];
 	private simple = false;
@@ -389,6 +390,19 @@ export class TableBuilder<Q = unknown> {
 
 	recordUrlResolver(): ((row: Row) => unknown) | undefined {
 		return this.recordUrlFn;
+	}
+
+	/**
+	 * Each row ships `_trashed: fn(row)`; softDeletes() sets it so restore and
+	 * force delete show only on trashed rows. Never serialized.
+	 */
+	marksTrashed(fn: (row: Row) => boolean): this {
+		this.trashedFn = fn;
+		return this;
+	}
+
+	trashedResolver(): ((row: Row) => boolean) | undefined {
+		return this.trashedFn;
 	}
 
 	tabObjects(): Tab<Q>[] {

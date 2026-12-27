@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "../i18n/i18n";
 import type { OptionMap } from "./asyncOptions";
+import type { DependencyState } from "./fieldDependencies";
 import { type AffixOptions, InputGroup } from "./inputGroup";
 import { SelectCreateDialog } from "./selectCreateDialog";
 import type { SelectCreateConfig, StaticOption } from "./selectShared";
@@ -76,4 +77,22 @@ export function CreateAffordance({
 			)}
 		</div>
 	);
+}
+
+/**
+ * A dependent field's create mini-form posts its parents' values too, so the
+ * creatable() closure can set the parent: shared by select and relation.
+ */
+export function bindCreateDeps<T extends { create?: SelectCreateConfig }>(
+	opts: T,
+	dep: DependencyState,
+): T {
+	const create = opts.create;
+	if (!create || !dep.hasDeps) {
+		return opts;
+	}
+	return {
+		...opts,
+		create: { ...create, post: (ctx, data) => create.post(ctx, data, dep.deps) },
+	};
 }

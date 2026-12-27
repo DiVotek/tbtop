@@ -3,6 +3,7 @@ import { Select } from "./fields/choices";
 import { Field } from "./fields/field";
 import { Upload } from "./fields/files";
 import { NumberField } from "./fields/numbers";
+import { DateField, Daterange } from "./fields/temporal";
 import { isConditionMet } from "./inclusion";
 import { Node } from "./node";
 import { numericRule } from "./numericRule";
@@ -128,7 +129,27 @@ function fromField(field: Field, prefix: string): Rules {
 		return splitRules(key, entries, []);
 	}
 	// Rule-less fields get a permissive baseline so they stay in the validated payload.
-	return { [key]: entries.length === 0 ? ["nullable"] : entries };
+	return { [key]: temporalRules(field, entries.length === 0 ? ["nullable"] : entries) };
+}
+
+/**
+ * A date's minDate()/maxDate() and a daterange's order, checked on the server
+ * too: the picker enforces them, a crafted request does not (RuleWalker.php).
+ */
+function temporalRules(field: Field, entries: string[]): string[] {
+	if (field instanceof Daterange) {
+		return [...entries, "daterange_order"];
+	}
+	if (!(field instanceof DateField)) {
+		return entries;
+	}
+	const min = field.optionValue("minDate");
+	const max = field.optionValue("maxDate");
+	const bounds = [
+		...(typeof min === "string" ? [`after_or_equal:${min}`] : []),
+		...(typeof max === "string" ? [`before_or_equal:${max}`] : []),
+	];
+	return bounds.length === 0 ? entries : [...nullableUnlessDemanded(entries), ...bounds];
 }
 
 function translatableRules(field: Field, key: string): Rules {

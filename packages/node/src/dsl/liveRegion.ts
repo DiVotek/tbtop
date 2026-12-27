@@ -1,4 +1,4 @@
-import { dependencyValues } from "./dependencies";
+import { type Deps, dependencyValues } from "./dependencies";
 import { Field } from "./fields/field";
 import { resolvedMeta } from "./meta";
 import { HasWhen, mixin, WithMeta } from "./mixin";
@@ -6,7 +6,7 @@ import { includes, Node } from "./node";
 import { S } from "./s";
 import { descendants } from "./walk";
 
-export type RegionRender = (deps: Record<string, string>, s: S) => unknown;
+export type RegionRender = (deps: Deps, s: S) => unknown;
 
 /**
  * Server-rendered region that re-renders when declared form fields change
@@ -16,7 +16,7 @@ export type RegionRender = (deps: Record<string, string>, s: S) => unknown;
 export class LiveRegion {
 	private deps: string[] = [];
 	private renderFn?: RegionRender;
-	private initialDeps: Record<string, string> = {};
+	private initialDeps: Deps = {};
 	private metaBag: Record<string, unknown> = {};
 
 	constructor(readonly name: string) {}

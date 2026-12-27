@@ -44,6 +44,24 @@ it('Reorder: happy path writes sort_order to index order and returns refreshTabl
     expect(EcPost::where('title', 'b')->value('sort_order'))->toBe(2);
 });
 
+it('Reorder: a page offset writes positions after the previous pages', function (): void {
+    // Page 2 of a one-row-per-page table: its rows sit after page 1's.
+    $ids = reorderIdsByTitle(['b', 'a']);
+
+    $this->postJson('/admin/reorder-posts/tables/ecposts/reorder', ['ids' => $ids, 'offset' => 10])
+        ->assertOk();
+
+    expect(EcPost::where('title', 'b')->value('sort_order'))->toBe(10);
+    expect(EcPost::where('title', 'a')->value('sort_order'))->toBe(11);
+});
+
+it('Reorder: a negative or non-integer offset is a 422', function (mixed $offset): void {
+    $ids = reorderIdsByTitle(['a', 'b', 'c']);
+
+    $this->postJson('/admin/reorder-posts/tables/ecposts/reorder', ['ids' => $ids, 'offset' => $offset])
+        ->assertStatus(422);
+})->with([-1, 'x', 1.5]);
+
 // ---------------------------------------------------------------------------
 // Unknown table → 404
 // ---------------------------------------------------------------------------

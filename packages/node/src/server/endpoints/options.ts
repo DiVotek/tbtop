@@ -1,19 +1,35 @@
 import type { Select } from "../../dsl";
+import type { Deps, DepValue } from "../../dsl/dependencies";
 import { phpString } from "../../dsl/options";
 import { type Bag, isBag, isScalar } from "../bag";
 
 type Option = { value: string; label: string; display?: unknown };
 
-/** Only the declared dependsOn() keys, as strings: the bag is browser-supplied (DependencyPayload.php). */
-export function readDeps(body: Bag, allowed: string[]): Record<string, string> {
+/**
+ * Only the declared dependsOn() keys: a scalar as a string, a list or map of
+ * scalars as strings; the bag is browser-supplied (DependencyPayload.php).
+ */
+export function readDeps(body: Bag, allowed: string[]): Deps {
 	const deps = isBag(body.deps) ? body.deps : {};
-	const out: Record<string, string> = {};
+	const out: Deps = {};
 	for (const [key, value] of Object.entries(deps)) {
-		if (allowed.includes(key) && isScalar(value)) {
+		if (!allowed.includes(key)) {
+			continue;
+		}
+		if (isScalar(value)) {
 			out[key] = phpString(value);
+		} else if (Array.isArray(value) || isBag(value)) {
+			out[key] = payloadValue(value);
 		}
 	}
 	return out;
+}
+
+/** Each scalar entry as PHP's (string) cast; anything nested is dropped. */
+function payloadValue(value: unknown[] | Bag): DepValue {
+	const entries = Object.entries(value).filter(([, v]) => isScalar(v));
+	const strings = entries.map(([k, v]) => [k, phpString(v)] as const);
+	return Array.isArray(value) ? strings.map(([, v]) => v) : Object.fromEntries(strings);
 }
 
 /**
@@ -39,11 +55,7 @@ export async function respondOptions(field: Select, body: Bag): Promise<unknown>
 	return { options: normalize(await callQuery(field, deps, search)) };
 }
 
-async function callQuery(
-	field: Select,
-	deps: Record<string, string>,
-	search: string,
-): Promise<Bag | unknown[]> {
+async function callQuery(field: Select, deps: Deps, search: string): Promise<Bag | unknown[]> {
 	const query = field.queryClosure();
 	const rows = query === undefined ? [] : await query(deps, search);
 	return Array.isArray(rows) || isBag(rows) ? rows : [];

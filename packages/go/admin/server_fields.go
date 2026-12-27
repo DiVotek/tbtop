@@ -18,7 +18,7 @@ func fieldEndpoints() []endpoint {
 }
 
 // deps are only the declared dependsOn keys, as strings: the bag is browser-supplied.
-func deps(body map[string]any, field Field) map[string]string {
+func deps(body map[string]any, field Field) Deps {
 	return DependencyValues(dependsOnFields(field.core()), bag(body["deps"]))
 }
 
@@ -138,7 +138,7 @@ func selectCreate(c *endpointCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	choice, err := field.CreateClosure()(c.ctx(), values)
+	choice, err := field.CreateWith(c.ctx(), values, deps(c.body(), field))
 	if err != nil {
 		return nil, err
 	}

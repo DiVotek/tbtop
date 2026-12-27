@@ -184,15 +184,22 @@ pub trait QueryDriver: Send + Sync {
         }
     }
 
+    /// Writes positions `offset + 1..=offset + n` to `column` in the given order.
+    /// `offset` is the number of rows on the pages before the dragged one, so a
+    /// reorder on page 2 lands after page 1's positions instead of over them.
     async fn reorder(
         &self,
         source: &TableSource,
         column: &str,
         ordered_ids: &[Value],
+        offset: u64,
     ) -> Result<(), DriverError> {
         for (idx, id) in ordered_ids.iter().enumerate() {
             let mut patch = Map::new();
-            patch.insert(column.to_string(), Value::Number(((idx + 1) as u64).into()));
+            patch.insert(
+                column.to_string(),
+                Value::Number((offset + idx as u64 + 1).into()),
+            );
             self.update_row(source, id, &patch).await?;
         }
         Ok(())

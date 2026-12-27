@@ -13,8 +13,9 @@ use Tbtop\Admin\Dsl\TableBuilder;
 /**
  * POST {page-path}/tables/{tbtopTable}/reorder
  *
- * Persists drag-and-drop row order by writing each id's array index to the
- * table's declared reorder column. The query closure scopes which rows the
+ * Persists drag-and-drop row order by writing each id's position (the
+ * request's page offset plus its array index) to the table's declared
+ * reorder column. The query closure scopes which rows the
  * caller may touch — ids outside that scope are rejected (the reorder analogue
  * of the editable-column "id outside scope" guard).
  */
@@ -31,6 +32,7 @@ final class TableReorderController
         $table = $this->resolveTable($request, $tableName);
         $column = $this->resolveColumn($table);
         $ids = $this->validateIds($request);
+        $offset = $this->validateOffset($request);
 
         $builder = $this->resolveBuilder($table);
         $this->assertIdsInScope($builder, $ids);
@@ -41,7 +43,7 @@ final class TableReorderController
             return $this->respondWithEffects($using($ids, clone $builder), $default);
         }
 
-        $this->persistOrder($builder, $ids, $column);
+        $this->persistOrder($builder, $ids, $column, $offset);
 
         return $this->respondWithEffects(null, $default);
     }
@@ -77,6 +79,20 @@ final class TableReorderController
 
         /** @var list<int|string> */
         return array_values($validated['ids']);
+    }
+
+    /**
+     * Position of the first dragged row in the whole list: the client sends
+     * (page - 1) * perPage, so a reorder on page 2 writes after page 1's
+     * positions instead of over them. Absent means 0.
+     */
+    private function validateOffset(Request $request): int
+    {
+        $validated = Validator::make($request->all(), [
+            'offset' => 'sometimes|integer|min:0',
+        ])->validate();
+
+        return (int) ($validated['offset'] ?? 0);
     }
 
     /**
@@ -122,15 +138,16 @@ final class TableReorderController
     }
 
     /**
-     * Write each id's position to the reorder column inside one transaction.
+     * Write each id's position (offset + index) to the reorder column inside
+     * one transaction.
      *
      * @param  list<int|string>  $ids
      */
-    private function persistOrder(EloquentBuilder $builder, array $ids, string $column): void
+    private function persistOrder(EloquentBuilder $builder, array $ids, string $column, int $offset): void
     {
-        DB::transaction(function () use ($builder, $ids, $column): void {
+        DB::transaction(function () use ($builder, $ids, $column, $offset): void {
             foreach ($ids as $index => $id) {
-                (clone $builder)->whereKey($id)->update([$column => $index]);
+                (clone $builder)->whereKey($id)->update([$column => $offset + $index]);
             }
         });
     }

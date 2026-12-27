@@ -1,5 +1,6 @@
 import { isNumeric } from "../../dsl/rules";
 import { dataGet, dataHas } from "./data";
+import { DATE_RULES, dateRule, daterangeOrder } from "./dates";
 import { hasDecimalPlaces, isMultipleOf } from "./decimals";
 
 export type SizeKind = "numeric" | "array" | "string";
@@ -88,6 +89,8 @@ function isDate(value: string): boolean {
 }
 
 export const CHECKS: Record<string, Check> = {
+	...Object.fromEntries(DATE_RULES.map((name) => [name, dateRule(name)])),
+	daterange_order: daterangeOrder,
 	accepted: ({ value }) => value === true || value === 1 || ACCEPTED.includes(text(value)),
 	alpha: ({ value }) => typeof value === "string" && /^[\p{L}\p{M}]+$/u.test(value),
 	alpha_dash: ({ value }) => /^[\p{L}\p{M}\p{N}_-]+$/u.test(text(value)),

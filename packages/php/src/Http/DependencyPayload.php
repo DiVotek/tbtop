@@ -14,8 +14,12 @@ use Illuminate\Http\Request;
 final class DependencyPayload
 {
     /**
+     * A scalar parent arrives as a string. A multi-value parent (multiple
+     * select, checkbox list, tags) arrives as a list of strings, a daterange
+     * as a map of strings ({from, to}); anything nested deeper is dropped.
+     *
      * @param  list<string>  $allowedFields
-     * @return array<string, string>
+     * @return array<string, string|array<array-key, string>>
      */
     public static function read(Request $request, array $allowedFields): array
     {
@@ -27,12 +31,34 @@ final class DependencyPayload
         $allowed = array_flip($allowedFields);
         $out = [];
         foreach ($deps as $key => $value) {
-            if (! is_string($key) || ! array_key_exists($key, $allowed) || ! is_scalar($value)) {
+            if (! is_string($key) || ! array_key_exists($key, $allowed)) {
                 continue;
             }
-            $out[$key] = (string) $value;
+            $read = self::value($value);
+            if ($read !== null) {
+                $out[$key] = $read;
+            }
         }
 
         return $out;
+    }
+
+    /** @return string|array<array-key, string>|null */
+    private static function value(mixed $value): string|array|null
+    {
+        if (is_scalar($value)) {
+            return (string) $value;
+        }
+        if (! is_array($value)) {
+            return null;
+        }
+        $out = [];
+        foreach ($value as $key => $item) {
+            if (is_scalar($item)) {
+                $out[$key] = (string) $item;
+            }
+        }
+
+        return array_is_list($value) ? array_values($out) : $out;
     }
 }
