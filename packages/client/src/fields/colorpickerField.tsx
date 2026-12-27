@@ -55,7 +55,6 @@ export function ColorpickerForm({
 			{/* react-colorful has no disabled state: the wrapper dims it and takes
 			    the pointer and keyboard away, so it no longer looks interactive. */}
 			<div
-				aria-disabled={disabled || undefined}
 				inert={disabled || undefined}
 				data-testid="colorpicker-area"
 				className={cn("w-fit", disabled && "pointer-events-none opacity-50")}
