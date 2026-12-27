@@ -59,7 +59,8 @@ function ActionGroupDropdown({ label, nodes, renderChild }: GroupProps) {
 			<MoreHorizontalIcon className="size-4" aria-hidden />
 		</Button>
 	) : (
-		<Button variant="outline" size="sm" data-testid="action-group-trigger">
+		// Same height as the action buttons beside it (Button's default size).
+		<Button variant="outline" data-testid="action-group-trigger">
 			{label}
 			<ChevronDownIcon className="ml-1 size-4" />
 		</Button>
@@ -99,7 +100,6 @@ function ActionGroupButtons({ label, nodes, renderChild }: GroupProps) {
 		<div className="relative inline-block" ref={containerRef}>
 			<Button
 				variant="outline"
-				size="sm"
 				onClick={() => setOpen((prev) => !prev)}
 				data-testid="action-group-trigger"
 			>

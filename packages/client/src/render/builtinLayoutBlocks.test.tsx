@@ -598,3 +598,20 @@ test("RowBlock wraps when every child is an action", () => {
 	const mixed = render(<Wrap>{renderNode(s.row([textNode("x"), action("c")]))}</Wrap>);
 	expect(mixed.container.querySelector(".flex-row")?.className).not.toContain("flex-wrap");
 });
+
+test("FlexBlock card row centres its items unless align is set", () => {
+	const flex = (options: Record<string, unknown>) =>
+		(
+			render(
+				renderNode({
+					kind: "flex",
+					options: { direction: "row", children: [], ...options },
+					meta: {},
+				} as never),
+			).container.firstElementChild as HTMLElement
+		).className;
+	expect(flex({ variant: "card" })).toContain("items-center");
+	expect(flex({ variant: "card", align: "start" })).toContain("items-start");
+	expect(flex({ variant: "card", align: "start" })).not.toContain("items-center");
+	expect(flex({})).not.toContain("items-center");
+});

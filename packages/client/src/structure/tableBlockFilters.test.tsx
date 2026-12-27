@@ -262,14 +262,26 @@ describe("TableToolbar: searchInput/columnToggle visibility", () => {
 
 	test("without searchInput/columnToggle options, both render as before (back-compat)", async () => {
 		const node = s.table({
-			query: async () => [{ id: "1", title: "Alpha" }],
-			columns: [{ name: "title" }],
+			query: async () => [{ id: "1", title: "Alpha", status: "draft" }],
+			columns: [{ name: "title" }, { name: "status" }],
 			searchable: ["title"],
 		} as Parameters<typeof s.table>[0]);
 		const Wrap = wrap(() => new Response("{}"));
 		const { findByTestId } = render(<Wrap>{renderNode(node)}</Wrap>);
 		expect(await findByTestId("table-search-input")).toBeTruthy();
 		expect(await findByTestId("column-visibility-trigger")).toBeTruthy();
+	});
+
+	test("a one-column table has no Columns toggle", async () => {
+		const node = s.table({
+			query: async () => [{ id: "1", title: "Alpha" }],
+			columns: [{ name: "title" }],
+			searchable: ["title"],
+		} as Parameters<typeof s.table>[0]);
+		const Wrap = wrap(() => new Response("{}"));
+		const { findByTestId, queryByTestId } = render(<Wrap>{renderNode(node)}</Wrap>);
+		expect(await findByTestId("table-search-input")).toBeTruthy();
+		expect(queryByTestId("column-visibility-trigger")).toBeNull();
 	});
 
 	test("searchInput:false + columnToggle:false hides both, tabs and headerActions stay", async () => {

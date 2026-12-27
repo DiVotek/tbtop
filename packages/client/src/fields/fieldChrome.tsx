@@ -36,8 +36,12 @@ export function FieldChrome({
 }: FieldChromeProps) {
 	const labelNode = label && (
 		<Label id={fieldLabelId(fieldId)} htmlFor={fieldId}>
-			{label}
-			{required && <span className="text-destructive-text">*</span>}
+			{/* One inline run: a label that wraps keeps its * after the last word,
+			    not pushed to the far edge of the flex label. */}
+			<span data-testid="field-label-text">
+				{label}
+				{required && <span className="text-destructive-text">*</span>}
+			</span>
 			{tooltip && <FieldTooltip text={tooltip} />}
 		</Label>
 	);

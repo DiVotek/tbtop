@@ -151,7 +151,7 @@ export function TimeCell({ value }: TimeCellProps): ReactNode {
 	if (value == null || value === "") {
 		return <span className="text-muted-foreground">—</span>;
 	}
-	return <span>{String(value)}</span>;
+	return <span className="whitespace-nowrap">{String(value)}</span>;
 }
 
 // ─── Link cell ──────────────────────────────────────────────────────────────

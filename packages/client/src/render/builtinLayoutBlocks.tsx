@@ -164,7 +164,11 @@ export function FlexBlock({ options, children, renderChild }: RenderProps<FlexBl
 	const dir = options.direction === "col" ? "flex-col" : "flex-row";
 	const defaultGap = options.direction === "col" ? "gap-4" : "gap-2";
 	const justify = options.justify != null ? (JUSTIFY[options.justify] ?? "") : "";
-	const align = options.align != null ? (ALIGN[options.align] ?? "") : "";
+	// A card row is a toolbar strip (badge, spacer, buttons): its items centre
+	// on one line unless the page asks otherwise. Other rows keep stretch.
+	const cardRow = options.variant === "card" && dir === "flex-row";
+	const defaultAlign = cardRow ? "items-center" : "";
+	const align = options.align != null ? (ALIGN[options.align] ?? "") : defaultAlign;
 	const gap = resolveGap(options.gap, defaultGap);
 	const wrap = options.wrap ? "flex-wrap" : "";
 	const card = options.variant === "card" ? "rounded-surface border bg-card px-3 py-2" : "";

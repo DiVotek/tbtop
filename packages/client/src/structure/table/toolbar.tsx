@@ -194,7 +194,8 @@ export function TableToolbar(props: TableToolbarProps) {
 					)}
 				</Button>
 			)}
-			{props.columnToggle !== false && (
+			{/* Nothing to hide or reorder with a single column. */}
+			{props.columnToggle !== false && dropdownCols.length > 1 && (
 				<div className="ml-auto">
 					<ColumnVisibilityDropdown
 						columns={dropdownCols}
