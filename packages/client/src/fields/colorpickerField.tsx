@@ -1,5 +1,6 @@
 import { HexAlphaColorPicker, HexColorPicker } from "react-colorful";
 import { useTranslation } from "../i18n/i18n";
+import { cn } from "../lib/cn";
 import { nullableCell } from "./cellHelpers";
 import { groupLabelledBy } from "./fieldChrome";
 import { asString, type FieldCellProps, type FieldFormProps, fieldId } from "./fieldProps";
@@ -51,10 +52,21 @@ export function ColorpickerForm({
 			data-field={name}
 			className="flex flex-col gap-3"
 		>
-			<Picker
-				color={current}
-				onChange={(next) => (disabled ? undefined : onChange(next === "" ? null : next))}
-			/>
+			{/* react-colorful has no disabled state: the wrapper dims it and takes
+			    the pointer and keyboard away, so it no longer looks interactive. */}
+			<div
+				aria-disabled={disabled || undefined}
+				inert={disabled || undefined}
+				data-testid="colorpicker-area"
+				className={cn("w-fit", disabled && "pointer-events-none opacity-50")}
+			>
+				<Picker
+					color={current}
+					onChange={(next) =>
+						disabled ? undefined : onChange(next === "" ? null : next)
+					}
+				/>
+			</div>
 			{palette.length > 0 ? (
 				<div
 					role="listbox"
@@ -70,7 +82,7 @@ export function ColorpickerForm({
 							aria-label={swatch}
 							disabled={disabled}
 							onClick={() => onChange(swatch)}
-							className="h-6 w-6 rounded border border-border"
+							className="h-6 w-6 rounded border border-border disabled:cursor-not-allowed disabled:opacity-50"
 							style={{ backgroundColor: swatch }}
 						/>
 					))}

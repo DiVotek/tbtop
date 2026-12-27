@@ -7,6 +7,26 @@ import { wrapForStructure as wrap } from "../structure/testFixtures";
 import { ColorpickerCell, ColorpickerForm } from "./colorpickerField";
 
 describe("Colorpicker field", () => {
+	test("a disabled colorpicker dims its area and takes it out of reach", () => {
+		const { getByTestId, getAllByRole, rerender } = render(
+			<ColorpickerForm
+				name="brand"
+				value="#ff0000"
+				onChange={() => {}}
+				disabled
+				options={{ palette: ["#00ff00"] }}
+			/>,
+		);
+		const area = getByTestId("colorpicker-area");
+		expect(area.className).toContain("opacity-50");
+		expect(area.hasAttribute("inert")).toBe(true);
+		expect(getAllByRole("option", { hidden: true })[0]?.className).toContain(
+			"disabled:opacity-50",
+		);
+		rerender(<ColorpickerForm name="brand" value="#ff0000" onChange={() => {}} />);
+		expect(getByTestId("colorpicker-area").className).not.toContain("opacity-50");
+	});
+
 	test("Colorpicker renders the hex picker and a palette swatch per entry", () => {
 		const palette = ["#ff0000", "#00ff00", "#0000ff"];
 		const { container, getAllByRole } = render(
