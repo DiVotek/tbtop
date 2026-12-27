@@ -179,7 +179,8 @@ anything else.
   (`with_auth(|auth, _| auth.session::<Users>())`) and hand its user type to the provider:
   `TabletopServiceProvider::new(admin).auth(|u: &User| AuthUser::new(u.id.to_string(), &u.name, &u.email))`.
   `LoginPage` and `POST {prefix}/logout` sign in/out through that guard. `LoginPage` throttles
-  failed sign-ins per email + IP (5 a minute, `max_attempts(n)`) in the cache store, as in PHP:
+  failed sign-ins per email + client network (5 a minute; `max_attempts(n)` can only lower it,
+  since laravel-rust's own `validate` caps sign-ins at 5) in the cache store, as in PHP:
   use a shared store (database, Redis) in production, and behind a reverse proxy configure
   `trust_proxies`, or every client shares the proxy's IP (and one lockout per email).
 - Panel routes run in the `web` group: session, encrypted cookies and CSRF
