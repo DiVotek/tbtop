@@ -481,6 +481,7 @@ type LiveRegion struct {
 	deps        []string
 	renderFn    RegionRender
 	initialDeps map[string]string
+	initialWire map[string]any
 }
 
 // LiveRegion is a region re-rendered on the server when its DependsOn fields change.
@@ -499,9 +500,10 @@ func (r *LiveRegion) DependsOn(fields ...string) *LiveRegion {
 	return r
 }
 
-// Render is the content: display nodes only, a pure function of the deps.
-func (r *LiveRegion) Render(fn RegionRender) *LiveRegion {
-	r.renderFn = fn
+// Render is the content: display nodes only, a pure function of the deps; fn
+// takes them as Deps or as map[string]string.
+func (r *LiveRegion) Render[F RegionRenderCallback](fn F) *LiveRegion {
+	r.renderFn = regionRender(fn)
 
 	return r
 }
@@ -514,6 +516,7 @@ func (r *LiveRegion) DependsOnFields() []string { return r.deps }
 
 func (r *LiveRegion) seedRecord(record map[string]any) {
 	r.initialDeps = DependencyValues(r.deps, record)
+	r.initialWire = DependencyWire(r.deps, record)
 }
 
 // RenderWith renders the region for a dependency bag (declared keys only).
@@ -548,13 +551,22 @@ func displayOnly(region string, node any) error {
 	return nil
 }
 
+// initialWireOrEmpty is initialDeps as the client holds them ({} before a record).
+func (r *LiveRegion) initialWireOrEmpty() map[string]any {
+	if r.initialWire == nil {
+		return map[string]any{}
+	}
+
+	return r.initialWire
+}
+
 // Wire implements Node.
 func (r *LiveRegion) Wire(ctx *Ctx) (any, error) {
 	initial, err := r.RenderWith(ctx, stringBag(r.initialDeps))
 	if err != nil {
 		return nil, err
 	}
-	options := map[string]any{"dependsOn": r.deps, "initialDeps": r.initialDeps, "initial": initial}
+	options := map[string]any{"dependsOn": r.deps, "initialDeps": r.initialWireOrEmpty(), "initial": initial}
 
 	return newNode("liveRegion", options, r.name, r.bag.resolved(ctx)).Wire(ctx)
 }

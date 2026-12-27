@@ -137,9 +137,10 @@ func (s *S) Daterange(name string) *DaterangeField {
 	return f
 }
 
-// DisabledRanges is a dependsOn-driven list of disabled day ranges.
-func (f *DaterangeField) DisabledRanges(fn RangesFunc) *DaterangeField {
-	f.rangesFn = fn
+// DisabledRanges is a dependsOn-driven list of disabled day ranges; fn takes
+// the parents as Deps or as map[string]string.
+func (f *DaterangeField) DisabledRanges[F RangesCallback](fn F) *DaterangeField {
+	f.rangesFn = rangesFunc(fn)
 
 	return f
 }
@@ -180,12 +181,11 @@ func nullable(s string) any {
 }
 
 // DependencyValues is the dep bag every record-seeded closure sees: declared keys only,
-// scalars as strings, booleans "1"/"0", empty strings dropped.
-func DependencyValues[V any](declared []string, bag map[string]V) map[string]string {
-	out := map[string]string{}
+// scalars as strings, booleans "1"/"0", lists and ranges as JSON, empty values dropped.
+func DependencyValues[V any](declared []string, bag map[string]V) Deps {
+	out := Deps{}
 	for _, field := range declared {
-		text, ok := scalarText(resolveDep(bag, field))
-		if ok && text != "" {
+		if text, ok := depText(resolveDep(bag, field)); ok {
 			out[field] = text
 		}
 	}
@@ -348,7 +348,7 @@ type SelectField struct {
 	MultipleValues[*SelectField]
 	searchFn     OptionsSearch
 	limit        int
-	createFn     CreateOption
+	createFn     createWithDeps
 	createFields []Field
 }
 
@@ -378,9 +378,11 @@ func (f *SelectField) Enum[E enum.Enum[E]]() *SelectField { return f.Options(Enu
 // Searchable makes a filterable combobox; with Search the term reaches the closure.
 func (f *SelectField) Searchable(state ...bool) *SelectField { return f.Set("searchable", flag(state)) }
 
-// Creatable adds a "+ Create" mini-form; using saves it and returns the new choice.
-func (f *SelectField) Creatable(fields []Field, using CreateOption) *SelectField {
-	f.createFn = using
+// Creatable adds a "+ Create" mini-form; using saves it and returns the new
+// choice. using may also take the dependsOn parents, as Deps or as
+// map[string]string, like Relation's Creatable.
+func (f *SelectField) Creatable[F CreateOptionCallback](fields []Field, using F) *SelectField {
+	f.createFn = selectCreateFunc(using)
 	f.createFields = fields
 	f.anyValue = true
 
@@ -393,8 +395,24 @@ func (f *SelectField) SearchClosure() OptionsSearch { return f.searchFn }
 // SearchLimitValue is the search cap.
 func (f *SelectField) SearchLimitValue() int { return cmpOr(f.limit, defaultSearchLimit) }
 
-// CreateClosure is the creatable save closure, nil when not creatable.
-func (f *SelectField) CreateClosure() CreateOption { return f.createFn }
+// CreateClosure is the creatable save closure, nil when not creatable. It
+// runs without the dependsOn parents; CreateWith passes them.
+func (f *SelectField) CreateClosure() CreateOption {
+	if f.createFn == nil {
+		return nil
+	}
+
+	return func(ctx *Ctx, validated map[string]any) (Choice, error) { return f.createFn(ctx, validated, Deps{}) }
+}
+
+// CreateWith runs the creatable save closure with the dependsOn parents.
+func (f *SelectField) CreateWith(ctx *Ctx, validated map[string]any, deps Deps) (Choice, error) {
+	if f.createFn == nil {
+		return Choice{}, fmt.Errorf("select %q is not creatable", f.name)
+	}
+
+	return f.createFn(ctx, validated, deps)
+}
 
 // CreateFields are the creatable mini-form's fields.
 func (f *SelectField) CreateFields() []Field { return f.createFields }

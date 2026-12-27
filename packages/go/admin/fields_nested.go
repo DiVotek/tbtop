@@ -272,9 +272,10 @@ func (f *RelationField) Searchable(state ...bool) *RelationField {
 // LabelKey is the column used as the display label (default "name").
 func (f *RelationField) LabelKey(column string) *RelationField { return f.Set("labelKey", column) }
 
-// Query is the records to pick from, searched and capped by the endpoint.
-func (f *RelationField) Query(fn RelationQuery) *RelationField {
-	f.queryFn = fn
+// Query is the records to pick from, searched and capped by the endpoint; fn
+// takes the parents as Deps or as map[string]string.
+func (f *RelationField) Query[F RelationQueryCallback](fn F) *RelationField {
+	f.queryFn = relationQuery(fn)
 
 	return f
 }
@@ -287,13 +288,13 @@ func (f *RelationField) SearchLimit(max int) *RelationField {
 }
 
 // Creatable adds a "+ Create" mini-form; using saves the record, which becomes the value.
-func (f *RelationField) Creatable(fields []Field, using RelationCreate) *RelationField {
+func (f *RelationField) Creatable[F RelationCreateCallback](fields []Field, using F) *RelationField {
 	for _, field := range fields {
 		if field.FieldName() == "deps" {
 			panic(fmt.Sprintf("admin: relation %q: a Creatable field cannot be named \"deps\"", f.name))
 		}
 	}
-	f.createFn = using
+	f.createFn = relationCreateFunc(using)
 	f.createFields = fields
 
 	return f
