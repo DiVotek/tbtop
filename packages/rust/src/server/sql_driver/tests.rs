@@ -328,7 +328,10 @@ async fn reorder_with_an_offset_writes_after_the_previous_pages() {
     let sort = |id: i64| {
         let driver = driver.clone();
         async move {
-            let rows = driver.query(&"posts".into(), &TableQuery::new()).await.unwrap();
+            let rows = driver
+                .query(&"posts".into(), &TableQuery::new())
+                .await
+                .unwrap();
             rows.rows
                 .iter()
                 .find(|r| r["id"] == json!(id))

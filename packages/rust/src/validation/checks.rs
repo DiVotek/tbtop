@@ -91,6 +91,7 @@ pub(crate) fn check(
         Rule::AfterOrEqual(p) => date_cmp(input, p).is_some_and(|(a, b)| a >= b),
         Rule::Before(p) => date_cmp(input, p).is_some_and(|(a, b)| a < b),
         Rule::BeforeOrEqual(p) => date_cmp(input, p).is_some_and(|(a, b)| a <= b),
+        Rule::DaterangeOrder => daterange_in_order(value),
         Rule::Alpha => value.as_str().is_some_and(|s| ALPHA.is_match(s)),
         Rule::AlphaNum => ALPHA_NUM.is_match(&text(value)),
         Rule::AlphaDash => ALPHA_DASH.is_match(&text(value)),
@@ -310,6 +311,21 @@ fn date_cmp(input: &Input<'_>, param: &str) -> Option<(NaiveDateTime, NaiveDateT
         None => parse_date(param)?,
     };
     Some((lhs, rhs))
+}
+
+/// A daterange's end not before its start; an open end, or no range at all, passes.
+fn daterange_in_order(value: &Value) -> bool {
+    let end = |key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .and_then(parse_date)
+    };
+    match (end("from"), end("to")) {
+        (Some(from), Some(to)) => to >= from,
+        _ => true,
+    }
 }
 
 /// `strtotime` for the formats a form submits (ISO dates and date-times, RFC 3339) plus the

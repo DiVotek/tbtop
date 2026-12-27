@@ -140,7 +140,9 @@ pub(crate) async fn reorder(
     };
     let ReorderBody { ids, offset } = serde_json::from_value(Value::Object(body))?;
     let driver = driver(&page, &table)?;
-    driver.reorder(source(&table), &column, &ids, offset).await?;
+    driver
+        .reorder(source(&table), &column, &ids, offset)
+        .await?;
     let effects = Effects::new().refresh_table(&table.name).to_value();
     Ok(Json(json!({ "effects": effects })).into_response())
 }

@@ -809,3 +809,29 @@ async fn decimal_rule_counts_places() {
     assert_eq!(Rule::Decimal(2, None).params(), vec!["2".to_string()]);
     assert!(Rule::try_parse("decimal:a").is_err());
 }
+
+/// A daterange's end may not come before its start; the message reads as
+/// after_or_equal of the start (DaterangeOrder.php).
+#[tokio::test]
+async fn a_daterange_out_of_order_fails_as_after_or_equal_of_its_start() {
+    let rules = &[("period", "nullable|daterange_order")];
+    let out_of_order = errors_of(
+        json!({ "period": { "from": "2026-12-05", "to": "2026-12-01" } }),
+        rules,
+    )
+    .await;
+    assert_eq!(
+        out_of_order,
+        bag(&[(
+            "period",
+            &["The period field must be a date after or equal to 2026-12-05."]
+        )])
+    );
+    for ok in [
+        json!({ "from": "2026-12-01", "to": "2026-12-05" }),
+        json!({ "from": "2026-12-01", "to": null }),
+        Value::Null,
+    ] {
+        assert!(run(json!({ "period": ok }), rules).await.is_ok());
+    }
+}

@@ -154,3 +154,23 @@ func passesDateFormat(ctx *Ctx, in ruleInput) (bool, error) {
 }
 
 func isASCIILetter(ch rune) bool { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') }
+
+// daterangeInOrder is false when a daterange's end comes before its start
+// (DaterangeOrder.php); an open end, or a value that is no range, passes.
+func daterangeInOrder(ctx *Ctx, value any) bool {
+	from, to := daterangeEnd(value, "from"), daterangeEnd(value, "to")
+	if from == "" || to == "" {
+		return true
+	}
+	start, okStart := dateExpression(ctx, from)
+	end, okEnd := dateExpression(ctx, to)
+
+	return !okStart || !okEnd || !end.Before(start)
+}
+
+func daterangeEnd(value any, end string) string {
+	bag, _ := value.(map[string]any)
+	s, _ := bag[end].(string)
+
+	return s
+}

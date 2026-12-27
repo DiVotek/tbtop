@@ -260,6 +260,9 @@ func passes(ctx *Ctx, in ruleInput, t target, opts ValidateOptions) (bool, strin
 	if _, ok := dateRules[in.name]; ok {
 		return passesDateRule(ctx, in, t), "", nil
 	}
+	if in.name == "daterange_order" {
+		return daterangeInOrder(ctx, in.value), "", nil
+	}
 	if in.name == "date_format" {
 		ok, err := passesDateFormat(ctx, in)
 
@@ -359,6 +362,10 @@ func pcre(param string) (*regexp2.Regexp, error) {
 }
 
 func ruleMessage(ctx *Ctx, in ruleInput, t target, opts ValidateOptions) string {
+	if in.name == "daterange_order" {
+		// A range out of order reads as its end failing after_or_equal of its start.
+		in.name, in.params = "after_or_equal", []string{daterangeEnd(in.value, "from")}
+	}
 	attribute := func(key string) string {
 		if label, ok := opts.Attributes[key]; ok {
 			return label

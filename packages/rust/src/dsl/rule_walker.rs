@@ -110,6 +110,16 @@ fn field_rules(field: &FieldBuilder, key: &str, entries: Vec<Rule>) -> Vec<(Stri
         _ if is_list(field) && entries.len() > declared => multiple_select_rules(key, entries),
         "upload" if field.is_multiple() => multiple_upload_rules(field, key, entries),
         "upload" => vec![(key.to_string(), single_upload_rules(entries))],
+        // The picker keeps from <= to; a crafted request is checked here.
+        "daterange" => {
+            let mut entries = if entries.is_empty() {
+                vec![Rule::Nullable]
+            } else {
+                entries
+            };
+            entries.push(Rule::DaterangeOrder);
+            vec![(key.to_string(), entries)]
+        }
         _ if entries.is_empty() => vec![(key.to_string(), vec![Rule::Nullable])],
         _ => vec![(key.to_string(), entries)],
     }

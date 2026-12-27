@@ -196,7 +196,10 @@ pub trait QueryDriver: Send + Sync {
     ) -> Result<(), DriverError> {
         for (idx, id) in ordered_ids.iter().enumerate() {
             let mut patch = Map::new();
-            patch.insert(column.to_string(), Value::Number((offset + idx as u64 + 1).into()));
+            patch.insert(
+                column.to_string(),
+                Value::Number((offset + idx as u64 + 1).into()),
+            );
             self.update_row(source, id, &patch).await?;
         }
         Ok(())
