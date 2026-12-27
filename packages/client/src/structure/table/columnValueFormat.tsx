@@ -36,7 +36,7 @@ export function formatColumnValue(col: TableColumn, value: unknown): ReactNode {
 	// as-is. Reparsing "09.07.2026" via new Date() would misread it (US order)
 	// and re-localize, discarding the format the page author chose.
 	if ((col.kind === "date" || col.kind === "datetime") && col.format) {
-		return String(value ?? "");
+		return cellText(value);
 	}
 	const descriptor = col.kind ? getBlockDescriptor(col.kind) : undefined;
 	if (descriptor?.behavior === "field") {
@@ -56,5 +56,23 @@ export function formatColumnValue(col: TableColumn, value: unknown): ReactNode {
 			renderChild: () => null,
 		});
 	}
-	return String(value ?? "");
+	return cellText(value);
+}
+
+/**
+ * A plain cell's text. A list joins its items; an object (a JSON or
+ * translatable column without ->translatable()) shows as JSON, never as
+ * "[object Object]".
+ */
+export function cellText(value: unknown): string {
+	if (value == null) {
+		return "";
+	}
+	if (Array.isArray(value)) {
+		return value
+			.filter((item) => item != null && item !== "")
+			.map((item) => (typeof item === "object" ? JSON.stringify(item) : String(item)))
+			.join(", ");
+	}
+	return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
