@@ -374,6 +374,10 @@ func (s SQLSoftDeletes) key() string {
 	return s.Key
 }
 
+// DeletedAtColumn implements DeletedAtColumn: SoftDeletes reads it to show
+// restore and force delete only on trashed rows.
+func (s SQLSoftDeletes) DeletedAtColumn() string { return s.column() }
+
 // Active implements SoftDeleteDriver.
 func (s SQLSoftDeletes) Active(_ *Ctx, query any) (any, error) {
 	q, err := asQuery(query)

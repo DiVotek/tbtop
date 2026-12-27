@@ -1,5 +1,6 @@
 import { trans } from "../../i18n";
 import type { ActionBuilder } from "../action";
+import { Cond } from "../cond";
 import { Effects } from "../effects";
 import type { S } from "../s";
 import { Tab } from "../table/tab";
@@ -76,7 +77,8 @@ function confirmForce(action: ActionBuilder): ActionBuilder {
 
 /**
  * Prepends active/trashed/all tabs and appends restore/force-delete row and
- * bulk actions; call after your own tabs()/rowActions()/bulkActions().
+ * bulk actions; call after your own tabs()/rowActions()/bulkActions(). With
+ * the driver's `isTrashed`, the row actions show only on trashed rows.
  */
 export function softDeletes<Q>(
 	table: TableBuilder<Q>,
@@ -96,11 +98,16 @@ export function softDeletes<Q>(
 	}
 	if (opts.rowActions) {
 		const existing = (table.optionValue("rowActions") as unknown[] | undefined) ?? [];
-		table.set("rowActions", [
-			...existing,
-			RestoreAction.make(s, loose),
-			ForceDeleteAction.make(s, loose),
-		]);
+		const restore = RestoreAction.make(s, loose);
+		const forceDelete = ForceDeleteAction.make(s, loose);
+		const isTrashed = driver.isTrashed?.bind(driver);
+		if (isTrashed !== undefined) {
+			const onlyTrashed = Cond.not(Cond.truthy("_trashed"));
+			restore.hiddenIf(onlyTrashed);
+			forceDelete.hiddenIf(onlyTrashed);
+			table.marksTrashed((row) => isTrashed(row));
+		}
+		table.set("rowActions", [...existing, restore, forceDelete]);
 	}
 	if (opts.bulkActions) {
 		const existing = (table.optionValue("bulkActions") as unknown[] | undefined) ?? [];

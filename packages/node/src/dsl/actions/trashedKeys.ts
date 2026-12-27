@@ -4,7 +4,9 @@ import type { ActionCtx } from "../actionCtx";
  * What PHP's SoftDeletes gives Eloquent, for the host's query type: the three
  * scopes plus restore/forceDelete by key. `recordQuery` (every row, trashed
  * or not) lets RestoreAction.forRecord / ForceDeleteAction.forRecord check
- * that a page's record is in the trash.
+ * that a page's record is in the trash. `isTrashed` reads a fetched row (e.g.
+ * `row.deleted_at != null`): with it, softDeletes() shows restore and force
+ * delete only on trashed rows.
  */
 export interface SoftDeleteDriver<Q> {
 	active(query: Q): Q;
@@ -13,6 +15,7 @@ export interface SoftDeleteDriver<Q> {
 	restore(keys: (string | number)[]): unknown;
 	forceDelete(keys: (string | number)[]): unknown;
 	recordQuery?(): Q;
+	isTrashed?(row: Record<string, unknown>): boolean;
 }
 
 /**

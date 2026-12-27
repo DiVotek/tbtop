@@ -42,6 +42,12 @@ it('?tab=withTrashed returns every row', function (): void {
         ->and(array_column($response->json('data.data'), 'title'))->toContain('Gone', 'Live One');
 });
 
+it('rows carry _trashed so restore and force delete show only on trashed rows', function (): void {
+    $rows = $this->getJson('/admin/soft-deletes/tables/sdposts?tab=withTrashed')->json('data.data');
+
+    expect(array_column($rows, '_trashed', 'title'))->toBe(['Live One' => false, 'Live Two' => false, 'Gone' => true]);
+});
+
 // ---------------------------------------------------------------------------
 // Restore handler reaches the hidden row via withTrashed()
 // ---------------------------------------------------------------------------

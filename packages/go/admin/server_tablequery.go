@@ -184,6 +184,9 @@ func (st tableStep) projectionTargets() []Target {
 	if column := st.table.ReorderColumn(); column != "" {
 		add(Target{Field: column, Table: st.table_()})
 	}
+	if column := st.table.TrashedColumn(); column != "" {
+		add(Target{Field: column, Table: st.table_()})
+	}
 
 	return out
 }
@@ -507,6 +510,9 @@ func projectRows(ctx *Ctx, table *TableBuilder, rows []Row, keyName string) []Ro
 		}
 		if url := table.RecordURLResolver(); url != nil {
 			projected["_recordUrl"] = url(row)
+		}
+		if column := table.TrashedColumn(); column != "" {
+			projected["_trashed"] = DataGet(row, column) != nil
 		}
 		attachResolved(projected, "_tooltips", meta, row, (*Column).TooltipClosure)
 		attachResolved(projected, "_descriptions", meta, row, (*Column).DescriptionClosure)
