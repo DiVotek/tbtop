@@ -9,7 +9,7 @@ import type { ClientActionContext, StructureNode } from "./types";
 export interface LiveRegionOptions {
 	dependsOn?: string[];
 	/** Deps the server rendered `initial` with — see the mount check below. */
-	initialDeps?: Record<string, string>;
+	initialDeps?: Record<string, unknown>;
 	initial?: StructureNode[];
 	/** Injected at materialize time — never on the wire. */
 	query?: (ctx: ClientActionContext, deps: DepsBag) => Promise<StructureNode[]>;
