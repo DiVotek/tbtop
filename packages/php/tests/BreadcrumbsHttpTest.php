@@ -34,7 +34,7 @@ it('PageController: auto-builds breadcrumbs for nav page', function () {
 
     $response->assertOk();
     $crumbs = $response->json('props.breadcrumbs');
-    // title() = title() = 'Nav'; group from nav() = 'Content'
+    // title() = 'Nav'; group from nav() = 'Content'
     expect($crumbs)->toBe([
         ['label' => 'Content'],
         ['label' => 'Nav'],

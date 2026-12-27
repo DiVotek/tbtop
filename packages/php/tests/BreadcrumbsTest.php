@@ -28,7 +28,7 @@ it('BreadcrumbsBuilder: page with nav() returns group + title, group without url
     $page = new NavPage;
     $crumbs = BreadcrumbsBuilder::build($page, panelWithPages([NavPage::class]));
 
-    // title() = title() = 'Nav'; nav label is 'Nav Demo'
+    // title() = 'Nav'; nav label is 'Nav Demo'
     expect($crumbs)->toBe([
         ['label' => 'Content'],
         ['label' => 'Nav'],
