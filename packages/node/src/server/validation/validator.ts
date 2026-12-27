@@ -3,6 +3,7 @@ import { parseCsv, parseRule } from "../../dsl/rules";
 import { CHECKS, confirmedMatches, IMPLICIT, type RuleInput, type SizeKind } from "./checks";
 import { validatedValue } from "./containers";
 import { dataGet, dataHas, dataSet, expandKey } from "./data";
+import { isDateExpression } from "./dates";
 import { format, MESSAGES } from "./messages";
 
 /**
@@ -163,7 +164,10 @@ function sizeKind(list: string[], value: unknown): SizeKind {
 	return Array.isArray(value) || list.includes("array") ? "array" : "string";
 }
 
-function template({ name, input, options }: RuleCall): string {
+function template(call: RuleCall): string {
+	const { input, options } = call;
+	// A daterange out of order reads as its end failing after_or_equal of its start.
+	const name = call.name === "daterange_order" ? "after_or_equal" : call.name;
 	const custom = options.messages ?? currentContext().validationMessages;
 	return (
 		custom[`${name}.${input.sizeKind}`] ??
@@ -189,7 +193,18 @@ function message(call: RuleCall): string {
 		size: first,
 		digits: first,
 		decimal: input.params.join("-"),
+		date: dateReplacement(call, attribute),
 	});
+}
+
+/** :date is the rule's date, another field's name, or a daterange's start. */
+function dateReplacement({ name, input }: RuleCall, attribute: (key: string) => string): string {
+	if (name === "daterange_order") {
+		const from = (input.value as { from?: unknown } | null)?.from;
+		return typeof from === "string" ? from : "";
+	}
+	const first = input.params[0] ?? "";
+	return isDateExpression(first) ? first : attribute(first);
 }
 
 function valuesReplacement(

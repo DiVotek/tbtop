@@ -1,6 +1,11 @@
 /** Laravel's lang/en/validation.php, for the rules the validator implements. */
 export const MESSAGES: Record<string, string> = {
 	accepted: "The :attribute field must be accepted.",
+	after: "The :attribute field must be a date after :date.",
+	after_or_equal: "The :attribute field must be a date after or equal to :date.",
+	before: "The :attribute field must be a date before :date.",
+	before_or_equal: "The :attribute field must be a date before or equal to :date.",
+	date_equals: "The :attribute field must be a date equal to :date.",
 	alpha: "The :attribute field must only contain letters.",
 	alpha_dash: "The :attribute field must only contain letters, numbers, dashes, and underscores.",
 	alpha_num: "The :attribute field must only contain letters and numbers.",

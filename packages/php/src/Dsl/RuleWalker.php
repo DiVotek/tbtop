@@ -5,11 +5,14 @@ namespace Tbtop\Admin\Dsl;
 use Illuminate\Contracts\Validation\ValidationRule;
 use InvalidArgumentException;
 use LogicException;
+use Tbtop\Admin\Dsl\Fields\Date;
+use Tbtop\Admin\Dsl\Fields\Daterange;
 use Tbtop\Admin\Dsl\Fields\Field;
 use Tbtop\Admin\Dsl\Fields\Number;
 use Tbtop\Admin\Dsl\Fields\Richtext;
 use Tbtop\Admin\Dsl\Fields\Select;
 use Tbtop\Admin\Dsl\Fields\Upload;
+use Tbtop\Admin\Validation\DaterangeOrder;
 use Tbtop\Admin\Validation\EmbedsRule;
 use Tbtop\Admin\Validation\IssuedUploadPath;
 
@@ -249,7 +252,36 @@ final class RuleWalker
             return self::fromListField($field, $key, $entries);
         }
 
-        return [$key => self::withEmbedsRule($field, $entries === [] ? ['nullable'] : $entries)];
+        return [$key => self::withTemporalRules($field, self::withEmbedsRule($field, $entries === [] ? ['nullable'] : $entries))];
+    }
+
+    /**
+     * A date's minDate()/maxDate() and a daterange's order, checked on the
+     * server too: the picker enforces them, a crafted request does not.
+     *
+     * @param  list<string|ValidationRule>  $entries
+     * @return list<string|ValidationRule>
+     */
+    private static function withTemporalRules(Field $field, array $entries): array
+    {
+        if ($field instanceof Daterange) {
+            return [...$entries, new DaterangeOrder];
+        }
+        if (! $field instanceof Date) {
+            return $entries;
+        }
+        $options = $field->toNode()->options;
+        $bounds = array_values(array_filter([
+            is_string($options['minDate'] ?? null) ? 'after_or_equal:'.$options['minDate'] : null,
+            is_string($options['maxDate'] ?? null) ? 'before_or_equal:'.$options['maxDate'] : null,
+        ]));
+        if ($bounds === []) {
+            return $entries;
+        }
+        // A date carries no rule objects; an empty value still needs no bound.
+        $strings = array_values(array_filter($entries, is_string(...)));
+
+        return [...StaticOptionsRule::nullableUnlessDemanded($strings), ...$bounds];
     }
 
     /**
