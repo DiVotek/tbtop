@@ -60,7 +60,7 @@ func (a *Auth[U]) Authenticate(ctx *admin.ActionCtx, in LoginInput) (admin.Outco
 	if a.Login != nil {
 		login = a.Login(ctx, in)
 	}
-	key := "tbtop-login|" + strings.ToLower(str.ASCII(strings.TrimSpace(login))) + "|" + r.IP()
+	key := "tbtop-login|" + strings.ToLower(str.ASCII(strings.TrimSpace(login))) + "|" + r.IPNetwork()
 	limit := rate.PerMinute(a.maxLogins())
 	if err := throttled(r, key, limit, "email", ctx.Trans("auth.login.throttle")); err != nil {
 		return nil, err

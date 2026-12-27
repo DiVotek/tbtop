@@ -154,7 +154,7 @@ Laravel package's translations. Override any of them in the app's lang file for 
 a language with a new file holding the keys; a key the file leaves out keeps the package's text,
 English for a language the package doesn't ship.
 
-The module needs laravel-go v0.5.0 or newer, for its `lang` package. The host's user type implements
+The module needs laravel-go v0.7.0 or newer. The host's user type implements
 `auth.Authenticatable` (`AuthIdentifier`, `AuthPassword`, `AuthRememberToken`, value
 receivers); [`apps/go-demo/models/user.go`](../../apps/go-demo/models/user.go) shows them.
 Keep `AuthIdentifier` the decimal id (`strconv.FormatInt(u.ID, 10)`), or signed-in admins

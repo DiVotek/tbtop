@@ -73,8 +73,9 @@ type Auth[U auth.Authenticatable] struct {
 	// auth.ModelUsers[U] when nil. Set it when laravel.Options.Users registers
 	// a provider of the host's own, so both agree on who may sign in.
 	Users auth.Users[U]
-	// MaxLoginAttempts are the failed sign-ins allowed per login and IP per
-	// minute; 5 when zero.
+	// MaxLoginAttempts are the failed sign-ins allowed per login and client
+	// network per minute; 5 when zero. It can only lower the limit: since
+	// go.laravel.com v0.6, auth.Validate holds its own five-per-minute cap.
 	MaxLoginAttempts int
 	// MaxVerificationEmails are the verification mails a user may ask for per
 	// minute; 6 when zero.
@@ -217,7 +218,9 @@ func under(path, page string) bool { return path == page || strings.HasPrefix(pa
 // user is the signed-in user, nil for a guest.
 func (a *Auth[U]) user(r *web.Request) *U { return auth.User[U](r.Context()) }
 
-func (a *Auth[U]) maxLogins() int { return positiveOr(a.MaxLoginAttempts, 5) }
+// maxLogins stays within auth.Validate's own cap, so the panel's translated
+// message answers before the framework's.
+func (a *Auth[U]) maxLogins() int { return min(positiveOr(a.MaxLoginAttempts, 5), 5) }
 
 func (a *Auth[U]) maxVerificationEmails() int { return positiveOr(a.MaxVerificationEmails, 6) }
 

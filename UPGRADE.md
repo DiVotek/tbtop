@@ -10,6 +10,23 @@ Each breaking change gets a `###` entry under its release's heading, in the PR
 that makes the change. The release tooling refuses a breaking release whose
 heading has none.
 
+## 0.10 → 1.0
+
+### Go: laravel-go v0.7.0 and Rust: laravel-rust 0.7 are required
+
+`packages/go` now requires `go.laravel.com` v0.7.0 (was v0.5.0) and `tbtop-admin` requires
+`laravel-rust` 0.7 (was 0.5). Upgrade the framework first, following the v0.6 and v0.7 sections
+of its own guide (`docs/upgrade.md` in the module or the crate): new English plural rules can
+change a model's default table name (`Medium` reads `media`), Go's `Middleware.Proxies` is
+`TrustedProxies`, and `numeric.Decimal` no longer compares with `==`. Then the panel; it needs
+no code change of its own.
+
+Both frameworks now cap a sign-in at five attempts a minute per login and client network inside
+`auth.Validate` / `Auth::validate`. The panel's own limit can therefore only lower that number:
+`adminauth.Auth.MaxLoginAttempts` (Go) and `LoginPage::max_attempts` (Rust) above 5 now count
+as 5. The panel's key also moved from the client's IP to its network (an IPv6 `/64`), as the
+frameworks count it.
+
 ## 0.9 → 0.10
 
 0.10.1 is the first 0.10 release (0.10.0 is skipped, see
