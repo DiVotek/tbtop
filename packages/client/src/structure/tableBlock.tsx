@@ -81,9 +81,10 @@ function StatefulTableBlock({ options }: TableRenderProps) {
 		[rawSaveCell, ctx],
 	);
 	const rawReorderRows = options.reorderRows;
+	const offset = pageOffset(options.pagination, queryParams);
 	const reorderRows = useMemo(
-		() => (rawReorderRows ? (ids: string[]) => rawReorderRows(ctx, ids) : undefined),
-		[rawReorderRows, ctx],
+		() => (rawReorderRows ? (ids: string[]) => rawReorderRows(ctx, ids, offset) : undefined),
+		[rawReorderRows, ctx, offset],
 	);
 
 	if (state.kind === "error") {
@@ -429,4 +430,19 @@ function TableBody(props: TableBodyProps) {
 			</div>
 		</TableControllerProvider>
 	);
+}
+
+/**
+ * Position of the page's first row in the whole list: a reorder on page 2
+ * writes positions after page 1's, not over them. 0 for an unpaginated table.
+ */
+export function pageOffset(
+	pagination: TableBlockOptions["pagination"],
+	params: ListQueryParams,
+): number {
+	if (pagination === undefined) {
+		return 0;
+	}
+	const perPage = params.perPage ?? pagination.perPage ?? 25;
+	return Math.max(0, ((params.page ?? 1) - 1) * perPage);
 }

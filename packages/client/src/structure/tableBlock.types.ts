@@ -84,7 +84,8 @@ export interface TableBlockOptions extends AsyncBlock {
 	/** Materialized by materialize.ts — the export endpoint of one of this table's ExportActions. */
 	exportUrl?: (action: string) => string;
 	/** Materialized by materialize.ts — POSTs the new id order; bound in TableBlock. */
-	reorderRows?: (ctx: ClientActionContext, ids: string[]) => Promise<unknown>;
+	/** offset: the page's first row position in the whole list (0 on page 1). */
+	reorderRows?: (ctx: ClientActionContext, ids: string[], offset: number) => Promise<unknown>;
 }
 
 export interface TableBodyProps {

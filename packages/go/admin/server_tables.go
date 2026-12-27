@@ -138,7 +138,9 @@ func isKeyValue(v any) bool {
 }
 
 // reorder is POST tables/{name}/reorder: ids checked against the scope, then the
-// table's ReorderUsing or each id's index written to the column.
+// table's ReorderUsing or each id's position (the page offset plus its index)
+// written to the column. The client sends offset = (page-1)*perPage, so a reorder
+// on page 2 writes after page 1's positions instead of over them.
 func reorder(c *endpointCtx) (any, error) {
 	table, err := c.table(c.arg(0))
 	if err != nil {
@@ -148,7 +150,10 @@ func reorder(c *endpointCtx) (any, error) {
 	if column == "" {
 		return nil, unprocessable(fmt.Sprintf("Table %q is not reorderable.", table.Name()))
 	}
-	fr := formRules{rules: map[string][]string{"ids": {"required", "array", "min:1"}, "ids.*": {"required", "distinct"}}}
+	fr := formRules{rules: map[string][]string{
+		"ids": {"required", "array", "min:1"}, "ids.*": {"required", "distinct"},
+		"offset": {"sometimes", "integer", "min:0"},
+	}}
 	body, err := c.validated(c.body(), fr)
 	if err != nil {
 		return nil, err
@@ -172,8 +177,9 @@ func reorder(c *endpointCtx) (any, error) {
 
 		return effectsBody(effectsOrNil(effects), fallback), nil
 	}
+	offset := reorderOffset(body["offset"])
 	for index, id := range ids {
-		if err := st.driver.Update(st.ctx, query, id, Row{column: index}); err != nil {
+		if err := st.driver.Update(st.ctx, query, id, Row{column: offset + index}); err != nil {
 			return nil, err
 		}
 	}
@@ -193,6 +199,16 @@ func keyIDs(list []any) ([]any, int) {
 	}
 
 	return ids, len(seen)
+}
+
+// reorderOffset is the validated offset as an int; absent is 0.
+func reorderOffset(v any) int {
+	n, ok := toFloat(v)
+	if !ok {
+		return 0
+	}
+
+	return int(n)
 }
 
 // checkReorderScope refuses a reorder unless every id is key-shaped, distinct and

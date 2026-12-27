@@ -47,9 +47,9 @@ export function materializeTable(node: StructureNode, ctx: TableMaterializeCtx):
 					})
 					.then((body) => (body as { effects?: unknown }).effects),
 			exportUrl: (action: string) => `${ctx.basePath}/tables/${name}/export/${action}`,
-			reorderRows: (actionCtx: ClientActionContext, ids: string[]) =>
+			reorderRows: (actionCtx: ClientActionContext, ids: string[], offset: number) =>
 				actionCtx.client
-					.post(`${ctx.basePath}/tables/${name}/reorder`, { ids })
+					.post(`${ctx.basePath}/tables/${name}/reorder`, { ids, offset })
 					.then((body) => (body as { effects?: unknown }).effects),
 		},
 	};

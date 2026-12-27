@@ -149,6 +149,26 @@ describe("kyselyDriver", () => {
 		expect(order.map((r) => r.id)).toEqual([5, 4, 2, 1]);
 	});
 
+	test("reorder on a later page writes after the previous pages' positions", async () => {
+		const send = (body: unknown) =>
+			admin.handle(
+				new Request("http://x/admin/posts/tables/posts/reorder", {
+					method: "POST",
+					body: JSON.stringify(body),
+					headers: { "content-type": "application/json" },
+				}),
+			);
+		expect((await send({ ids: [1, 2], offset: -1 }))?.status).toBe(422);
+		expect((await send({ ids: [1, 2], offset: 2 }))?.status).toBe(200);
+		const written = await db
+			.selectFrom("posts")
+			.select(["id", "sort_order"])
+			.where("id", "in", [1, 2])
+			.orderBy("id")
+			.execute();
+		expect(written.map((r) => Number(r.sort_order))).toEqual([2, 3]);
+	});
+
 	test("reorderable(column, using) hands the scoped ids to using instead of writing", async () => {
 		const reorder = (ids: number[]) =>
 			admin.handle(
