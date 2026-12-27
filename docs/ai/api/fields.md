@@ -233,7 +233,7 @@ No methods beyond the shared base — see [Every field](#every-field).
 
 | Method | What it does |
 |---|---|
-| `creatable(array $fields, callable $using): static` | Allow creating a new option on the fly. $fields: form fields shown in the creation mini-form. $using: server closure fn(array $validated): array{value: string, label: string} Must return ['value' => ..., 'label' => ...]. |
+| `creatable(array $fields, callable $using): static` | Allow creating a new option on the fly. $fields: form fields shown in the creation mini-form. $using: server closure fn(array $validated, array $deps): array{value: string, label: string} Must return ['value' => ..., 'label' => ...]. $deps holds the dependsOn() parents' values, as query() gets them. |
 | `dependsOn(array\|string $fields): static` | Declare the parent field(s) whose value this field's options depend on. Their current values reach the query() closure as ['field' => value]. |
 | `exists(string $table, ?string $column = null): static` | Value must exist in $table.$column (defaults column to field name). |
 | `ignore(string\|int $id, string $idColumn = 'id'): static` | Skip the given record when checking uniqueness (edit pages). Appends ",{id},{idColumn}" to the most recent unique rule. |

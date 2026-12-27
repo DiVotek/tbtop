@@ -47,7 +47,7 @@ it('Live region: an undeclared dep key is dropped before the closure sees it', f
 
 it('Live region: a non-scalar dep value is dropped before the closure sees it', function (): void {
     $this->postJson('/admin/live-region-page/live-region/preview', [
-        'deps' => ['contact' => ['nested' => 'array']],
+        'deps' => ['contact' => ['nested' => ['too' => 'deep']]],
     ])->assertOk();
 
     expect(LiveRegionPage::$calls)->toBe([[]]);

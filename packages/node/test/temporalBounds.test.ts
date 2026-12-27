@@ -11,7 +11,8 @@ const s = new S();
 
 async function errors(fields: unknown[], data: Record<string, unknown>) {
 	const rules = collectRules(fields);
-	return (await validate(data, rules, {})).errors ?? {};
+	const result = await validate(data, rules, {});
+	return result.ok ? {} : result.errors;
 }
 
 describe("temporal bounds on the server", () => {

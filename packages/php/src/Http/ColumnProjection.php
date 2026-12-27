@@ -30,7 +30,7 @@ final class ColumnProjection
         $valueColumns = self::valueColumns($columns);
         $meta = self::metaColumns($columns);
         $groupsColumn = $table->getGroupsColumn();
-        $marksTrashed = $table->marksTrashed();
+        $marksTrashed = $table->hasTrashedMarker();
 
         $out = [];
         foreach ($rows as $row) {

@@ -517,7 +517,7 @@ final class TableBuilder implements JsonSerializable
     }
 
     /** True when softDeletes() added row actions that read each row's `_trashed`. */
-    public function marksTrashed(): bool
+    public function hasTrashedMarker(): bool
     {
         return $this->marksTrashed;
     }
