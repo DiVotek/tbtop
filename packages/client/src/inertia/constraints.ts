@@ -84,7 +84,8 @@ export function checkField(value: unknown, c: FieldConstraints): string | null {
  * too, the client used to let it through until the round trip.
  */
 function isBlankRecord(value: unknown): boolean {
-	if (!value || typeof value !== "object" || Array.isArray(value)) {
+	// Plain records only: a File, Blob or Date is a value.
+	if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) {
 		return false;
 	}
 	return Object.values(value).every((v) => v === undefined || v === null || v === "");

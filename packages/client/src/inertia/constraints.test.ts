@@ -157,5 +157,7 @@ describe("required on record values", () => {
 		expect(checkField({ from: "2026-01-01", to: null }, { required: true })).toBeNull();
 		expect(checkField({ color: "red" }, { required: true })).toBeNull();
 		expect(checkField({}, {})).toBeNull();
+		expect(checkField(new File(["x"], "a.png"), { required: true })).toBeNull();
+		expect(checkField(new Date(), { required: true })).toBeNull();
 	});
 });
