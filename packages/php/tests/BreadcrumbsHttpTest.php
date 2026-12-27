@@ -34,10 +34,10 @@ it('PageController: auto-builds breadcrumbs for nav page', function () {
 
     $response->assertOk();
     $crumbs = $response->json('props.breadcrumbs');
-    // title() = Str::headline('NavPage') = 'Nav Page'; group from nav() = 'Content'
+    // title() = title() = 'Nav'; group from nav() = 'Content'
     expect($crumbs)->toBe([
         ['label' => 'Content'],
-        ['label' => 'Nav Page'],
+        ['label' => 'Nav'],
     ]);
 });
 
@@ -50,5 +50,5 @@ it('PageController: page with no nav gets single-item breadcrumb', function () {
     $response->assertOk();
     $crumbs = $response->json('props.breadcrumbs');
     expect($crumbs)->toHaveCount(1)
-        ->and($crumbs[0]['label'])->toBe('Post Edit Page');
+        ->and($crumbs[0]['label'])->toBe('Post Edit');
 });
