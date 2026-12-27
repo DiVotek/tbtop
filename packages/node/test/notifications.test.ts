@@ -13,6 +13,8 @@ import {
 	SESSION_USER,
 } from "../src";
 import { kyselyNotifications } from "../src/adapters/kysely";
+import { runWithContext } from "../src/dsl/context";
+import { project } from "../src/notifications/routes";
 import { browser, type Visit, visitPage } from "./support/browser";
 
 /** Laravel's `notifications` migration, as SQLite. */
@@ -137,3 +139,33 @@ for (const [name, makeStore] of [
 		});
 	});
 }
+
+describe("notification projection parity with NotificationProjection.php", () => {
+	test("a boolean in the data casts like PHP's (string): '1' and ''", () => {
+		const out = project({
+			id: "n1",
+			data: { title: true, body: false },
+			readAt: null,
+			createdAt: new Date("2026-12-03T10:12:00Z"),
+		} as never);
+		expect([out.title, out.body]).toEqual(["1", ""]);
+	});
+
+	test("timestamps come out in the app timezone with its offset", () => {
+		const out = runWithContext({ timezone: "Europe/Kyiv" }, () =>
+			project({
+				id: "n1",
+				data: { title: "Hi" },
+				readAt: "2026-12-03 12:12:00",
+				createdAt: new Date("2026-12-03T10:12:00Z"),
+			} as never),
+		);
+		expect(out.createdAt).toBe("2026-12-03T12:12:00+02:00");
+		expect(out.readAt).toBe("2026-12-03T12:12:00+02:00");
+	});
+
+	test("an unparseable timestamp is null", () => {
+		const out = project({ id: "n1", data: {}, readAt: "never", createdAt: "x" } as never);
+		expect([out.readAt, out.createdAt]).toEqual([null, null]);
+	});
+});

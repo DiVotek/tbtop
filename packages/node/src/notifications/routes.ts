@@ -1,3 +1,7 @@
+import { currentContext } from "../dsl/context";
+import { parseMoment } from "../dsl/dateParse";
+import { phpString } from "../dsl/options";
+import { formatPhpDate } from "../dsl/phpDate";
 import { isScalar } from "../server/bag";
 import { HttpError, json } from "../server/http";
 import type { NotificationStore, StoredNotification } from "./store";
@@ -72,16 +76,23 @@ export function project(row: StoredNotification) {
 	};
 }
 
+/** PHP's (string) cast: true is "1", false is "". */
 function text(value: unknown): string {
-	return isScalar(value) ? String(value) : "";
+	return isScalar(value) ? phpString(value) : "";
 }
 
+/**
+ * DateTimeInterface::ATOM in the app timezone, as Laravel's timestamps come
+ * out: a Date is read in that zone, a naive string is its wall clock there.
+ */
 function iso(value: Date | string | null | undefined): string | null {
 	if (value === null || value === undefined) {
 		return null;
 	}
-	const date = value instanceof Date ? value : new Date(value);
-	return Number.isNaN(date.getTime()) ? null : date.toISOString().replace(/\.\d{3}Z$/, "+00:00");
+	if (parseMoment(value, currentContext().timezone) === null) {
+		return null;
+	}
+	return String(formatPhpDate(value, "c"));
 }
 
 function actions(value: unknown) {
