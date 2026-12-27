@@ -164,15 +164,30 @@ fn throttled(error: &rate_limit::TooManyAttempts) -> AdminError {
     ))
 }
 
+/// `Auth::validate`'s own sign-in limit per minute (laravel-rust 0.6+).
+const LOGIN_CAP: u32 = 5;
+
+/// The client's network for a throttle key, as laravel-rust counts it: an IPv4 address, or the
+/// IPv6 `/64` it belongs to, so one host can't rotate through its own block for more tries.
+fn ip_network(ip: IpAddr) -> String {
+    match ip.to_canonical() {
+        IpAddr::V4(address) => address.to_string(),
+        IpAddr::V6(address) => {
+            let prefix = u128::from(address) & (u128::MAX << 64);
+            format!("{}/64", std::net::Ipv6Addr::from(prefix))
+        }
+    }
+}
+
 /// Email + password sign-in page (`/admin/login`, `layout: "center"`).
 ///
 /// Submitting checks the credentials against the host's guard ([`current_auth`]): a match
 /// signs the user in and redirects to [`LoginPage::redirect_to`] (default: the panel home,
 /// `/admin`); a mismatch answers a validation error on `email`.
 ///
-/// Failed attempts are throttled per email and client IP, as in PHP: after
-/// [`LoginPage::max_attempts`] failures a minute (default 5) the page answers "Too many login
-/// attempts" with the seconds to wait, without checking the password; a successful sign-in
+/// Failed attempts are throttled per email and client network (an IPv4 address or an IPv6
+/// `/64`): after [`LoginPage::max_attempts`] failures a minute (default 5, at most 5) the page
+/// answers "Too many login attempts" with the seconds to wait, without checking the password; a successful sign-in
 /// clears the count. The counter lives in the app's cache store (`laravel::rate_limit`), so
 /// production wants a shared store (database or Redis), not the in-memory one. Behind a
 /// reverse proxy, trust it (`trust_proxies`): otherwise every client has the proxy's IP and
@@ -219,10 +234,12 @@ impl LoginPage {
         self
     }
 
-    /// Failed sign-ins allowed per email and IP per minute (default 5).
+    /// Failed sign-ins allowed per email and client network per minute (default 5). It can
+    /// only lower the limit: since laravel-rust 0.6, `Auth::validate` holds its own cap of five
+    /// a minute, and a higher value here would let the framework answer first.
     #[must_use]
     pub fn max_attempts(mut self, max: u32) -> Self {
-        self.max_attempts = max.max(1);
+        self.max_attempts = max.clamp(1, LOGIN_CAP);
         self
     }
 }
@@ -247,7 +264,7 @@ async fn sign_in(
     let key = format!(
         "tbtop-login|{}|{}",
         email.trim().to_lowercase(),
-        client_ip()?
+        ip_network(client_ip()?)
     );
     let limit = rate_limit::Limit::per_minute(max_attempts);
     // Every attempt takes its slot before the password is checked (a success gives the count
@@ -727,4 +744,33 @@ fn password_form(s: &S, pw_handler: AuthSubmitHandler) -> FormBuilder {
         "password_confirmation": "",
     }))
     .on_submit(move |ctx: FormSubmitCtx| pw_handler(ctx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn max_attempts_stays_within_the_frameworks_cap() {
+        for (set, want) in [(0, 1), (3, 3), (5, 5), (10, 5)] {
+            assert_eq!(
+                LoginPage::new().max_attempts(set).max_attempts,
+                want,
+                "{set}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_ipv6_client_is_keyed_by_its_64_network() {
+        let a: IpAddr = "2001:db8:1:2:aaaa::1".parse().unwrap();
+        let b: IpAddr = "2001:db8:1:2:bbbb::2".parse().unwrap();
+        assert_eq!(ip_network(a), "2001:db8:1:2::/64");
+        assert_eq!(ip_network(a), ip_network(b));
+        assert_eq!(ip_network("203.0.113.7".parse().unwrap()), "203.0.113.7");
+        assert_eq!(
+            ip_network("::ffff:203.0.113.7".parse().unwrap()),
+            "203.0.113.7"
+        );
+    }
 }
