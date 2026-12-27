@@ -284,6 +284,10 @@ pub struct PanelConfig {
     pub media_import_hosts: Vec<String>,
     /// Seconds a URL import may take (PHP `tbtop-admin.media.url_import.timeout`, 30).
     pub media_import_timeout: u64,
+    /// The panel-wide default of a form's "leave with unsaved changes?" prompt (PHP
+    /// `Panel::unsavedGuard`, Go `Panel.DisableUnsavedGuard`); a form's own
+    /// `unsaved_guard` wins. Set it with [`PanelConfig::unsaved_guard`].
+    pub unsaved_guard: bool,
 }
 
 impl std::fmt::Debug for PanelConfig {
@@ -328,6 +332,7 @@ impl Default for PanelConfig {
                 .map(|s| (*s).to_string())
                 .collect(),
             media_max_size: DEFAULT_MEDIA_MAX_SIZE,
+            unsaved_guard: true,
             media_import_hosts: Vec::new(),
             media_import_timeout: 30,
         }
@@ -400,6 +405,13 @@ impl PanelConfig {
 
     pub fn layout(mut self, layout: impl Into<String>) -> Self {
         self.appearance.layout = layout.into();
+        self
+    }
+
+    /// Turns the unsaved-changes prompt of every form in the panel on or off; a form's
+    /// own `unsaved_guard` still wins.
+    pub fn unsaved_guard(mut self, enabled: bool) -> Self {
+        self.unsaved_guard = enabled;
         self
     }
 

@@ -34,6 +34,9 @@ pub(crate) async fn show(page: ResolvedPage, inertia: Inertia) -> Result<Respons
     render_async_regions(&mut structure, &page.registry).await?;
     render_stat_values(&mut structure, &page.registry).await?;
     super::translate::translate_tree(&mut structure);
+    if !page.ctx().unsaved_guard {
+        guard_off_by_default(&mut structure);
+    }
     props.insert("structure".into(), structure);
     props.insert("data".into(), Value::Object(form_data));
     props.insert("params".into(), Value::Object(params));
@@ -42,6 +45,23 @@ pub(crate) async fn show(page: ResolvedPage, inertia: Inertia) -> Result<Respons
 
     let component = page.admin().config.inertia_component.clone();
     Ok(inertia.render(component, props).into_response())
+}
+
+/// The panel turned the unsaved-changes prompt off: every form that did not set its own
+/// `unsaved_guard` ships `guardUnsaved: false` (PHP `FormBuilder`, Go `form.go`).
+fn guard_off_by_default(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            if map.get("kind").and_then(Value::as_str) == Some("form")
+                && let Some(Value::Object(opts)) = map.get_mut("options")
+            {
+                opts.entry("guardUnsaved").or_insert(Value::Bool(false));
+            }
+            map.values_mut().for_each(guard_off_by_default);
+        }
+        Value::Array(items) => items.iter_mut().for_each(guard_off_by_default),
+        _ => {}
+    }
 }
 
 /// Awaits the first render of each async live region (`render_async`) into its `initial`:
