@@ -208,6 +208,32 @@ export function readEffects(raw: unknown): ServerEffect[] {
 }
 
 /**
+ * haltModal from a form-submit handler: the submit is the only place the
+ * modal the form sits in is still in reach (flash delivery has none), so it
+ * shows the halt banner there and the modal stays open.
+ */
+function haltSubmittingModal(
+	effects: ServerEffect[],
+	modal: ClientActionContext["modal"],
+): boolean {
+	let halted = false;
+	for (const effect of effects) {
+		if (effect.kind !== "haltModal") {
+			continue;
+		}
+		halted = true;
+		if (modal?.halt) {
+			modal.halt(effect.message ?? "", effect.level);
+		} else {
+			console.warn(
+				"[tbtop] haltModal: the submitted form is not in a modal — effect ignored.",
+			);
+		}
+	}
+	return halted;
+}
+
+/**
  * Settles the posting form after a successful submit. A resetForm effect in
  * the response's flash (Inertia `page.flash`) returns it to its record — the
  * submit is the only place that form is still in reach. Otherwise the
@@ -224,13 +250,21 @@ export function settleSubmittedForm(
 		secretFields,
 		commit,
 		finish,
+		modal,
 	}: {
 		secretFields: string[];
 		commit?: (data: Record<string, unknown>) => void;
 		finish?: () => void;
+		modal?: ClientActionContext["modal"];
 	},
 ): void {
 	const effects = readEffects((flash as Record<string, unknown> | undefined)?.["tbtop.effects"]);
+	// A halt is the handler refusing the submission: the typed values stay
+	// unsaved (dirty), as for a 422.
+	if (haltSubmittingModal(effects, modal)) {
+		finish?.();
+		return;
+	}
 	if (effects.some((effect) => effect.kind === "resetForm")) {
 		finish?.();
 		form?.reset();
