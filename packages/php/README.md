@@ -5,7 +5,7 @@
 
 > Part of [Tabletop](https://github.com/DiVotek/tbtop): one Laravel admin panel DSL in PHP,
 > [Go](https://github.com/DiVotek/tbtop/tree/main/packages/go),
-> [Rust](https://github.com/DiVotek/tbtop/tree/rust/packages/rust) and
+> [Rust](https://github.com/DiVotek/tbtop/tree/main/packages/rust) and
 > [Node.js](https://github.com/DiVotek/tbtop/tree/main/packages/node), rendered by one React
 > client. Website: [tbtop.dev](https://tbtop.dev) · Live demo: [demo.tbtop.dev](https://demo.tbtop.dev)
 
@@ -67,10 +67,11 @@ public frontend shouldn't pay for it.
 
 Four steps remain, in files the package deliberately does not patch, plus a fifth for some hosts:
 
-1. Add the admin entry to the Vite input list in `vite.config.ts`:
+1. Add the admin entry to the Vite input list in `vite.config.js` (or `.ts`), after the inputs
+   you have (a fresh Laravel skeleton lists `resources/js/app.js`):
 
    ```js
-   input: ['resources/css/app.css', 'resources/js/app.tsx', 'resources/js/admin.tsx'],
+   input: ['resources/css/app.css', 'resources/js/app.js', 'resources/js/admin.tsx'],
    ```
 
 2. Point the panel at the published root view — `->rootView('admin')` in your

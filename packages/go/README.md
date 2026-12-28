@@ -4,7 +4,7 @@
 
 > Part of [Tabletop](https://github.com/DiVotek/tbtop): the same admin DSL and React client in
 > [PHP](https://github.com/DiVotek/tbtop/tree/main/packages/php), Go,
-> [Rust](https://github.com/DiVotek/tbtop/tree/rust/packages/rust) and
+> [Rust](https://github.com/DiVotek/tbtop/tree/main/packages/rust) and
 > [Node.js](https://github.com/DiVotek/tbtop/tree/main/packages/node).
 
 An admin panel builder for [Laravel for Go](https://laravel.com/go/docs): the Go port of

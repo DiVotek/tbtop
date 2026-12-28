@@ -5,8 +5,8 @@
 > Part of [Tabletop](https://github.com/DiVotek/tbtop): the same admin DSL and React client in
 > [PHP](https://github.com/DiVotek/tbtop/tree/main/packages/php),
 > [Go](https://github.com/DiVotek/tbtop/tree/main/packages/go),
-> [Rust](https://github.com/DiVotek/tbtop/tree/rust/packages/rust) and Node.js.
-> Pre-1.0 and released in lockstep with `tbtop/admin`.
+> [Rust](https://github.com/DiVotek/tbtop/tree/main/packages/rust) and Node.js.
+> Released in lockstep with `tbtop/admin`.
 
 ## Install
 

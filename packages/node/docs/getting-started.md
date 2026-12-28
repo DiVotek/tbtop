@@ -78,7 +78,30 @@ into a `Request` (Hono's `@hono/node-server`, for example).
 
 ## Boot the client
 
-The client is the same React app the PHP package uses:
+The client is the same React app the PHP package uses. Its `styles.css` is
+Tailwind v4 source, not built CSS, so the app's Vite build compiles it: without
+`@tailwindcss/vite` the panel renders as unstyled text.
+
+```bash
+npm install -D vite @vitejs/plugin-react tailwindcss @tailwindcss/vite
+```
+
+```ts
+// vite.config.ts
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+	base: "/build/", // viteTags() links the built files under /build/ by default
+	plugins: [react(), tailwindcss()],
+	resolve: { dedupe: ["react", "react-dom", "@inertiajs/react"] },
+	// In production viteTags({ entry, manifest }) reads the manifest; serve public/build at /build/.
+	build: { manifest: true, outDir: "public/build", rollupOptions: { input: "src/client.tsx" } },
+});
+```
+
+The entry:
 
 ```tsx
 import "@tbtop/inertia-admin/styles.css";

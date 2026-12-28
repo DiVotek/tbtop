@@ -177,10 +177,9 @@ class InstallCommand extends Command
 
     private function authSteps(AuthScaffold $auth, bool $login, bool $twoFactor): void
     {
-        $step = 6;
+        $step = 7;
         if ($login) {
-            $this->loginSteps($auth->panel);
-            $step++;
+            $this->loginSteps($auth->panel, $step++);
         }
         if ($twoFactor) {
             $this->twoFactorSteps($step++);
@@ -194,11 +193,11 @@ class InstallCommand extends Command
         }
     }
 
-    private function loginSteps(PanelConfig $panel): void
+    private function loginSteps(PanelConfig $panel, int $step): void
     {
         $login = '/'.trim($panel->getPrefix(), '/').'/login';
         $this->newLine();
-        $this->line('  6. Send guests to the panel login (bootstrap/app.php, inside withMiddleware) — without it a guest gets a 500:');
+        $this->line("  {$step}. Send guests to the panel login (bootstrap/app.php, inside withMiddleware) — without it a guest gets a 500:");
         $this->line("       \$middleware->redirectGuestsTo(fn () => \\Tbtop\\Admin\\Auth\\LoginPage::currentUrl() ?? '{$login}');");
         $this->line('     LoginPage::currentUrl() is the login of the panel the request belongs to; the fallback serves routes outside panels.');
         $this->line('     EmailVerificationPage holds back users whose model implements MustVerifyEmail until they confirm their email; other users never see it.');
@@ -224,8 +223,8 @@ class InstallCommand extends Command
         $this->components->warn('Steps that remain, in files this package does not own:');
         $this->newLine();
 
-        $this->line('  1. Add the admin entry to the Vite input list (vite.config.ts):');
-        $this->line("       input: ['resources/css/app.css', 'resources/js/app.tsx', 'resources/js/admin.tsx'],");
+        $this->line('  1. Add the admin entry to the Vite input list (vite.config.js or vite.config.ts): keep your inputs and append \'resources/js/admin.tsx\'');
+        $this->line("       input: ['resources/css/app.css', 'resources/js/app.js', 'resources/js/admin.tsx'],");
         $this->newLine();
 
         $this->line('  2. Point the panel at the published root view:');
