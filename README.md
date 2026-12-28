@@ -92,7 +92,8 @@ an Eloquent query, a typed Go model, a Kysely query, a Rust model.
 ## Status
 
 Everything ships in lockstep from one tag (now `1.0.0-rc.1`, the release candidate for 1.0).
-An API can still change before 1.0.0: read [UPGRADE.md](UPGRADE.md) when you move between versions.
+The DSL and the client contract are frozen: only fixes go in until 1.0.0. Coming from 0.x, read
+[UPGRADE.md](UPGRADE.md).
 
 | Port | Package | Status | Needs |
 |---|---|---|---|
@@ -143,8 +144,9 @@ npm install @tbtop/admin @tbtop/inertia-admin @inertiajs/react react react-dom
 `createAdmin().handle(request)` is a Web `fetch` handler for Bun, Hono, Workers or any
 Web-standard server. See [packages/node](packages/node) and its [host guide](packages/node/docs/README.md).
 
-Rust: `cargo install tbtop-admin --features cli`, then `tbtop-admin install` in a
-`laravel new --rust` app. See [packages/rust](packages/rust) and `apps/rust-demo`.
+Rust: `cargo install tbtop-admin --version 1.0.0-rc.1 --features cli` (cargo skips a release
+candidate unless you name its version), then `tbtop-admin install` in a `laravel new --rust` app.
+See [packages/rust](packages/rust) and `apps/rust-demo`.
 
 ## What you get
 
