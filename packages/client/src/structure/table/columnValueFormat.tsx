@@ -36,7 +36,7 @@ export function formatColumnValue(col: TableColumn, value: unknown): ReactNode {
 	// as-is. Reparsing "09.07.2026" via new Date() would misread it (US order)
 	// and re-localize, discarding the format the page author chose.
 	if ((col.kind === "date" || col.kind === "datetime") && col.format) {
-		return cellText(value);
+		return <span className="whitespace-nowrap">{cellText(value)}</span>;
 	}
 	const descriptor = col.kind ? getBlockDescriptor(col.kind) : undefined;
 	if (descriptor?.behavior === "field") {

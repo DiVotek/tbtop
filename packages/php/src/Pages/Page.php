@@ -38,7 +38,12 @@ abstract class Page
 
     public function title(): string
     {
-        return Str::headline(class_basename(static::class));
+        // UsersPage → "Users": the class suffix is not part of the page's name.
+        $name = class_basename(static::class);
+
+        $bare = $name !== 'Page' && str_ends_with($name, 'Page') ? substr($name, 0, -4) : $name;
+
+        return Str::headline($bare);
     }
 
     /** Optional line rendered under the page title. Null renders nothing. */

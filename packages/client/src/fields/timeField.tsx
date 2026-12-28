@@ -10,7 +10,9 @@ interface TimeOptions {
 
 export function TimeCell({ value, options }: FieldCellProps<string, TimeOptions>) {
 	return nullableCell(value, (time) => (
-		<time dateTime={time}>{toTimeString(time, options?.seconds)}</time>
+		<time dateTime={time} className="whitespace-nowrap">
+			{toTimeString(time, options?.seconds)}
+		</time>
 	));
 }
 

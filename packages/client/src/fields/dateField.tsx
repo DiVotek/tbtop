@@ -37,7 +37,12 @@ export function DateTimeCell({ value }: FieldCellProps<string>) {
 		if (Number.isNaN(date.getTime())) {
 			return <span>{String(v)}</span>;
 		}
-		return <time dateTime={date.toISOString()}>{formatDateTime(date, locale, timeZone)}</time>;
+		// "05:15 PM" stays on one line in a narrow column.
+		return (
+			<time dateTime={date.toISOString()} className="whitespace-nowrap">
+				{formatDateTime(date, locale, timeZone)}
+			</time>
+		);
 	});
 }
 

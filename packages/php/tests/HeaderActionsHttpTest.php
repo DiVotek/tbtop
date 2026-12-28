@@ -8,7 +8,7 @@ it('serializes headerActions as a page prop alongside title/subtitle', function 
     $response->assertOk();
     $props = $response->json('props');
 
-    expect($props['title'])->toBe('Header Actions Page')
+    expect($props['title'])->toBe('Header Actions')
         ->and($props['subtitle'])->toBe('Subtitle line')
         ->and($props['headerActions'])->toHaveCount(3)
         ->and($props['headerActions'][0]['name'])->toBe('create')

@@ -20,6 +20,22 @@ afterEach(() => {
 });
 
 describe("ActionGroup as=dropdown", () => {
+	test("the trigger is as tall as the action buttons beside it", () => {
+		const Wrap = wrap(() => new Response("{}"));
+		for (const as of ["dropdown", "buttons"] as const) {
+			const node = s.actionGroup(
+				"More",
+				[s.action({ name: "edit", label: "Edit", url: "/edit" })],
+				as,
+			);
+			const { getByTestId, unmount } = render(<Wrap>{renderNode(node)}</Wrap>);
+			expect(getByTestId("action-group-trigger").className).toContain(
+				"cn-button-size-default",
+			);
+			unmount();
+		}
+	});
+
 	test("dropdown mode: trigger button has label and chevron, menu is hidden initially", () => {
 		const node = s.actionGroup(
 			"More",

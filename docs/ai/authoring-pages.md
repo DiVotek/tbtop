@@ -188,7 +188,7 @@ are overridable hooks with sensible defaults.
 | `path()` | `static path(): string` | Yes | Laravel route URI relative to the admin prefix, e.g. `'posts/{post}/edit'` |
 | `view()` | `view(S $s): Node` | Yes | Returns the root `Node` tree the client renders |
 | `slug()` | `static slug(): string` | No | Stable identifier used in action/form endpoint URLs. Defaults to kebab-cased class basename |
-| `title()` | `title(): string` | No | Page heading. Defaults to headline-cased class basename |
+| `title()` | `title(): string` | No | Page heading. Defaults to the headline-cased class basename without its `Page` suffix (`UsersPage` → "Users") |
 | `subtitle()` | `subtitle(): ?string` | No | Muted line under the heading; `null` renders nothing |
 | `headerActions()` | `headerActions(S $s): array` | No | Actions rendered in the page header, beside the title |
 | `middleware()` | `static middleware(PanelConfig $panel): ?list<string>` | No | Replaces the panel's auth/app middleware for this page **and its whole endpoint cluster** (forms, actions, tables, data). The mechanism for a **public** page inside an authenticated panel: return `['web']` to skip `auth:{guard}` — panel binding, locale and the tbtop share still apply. The host's Inertia middleware (`HandleInertiaRequests`) still applies only when it sits in the `web` group; a host that lists it in the panel's `->middleware([...])` must list it here too. Without it the page gets no validation errors or Inertia shared props (a failed sign-in shows no message), and the next visit to a panel page reloads the whole page on the asset-version mismatch. Spread `$panel->authStack()` to add rather than replace. `null` inherits. Access rules go in `can()`, not here: page middleware does not run for MCP calls |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { compileConstraints } from "./constraints";
+import { checkField, compileConstraints } from "./constraints";
 
 function validate(byField: Parameters<typeof compileConstraints>[0], input: unknown): unknown {
 	return compileConstraints(byField).parse(input);
@@ -141,5 +141,23 @@ describe("compileConstraints url", () => {
 	it("accepts an absolute url", () => {
 		const schema = { site: { url: true } };
 		expect(errors(schema, { site: "https://example.com/path?q=1" })).toEqual([]);
+	});
+});
+
+describe("required on record values", () => {
+	it("an empty keyvalue or a daterange with no ends is blank", () => {
+		expect(checkField({}, { required: true })).toBe("validation.required");
+		expect(checkField({ from: null, to: null }, { required: true })).toBe(
+			"validation.required",
+		);
+		expect(checkField({ from: "", to: "" }, { required: true })).toBe("validation.required");
+	});
+
+	it("a record with any value is present", () => {
+		expect(checkField({ from: "2026-01-01", to: null }, { required: true })).toBeNull();
+		expect(checkField({ color: "red" }, { required: true })).toBeNull();
+		expect(checkField({}, {})).toBeNull();
+		expect(checkField(new File(["x"], "a.png"), { required: true })).toBeNull();
+		expect(checkField(new Date(), { required: true })).toBeNull();
 	});
 });

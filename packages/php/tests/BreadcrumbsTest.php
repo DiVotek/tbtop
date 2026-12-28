@@ -18,7 +18,7 @@ it('BreadcrumbsBuilder: page with no nav() returns single crumb with title only'
     $page = new PostsIndexPage;
     $crumbs = BreadcrumbsBuilder::build($page, panelWithPages([PostsIndexPage::class]));
 
-    expect($crumbs)->toBe([['label' => 'Posts Index Page']]);
+    expect($crumbs)->toBe([['label' => 'Posts Index']]);
 });
 
 // --------------------------------------------------------------------------
@@ -28,10 +28,10 @@ it('BreadcrumbsBuilder: page with nav() returns group + title, group without url
     $page = new NavPage;
     $crumbs = BreadcrumbsBuilder::build($page, panelWithPages([NavPage::class]));
 
-    // title() = Str::headline('NavPage') = 'Nav Page'; nav label is 'Nav Demo'
+    // title() = 'Nav'; nav label is 'Nav Demo'
     expect($crumbs)->toBe([
         ['label' => 'Content'],
-        ['label' => 'Nav Page'],
+        ['label' => 'Nav'],
     ]);
 });
 

@@ -126,8 +126,10 @@ function renderMiniField(node: StructureNode, ctrl: Ctrl): ReactNode {
 			<div className="flex flex-col gap-1.5">
 				{label && (
 					<Label htmlFor={name}>
-						{label}
-						{required && <span className="text-destructive-text">*</span>}
+						<span>
+							{label}
+							{required && <span className="text-destructive-text">*</span>}
+						</span>
 					</Label>
 				)}
 				{control}

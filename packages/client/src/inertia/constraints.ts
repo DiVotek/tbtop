@@ -70,12 +70,25 @@ function issuesFor(input: unknown, name: string, rules: FieldConstraints): Issue
  */
 export function checkField(value: unknown, c: FieldConstraints): string | null {
 	const empty = value === undefined || value === null || value === "";
-	const blank = empty || (Array.isArray(value) && value.length === 0);
+	const blank = empty || (Array.isArray(value) && value.length === 0) || isBlankRecord(value);
 	if (blank && c.required) {
 		return "validation.required";
 	}
 	// `[]` is still present for size rules (Laravel fails `min:2` on it).
 	return empty ? null : checkPresent(value, c);
+}
+
+/**
+ * A keyvalue with no pairs ({}) or a daterange with neither end
+ * ({from: null, to: null}) is as empty as "" for `required`: the server says so
+ * too, the client used to let it through until the round trip.
+ */
+function isBlankRecord(value: unknown): boolean {
+	// Plain records only: a File, Blob or Date is a value.
+	if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) {
+		return false;
+	}
+	return Object.values(value).every((v) => v === undefined || v === null || v === "");
 }
 
 function checkPresent(value: unknown, c: FieldConstraints): string | null {
