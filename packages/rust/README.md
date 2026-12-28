@@ -4,7 +4,8 @@ Contract-first Rust DSL and Laravel for Rust (`laravel-rust`) server runtime for
 
 **Website: [tbtop.dev/rust](https://tbtop.dev/rust)**
 
-> **1.0 release candidate.** The API may still change before 1.0.0: see
+> **1.0 release candidate.** The DSL and the client contract are frozen: only fixes go in until
+> 1.0.0. Coming from 0.x, see
 > [UPGRADE.md](https://github.com/DiVotek/tbtop/blob/main/UPGRADE.md). The
 > [demo app](https://github.com/DiVotek/tbtop/tree/main/apps/rust-demo) shows every feature.
 
@@ -29,7 +30,8 @@ profile page), an `admin:user` command and the service provider in `src/app.rs`.
 before the app has a panel, so it is a standalone binary:
 
 ```bash
-cargo install tbtop-admin --features cli          # or: --path packages/rust from a checkout
+# cargo skips a release candidate unless you name its version
+cargo install tbtop-admin --version 1.0.0-rc.1 --features cli   # or: --path packages/rust from a checkout
 tbtop-admin install [--prefix /admin] [--media] [--path DIR] [--force]
 cargo run -- migrate
 cargo run -- admin:user                           # prompts for name, email and password
