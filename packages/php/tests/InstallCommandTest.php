@@ -40,6 +40,14 @@ it('publishes an entry that resolves the panel component', function () {
         ->and($entry)->toContain('AdminPage');
 });
 
+it('publishes an entry that resolves the panel 404 page', function () {
+    $this->artisan('admin:install')->assertSuccessful();
+
+    expect(File::get($this->hostRoot.'/resources/js/admin.tsx'))
+        ->toContain('"admin/error"')
+        ->toContain('AdminErrorPage');
+});
+
 it('publishes a root view that loads the admin entry', function () {
     $this->artisan('admin:install')->assertSuccessful();
 
@@ -78,7 +86,8 @@ it('is a no-op on a second run, leaving the published files as they are', functi
 
 it('reports the wiring it cannot write itself', function () {
     $this->artisan('admin:install')
-        ->expectsOutputToContain('vite.config.ts')
+        ->expectsOutputToContain('vite.config.js')
+        ->expectsOutputToContain("append 'resources/js/admin.tsx'")
         ->expectsOutputToContain('rootView')
         ->expectsOutputToContain('HandleInertiaRequests')
         ->assertSuccessful();
@@ -245,6 +254,17 @@ it('refuses a panel whose auth pages another panel would discover too', function
 
     expect($this->hostRoot.'/app/Admin/Nested/Auth')->not->toBeDirectory()
         ->and($this->hostRoot.'/resources/js/admin.tsx')->not->toBeFile();
+});
+
+it('numbers the auth steps after the wiring steps, once each', function () {
+    authHost($this->hostRoot, [InstallAuthPanel::class]);
+
+    $this->artisan('admin:install', ['--2fa' => true])
+        ->expectsOutputToContain('6. Give coding agents the skill')
+        ->expectsOutputToContain('7. Send guests to the panel login')
+        ->expectsOutputToContain('8. Install the TOTP and QR code libraries')
+        ->doesntExpectOutputToContain('6. Send guests')
+        ->assertSuccessful();
 });
 
 it('publishes the auth pages, the challenge page and the migration once with --2fa', function () {

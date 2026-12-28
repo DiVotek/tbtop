@@ -8,9 +8,13 @@ const appName = import.meta.env.VITE_APP_NAME || "Laravel";
 createInertiaApp({
 	title: (title) => `${title} - ${appName}`,
 	resolve: async (name) => {
+		const mod = await import("@tbtop/inertia-admin");
 		if (name === "admin/page") {
-			const mod = await import("@tbtop/inertia-admin");
 			return { default: mod.AdminPage };
+		}
+		// The panel's 404 page: unknown URLs under its prefix and a findOrFail() that misses.
+		if (name === "admin/error") {
+			return { default: mod.AdminErrorPage };
 		}
 		// Admin entry only handles admin/* pages.
 		throw new Error(`[admin] No component found for page: ${name}`);
