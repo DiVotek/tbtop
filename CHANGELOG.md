@@ -4,6 +4,34 @@ Every release of `tbtop/admin` (Packagist), `@tbtop/inertia-admin` (npm) and
 `@tbtop/admin` (npm, Node) — all three ship in lockstep from one tag. Versioning rules: [VERSIONING.md](VERSIONING.md).
 Upgrade steps for breaking releases: [UPGRADE.md](UPGRADE.md).
 
+## [1.0.0-rc.1](https://github.com/DiVotek/tbtop/releases/tag/v1.0.0-rc.1) — 2026-12-28
+
+### ⚠ Breaking changes
+
+- **go,rust:** require laravel-go v0.7 and laravel-rust 0.7 ([#595](https://github.com/DiVotek/tbtop/pull/595))
+
+### Features
+
+- number fields read a decimal comma and validate as numeric (min/max now compare the value), add signed(); affixed fields keep the compact height ([#587](https://github.com/DiVotek/tbtop/pull/587))
+- **go:** the tbtop-admin-go skill is a short map of the module, and skills:install lists skills in AGENTS.md ([#589](https://github.com/DiVotek/tbtop/pull/589))
+- ship a tbtop-admin agent skill in the PHP, Node and Rust packages, installed with an AGENTS.md list ([#591](https://github.com/DiVotek/tbtop/pull/591))
+- opt-in form autosave in every stack ([#593](https://github.com/DiVotek/tbtop/pull/593))
+
+### Fixes
+
+- **client:** show the server's reason when an upload or media call is refused ([#584](https://github.com/DiVotek/tbtop/pull/584))
+- save long richtext pages (Go input-field limit, toast on a failed submit) ([#586](https://github.com/DiVotek/tbtop/pull/586))
+- **client:** keep the admin header within a phone's width ([#585](https://github.com/DiVotek/tbtop/pull/585))
+- four bugs agents hit (named-tab form reset, exact multiple_of + decimal rule, tester upload resubmit, upload previews in rows and modals) ([#592](https://github.com/DiVotek/tbtop/pull/592))
+- sign-in pages follow the panel's default theme ([#590](https://github.com/DiVotek/tbtop/pull/590))
+- **rust:** form unsaved_guard writes the guardUnsaved key the client reads ([#594](https://github.com/DiVotek/tbtop/pull/594))
+- seven pre-RC bugs (reorder pages, soft-delete buttons, Node parity, dependsOn lists, date bounds, haltModal in forms, JSON cells) ([#596](https://github.com/DiVotek/tbtop/pull/596))
+- field and layout details before RC (disabled colorpicker, required records, datetime wrap, card row, dropdown height, required star, Columns toggle, page title) ([#597](https://github.com/DiVotek/tbtop/pull/597))
+
+### Documentation
+
+- **php:** section 'action' and colour-only badges are removed, not deprecated ([#583](https://github.com/DiVotek/tbtop/pull/583))
+
 ## [0.10.1](https://github.com/DiVotek/tbtop/releases/tag/v0.10.1) — 2026-12-24
 
 ### ⚠ Breaking changes

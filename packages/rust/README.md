@@ -4,8 +4,9 @@ Contract-first Rust DSL and Laravel for Rust (`laravel-rust`) server runtime for
 
 **Website: [tbtop.dev/rust](https://tbtop.dev/rust)**
 
-> **Early alpha.** The port runs, but it is not on crates.io yet and its API can change at any
-> time. To try it, clone the `rust` branch and run the [demo app](../../apps/rust-demo).
+> **1.0 release candidate.** The API may still change before 1.0.0: see
+> [UPGRADE.md](https://github.com/DiVotek/tbtop/blob/main/UPGRADE.md). The
+> [demo app](https://github.com/DiVotek/tbtop/tree/main/apps/rust-demo) shows every feature.
 
 > Part of [Tabletop](https://github.com/DiVotek/tbtop): the same admin DSL and React client in
 > [PHP](https://github.com/DiVotek/tbtop/tree/main/packages/php),

@@ -75,7 +75,7 @@ s.table("posts")
 	.query(() => db.selectFrom("posts").selectAll());
 ```
 
-Rust (Laravel for Rust, early alpha)
+Rust (Laravel for Rust)
 
 ```rust
 s.table_for::<Post>()
@@ -91,15 +91,15 @@ an Eloquent query, a typed Go model, a Kysely query, a Rust model.
 
 ## Status
 
-Everything ships in lockstep from one tag (now `0.9.3`). Until 1.0 a minor release may
-change an API: pin the minor version and read [UPGRADE.md](UPGRADE.md).
+Everything ships in lockstep from one tag (now `1.0.0-rc.1`, the release candidate for 1.0).
+An API can still change before 1.0.0: read [UPGRADE.md](UPGRADE.md) when you move between versions.
 
 | Port | Package | Status | Needs |
 |---|---|---|---|
-| PHP | [`tbtop/admin`](packages/php) on Packagist | Public beta | PHP 8.4+, Laravel 12 or 13 |
-| Go | [`github.com/DiVotek/tbtop/packages/go`](packages/go) | Tagged since 0.9.2 | Go 1.27+, [Laravel for Go](https://laravel.com/go/docs) v0.3.0+ |
-| Node.js | [`@tbtop/admin`](packages/node) on npm | Published, no media library yet | Node 22+, Bun or Cloudflare Workers |
-| Rust | `tbtop-admin` crate, [`rust` branch](https://github.com/DiVotek/tbtop/tree/rust) | Early alpha, not on crates.io | Rust 1.99+, laravel-rust 0.2 |
+| PHP | [`tbtop/admin`](packages/php) on Packagist | 1.0 release candidate | PHP 8.4+, Laravel 12 or 13 |
+| Go | [`github.com/DiVotek/tbtop/packages/go`](packages/go) | 1.0 release candidate | Go 1.27+, [Laravel for Go](https://laravel.com/go/docs) v0.7.0+ |
+| Node.js | [`@tbtop/admin`](packages/node) on npm | 1.0 release candidate | Node 22+, Bun or Cloudflare Workers |
+| Rust | [`tbtop-admin`](packages/rust) on crates.io | 1.0 release candidate | Rust 1.99+, laravel-rust 0.7 |
 | Client | [`@tbtop/inertia-admin`](packages/client) on npm | Shared by all ports | React 19, Inertia 3 |
 
 ## Quick start
@@ -143,8 +143,8 @@ npm install @tbtop/admin @tbtop/inertia-admin @inertiajs/react react react-dom
 `createAdmin().handle(request)` is a Web `fetch` handler for Bun, Hono, Workers or any
 Web-standard server. See [packages/node](packages/node) and its [host guide](packages/node/docs/README.md).
 
-Rust: clone the [`rust` branch](https://github.com/DiVotek/tbtop/tree/rust) and run
-`apps/rust-demo` (steps on [tbtop.dev/rust](https://tbtop.dev/rust)).
+Rust: `cargo install tbtop-admin --features cli`, then `tbtop-admin install` in a
+`laravel new --rust` app. See [packages/rust](packages/rust) and `apps/rust-demo`.
 
 ## What you get
 
@@ -195,12 +195,11 @@ Tabletop is built to be written by an agent as much as by a person.
 | `packages/php` | `tbtop/admin`: PHP DSL, controllers, effects, navigation, uploads, media, MCP |
 | `packages/go` | the Go module: DSL, panels, MCP server, `admintest`, `enum` |
 | `packages/node` | `@tbtop/admin`: the TypeScript DSL and a Web `fetch` server |
+| `packages/rust` | `tbtop-admin`: the Rust DSL and Laravel for Rust runtime, with an embedded client |
 | `packages/client` | `@tbtop/inertia-admin`: the React renderer every port shares |
 | `packages/contracts` | `structure.schema.json` and the kitchen-sink fixture |
-| `apps/demo`, `apps/go-demo`, `apps/node-demo` | reference apps, one per stack |
+| `apps/demo`, `apps/go-demo`, `apps/node-demo`, `apps/rust-demo` | reference apps, one per stack |
 | `docs/ai` | the authoring guide and generated API reference |
-
-The Rust crate (`packages/rust`) and `apps/rust-demo` live on the `rust` branch.
 
 ## Run the demo locally
 
