@@ -9,8 +9,10 @@
 > [Node.js](https://github.com/DiVotek/tbtop/tree/main/packages/node), rendered by one React
 > client. Website: [tbtop.dev](https://tbtop.dev) · Live demo: [demo.tbtop.dev](https://demo.tbtop.dev)
 
-The PHP half of **Tabletop**, a Laravel admin builder. You compose admin pages
-with a fluent, Filament-shaped PHP DSL (the `S` builder); each page serializes
+The PHP half of **Tabletop**, a Laravel admin builder. It is page-first: you
+compose each admin page with a fluent PHP DSL (the `S` builder) and own its
+queries, its forms and its save. There is no resource class to override; for
+plain CRUD, `make:tbtop-resource` writes ordinary pages. Each page serializes
 to a JSON structure and ships as Inertia props. The companion npm package
 [`@tbtop/inertia-admin`](https://www.npmjs.com/package/@tbtop/inertia-admin)
 is the React client that interprets that JSON and renders it — **no Livewire**.

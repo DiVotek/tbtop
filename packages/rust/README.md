@@ -1,6 +1,6 @@
 # `tbtop-admin` — Tabletop Admin for Laravel for Rust
 
-Contract-first Rust DSL and Laravel for Rust (`laravel-rust`) server runtime for **Tabletop Admin**, rendered by `@tbtop/inertia-admin` over Inertia.
+Tabletop for Laravel for Rust (`laravel-rust`): you describe each admin page in Rust, and `@tbtop/inertia-admin` renders it over Inertia.
 
 **Website: [tbtop.dev/rust](https://tbtop.dev/rust)**
 

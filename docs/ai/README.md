@@ -13,7 +13,7 @@
 
 ## What you are building on
 
-A consumer writes admin pages in a **PHP DSL** (the `S` builder, Filament-shaped). Pages
+A consumer writes admin pages in a **PHP DSL** (the `S` builder: fluent, page-first, no resource classes). Pages
 serialize to JSON and ship as Inertia props. A **React client** interprets the JSON and
 renders it. Laravel owns the backend (auth, validation, queues, migrations, money casts).
 **Three boundaries, and they are the whole architecture:**

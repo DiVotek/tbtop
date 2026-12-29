@@ -29,6 +29,8 @@ Tabletop is an open-source Laravel admin panel builder. You describe pages, tabl
 and actions on the server, in your language. Every port emits the same JSON, and one React
 client renders it over Inertia. No Livewire, no hosted service, no per-seat fee.
 
+- **Page-first.** A screen is your code: any forms, tables and links between them, with the
+  queries and the save in your hands. For plain CRUD, a generator writes the pages for you.
 - **Same vocabulary everywhere.** The builders, option names and Laravel rule strings are the
   same in PHP, Go, Rust and TypeScript, cased the way each language cases them.
 - **One contract.** A JSON Schema in [`packages/contracts`](packages/contracts) is the wire

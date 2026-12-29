@@ -1,6 +1,6 @@
 # Tabletop Admin
 
-Admin pages written in a PHP DSL (`S` builder, Filament-shaped), serialized to StructureNode
+Admin pages written in a PHP DSL (`S` builder: fluent, page-first, no resource classes), serialized to StructureNode
 JSON, shipped as Inertia props and rendered by a React client. **No Livewire.** Laravel owns
 the backend (auth, validation, queues, DB), the DSL owns page composition, the client owns
 rendering. Not built, so don't assume it: registration, passkeys, CSV import, cross-model record
