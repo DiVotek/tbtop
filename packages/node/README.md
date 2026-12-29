@@ -16,9 +16,9 @@ npm install @tbtop/admin @tbtop/inertia-admin @inertiajs/react react react-dom
 
 Node 22+, Bun or Cloudflare Workers. A first page and the handler: [Getting started](docs/getting-started.md).
 
-The tbtop admin server on Bun/Node: the PHP DSL in TypeScript, the same wire
-grammar (`packages/contracts`), the same React client (`packages/client`) on the
-real `@inertiajs/react`. Published to npm in lockstep with `@tbtop/inertia-admin`. Host guide:
+The tbtop admin server on Bun/Node. You write each admin page in TypeScript,
+with the same builders as the PHP DSL, the same wire grammar (`packages/contracts`)
+and the same React client (`packages/client`) on the real `@inertiajs/react`. Published to npm in lockstep with `@tbtop/inertia-admin`. Host guide:
 [`docs/`](docs/README.md).
 
 ## What exists

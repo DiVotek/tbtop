@@ -8,8 +8,8 @@
 > [Node.js](https://github.com/DiVotek/tbtop/tree/main/packages/node).
 
 An admin panel builder for [Laravel for Go](https://laravel.com/go/docs): the Go port of
-`tbtop/admin`. Pages, tables, forms and actions are written in Go and rendered by the
-`@tbtop/inertia-admin` React client over Inertia.
+`tbtop/admin`. You start from a page and put the tables, forms and actions on it in Go; the
+`@tbtop/inertia-admin` React client renders it over Inertia.
 
 **Website: [tbtop.dev/go](https://tbtop.dev/go)**
 
